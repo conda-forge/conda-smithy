@@ -19,8 +19,8 @@ import pytest
 
 import conda_smithy.lint_recipe as linter
 from conda_smithy.linter import hints
+from conda_smithy.linter import messages as msg
 from conda_smithy.linter.conda_recipe_v1_linter import lint_recipe_tests
-from conda_smithy.linter.messages.recipe import SectionHasInvalidType
 from conda_smithy.linter.utils import (
     CONDA_BUILD_TOOL,
     RATTLER_BUILD_TOOL,
@@ -461,9 +461,10 @@ def test_license_file_required(recipe_version: int):
             "license": "MIT",
         }
     }
-    lints, hints = linter.lintify_meta_yaml(meta, recipe_version=recipe_version)
-    expected_message = "license_file entry is missing, but is required."
-    assert expected_message in lints
+    assert any(
+        isinstance(x, msg.r.LicenseFamily)
+        for x in linter.lint_recipe(meta, recipe_version=recipe_version)
+    )
 
 
 @pytest.mark.parametrize("recipe_version", [0, 1])
@@ -477,9 +478,10 @@ def test_license_file_empty(recipe_version: int):
             "license_file": None,
         }
     }
-    lints, hints = linter.lintify_meta_yaml(meta, recipe_version=recipe_version)
-    expected_message = "license_file entry is missing, but is required."
-    assert expected_message in lints
+    assert any(
+        isinstance(x, msg.r.LicenseFamily)
+        for x in linter.lint_recipe(meta, recipe_version=recipe_version)
+    )
 
 
 @pytest.mark.parametrize(
@@ -652,45 +654,50 @@ def test_lint_macdt(recipe_version, config_file):
 @pytest.mark.parametrize("recipe_version", [0, 1])
 def test_noarch_value_invalid(recipe_version, noarch_value):
     meta = {"build": {"noarch": noarch_value}}
-    expected = f"Invalid `noarch` value `{noarch_value}`. Should be one of"
-    lints, _ = linter.lintify_meta_yaml(meta, recipe_version=recipe_version)
-    assert any(lint.startswith(expected) for lint in lints)
+    assert any(
+        isinstance(x, msg.r.NoarchValue) and x.given == noarch_value
+        for x in linter.lint_recipe(meta, recipe_version=recipe_version)
+    )
 
 
 @pytest.mark.parametrize("noarch_value", ["python", "generic"])
 @pytest.mark.parametrize("recipe_version", [0, 1])
 def test_noarch_value_valid(recipe_version, noarch_value):
     meta = {"build": {"noarch": noarch_value}}
-    unexpected_lint = "Invalid `noarch` value"
-    lints, _ = linter.lintify_meta_yaml(meta, recipe_version=recipe_version)
-    assert not any(lint.startswith(unexpected_lint) for lint in lints)
+    assert not any(
+        isinstance(x, msg.r.NoarchValue)
+        for x in linter.lint_recipe(meta, recipe_version=recipe_version)
+    )
 
 
 def test_noarch_value_recipe_v0_rejects_conditional():
     meta = {"build": {"noarch": '{{ "python" if use_noarch }}'}}
-    expected = 'Invalid `noarch` value `{{ "python" if use_noarch }}`. Should be one of'
-    lints, _ = linter.lintify_meta_yaml(meta)
-    assert any(lint.startswith(expected) for lint in lints)
+    assert any(
+        isinstance(x, msg.r.NoarchValue) and x.given == meta["build"]["noarch"]
+        for x in linter.lint_recipe(meta)
+    )
 
 
 def test_noarch_value_recipe_v1_allows_conditional_no_context():
     # unknown variables are rendered as False by render_recipe_with_context
     meta = {"build": {"noarch": '${{ "python" if unknown_var }}'}}
-    unexpected_lint = "Invalid `noarch` value"
-    lints, _ = linter.lintify_meta_yaml(meta, recipe_version=1)
-    assert not any(lint.startswith(unexpected_lint) for lint in lints)
+    assert not any(
+        isinstance(x, msg.r.NoarchValue)
+        for x in linter.lint_recipe(meta, recipe_version=1)
+    )
 
 
 @pytest.mark.parametrize("use_noarch", [True, False])
 @pytest.mark.parametrize("value", ["~", "null", "none", None])
 def test_noarch_value_recipe_v1_allows_rendered_conditional(use_noarch, value):
-    unexpected_lint = "Invalid `noarch` value"
     meta = {
         "context": {"use_noarch": use_noarch},
         "build": {"noarch": f'${{{{ "python" if use_noarch else "{value}" }}}}'},
     }
-    lints, _ = linter.lintify_meta_yaml(meta, recipe_version=1)
-    assert not any(lint.startswith(unexpected_lint) for lint in lints)
+    assert not any(
+        isinstance(x, msg.r.NoarchValue)
+        for x in linter.lint_recipe(meta, recipe_version=1)
+    )
 
 
 @pytest.mark.parametrize("use_noarch", [True, False])
@@ -698,24 +705,26 @@ def test_noarch_value_recipe_v1_allows_rendered_conditional(use_noarch, value):
 def test_noarch_value_recipe_v1_allows_rendered_conditional_value_not_quoted(
     use_noarch, value
 ):
-    unexpected_lint = "Invalid `noarch` value"
     meta = {
         "context": {"use_noarch": use_noarch},
         "build": {"noarch": f'${{{{ "python" if use_noarch else {value} }}}}'},
     }
-    lints, _ = linter.lintify_meta_yaml(meta, recipe_version=1)
-    assert not any(lint.startswith(unexpected_lint) for lint in lints)
+    assert not any(
+        isinstance(x, msg.r.NoarchValue)
+        for x in linter.lint_recipe(meta, recipe_version=1)
+    )
 
 
 @pytest.mark.parametrize("use_noarch", [True, False])
 def test_noarch_value_recipe_v1_allows_rendered_conditional_no_else(use_noarch):
-    unexpected_lint = "Invalid `noarch` value"
     meta = {
         "context": {"use_noarch": use_noarch},
         "build": {"noarch": '${{ "python" if use_noarch }}'},
     }
-    lints, _ = linter.lintify_meta_yaml(meta, recipe_version=1)
-    assert not any(lint.startswith(unexpected_lint) for lint in lints)
+    assert not any(
+        isinstance(x, msg.r.NoarchValue)
+        for x in linter.lint_recipe(meta, recipe_version=1)
+    )
 
 
 def test_noarch_value_recipe_v1_rejects_invalid_rendered_conditional():
@@ -723,9 +732,10 @@ def test_noarch_value_recipe_v1_rejects_invalid_rendered_conditional():
         "context": {"use_noarch": True},
         "build": {"noarch": '${{ "banana" if use_noarch else none }}'},
     }
-    expected = 'Invalid `noarch` value `${{ "banana" if use_noarch else none }}`. Should be one of'
-    lints, _ = linter.lintify_meta_yaml(meta, recipe_version=1)
-    assert any(lint.startswith(expected) for lint in lints)
+    assert any(
+        isinstance(x, msg.r.NoarchValue) and x.given == meta["build"]["noarch"]
+        for x in linter.lint_recipe(meta, recipe_version=1)
+    )
 
 
 class TestLinter(unittest.TestCase):
@@ -2447,34 +2457,32 @@ def test_rust_license_bundling(recipe_version: int):
         "requirements": {"build": [compiler]},
     }
 
-    lints, hints = linter.lintify_meta_yaml(
-        meta_missing_license, recipe_version=recipe_version
+    assert any(
+        isinstance(x, msg.r.RustLicenses)
+        for x in linter.lint_recipe(meta_missing_license, recipe_version=recipe_version)
     )
-    expected_msg = (
-        "Rust packages must include the licenses of the Rust dependencies. "
-        "For more info, visit: https://conda-forge.org/docs/maintainer/adding_pkgs/#rust"
-    )
-    assert expected_msg in lints
 
     # Case where cargo-bundle-licenses is present
     meta_with_license = {
         "requirements": {"build": [compiler, "cargo-bundle-licenses"]},
     }
 
-    lints, hints = linter.lintify_meta_yaml(
-        meta_with_license, recipe_version=recipe_version
+    assert not any(
+        isinstance(x, msg.r.RustLicenses)
+        for x in linter.lint_recipe(meta_with_license, recipe_version=recipe_version)
     )
-    assert expected_msg not in lints
 
     # cargo-bundle-licenses itself should not be linted
     meta_cargo_bundle_licenses = {
         "requirements": {"build": [compiler]},
         "package": {"name": "cargo-bundle-licenses"},
     }
-    lints, hints = linter.lintify_meta_yaml(
-        meta_cargo_bundle_licenses, recipe_version=recipe_version
+    assert not any(
+        isinstance(x, msg.r.RustLicenses)
+        for x in linter.lint_recipe(
+            meta_cargo_bundle_licenses, recipe_version=recipe_version
+        )
     )
-    assert expected_msg not in lints
 
 
 @pytest.mark.parametrize("recipe_version", [0, 1])
@@ -2487,24 +2495,20 @@ def test_go_license_bundling(recipe_version: int):
         "requirements": {"build": [compiler]},
     }
 
-    lints, hints = linter.lintify_meta_yaml(
-        meta_missing_license, recipe_version=recipe_version
+    assert any(
+        isinstance(x, msg.r.GoLicenses)
+        for x in linter.lint_recipe(meta_missing_license, recipe_version=recipe_version)
     )
-    expected_msg = (
-        "Go packages must include the licenses of the Go dependencies. "
-        "For more info, visit: https://conda-forge.org/docs/maintainer/adding_pkgs/#go"
-    )
-    assert expected_msg in lints
 
     # Case where go-licenses is present
     meta_with_license = {
         "requirements": {"build": [compiler, "go-licenses"]},
     }
 
-    lints, hints = linter.lintify_meta_yaml(
-        meta_with_license, recipe_version=recipe_version
+    assert not any(
+        isinstance(x, msg.r.GoLicenses)
+        for x in linter.lint_recipe(meta_with_license, recipe_version=recipe_version)
     )
-    assert expected_msg not in lints
 
 
 @pytest.mark.cli
@@ -2925,9 +2929,11 @@ def test_pin_compatible_in_run_exports(recipe_version: int):
             "run_exports": ["compatible_pin apackage"],
         }
 
-    lints, hints = linter.lintify_meta_yaml(meta, recipe_version=recipe_version)
-    expected = "pin_subpackage should be used instead"
-    assert any(lint.startswith(expected) for lint in lints)
+    assert any(
+        isinstance(x, msg.r.PinSubpackagePinCompatible)
+        and x.should_use == "pin_subpackage"
+        for x in linter.lint_recipe(meta, recipe_version=recipe_version)
+    )
 
 
 @pytest.mark.parametrize("recipe_version", [0, 1])
@@ -2961,9 +2967,11 @@ def test_pin_compatible_in_run_exports_output(recipe_version: int):
             ],
         }
 
-    lints, hints = linter.lintify_meta_yaml(meta, recipe_version=recipe_version)
-    expected = "pin_compatible should be used instead"
-    assert any(lint.startswith(expected) for lint in lints)
+    assert any(
+        isinstance(x, msg.r.PinSubpackagePinCompatible)
+        and x.should_use == "pin_compatible"
+        for x in linter.lint_recipe(meta, recipe_version=recipe_version)
+    )
 
 
 def _variant_dependent_meta(pin_function: str, pinned: str) -> dict:
@@ -2989,11 +2997,10 @@ def _variant_dependent_meta(pin_function: str, pinned: str) -> dict:
 def test_pin_subpackage_with_variant_dependent_output_name():
     """A pin naming an existing output must not be linted, unresolved or not."""
     meta = _variant_dependent_meta("pin_subpackage", '"vcomp" ~ vc_major')
-
-    lints, _ = linter.lintify_meta_yaml(meta, recipe_version=1)
-
-    expected = "pin_compatible should be used instead"
-    assert not any(lint.startswith(expected) for lint in lints)
+    assert not any(
+        isinstance(x, msg.r.PinSubpackagePinCompatible)
+        for x in linter.lint_recipe(meta, recipe_version=1)
+    )
 
 
 def test_pin_subpackage_with_variant_dependent_name_not_an_output():
@@ -3004,36 +3011,34 @@ def test_pin_subpackage_with_variant_dependent_name_not_an_output():
     """
     meta = _variant_dependent_meta("pin_subpackage", '"notanoutput" ~ vc_major')
 
-    lints, _ = linter.lintify_meta_yaml(meta, recipe_version=1)
-
-    expected = "pin_compatible should be used instead"
-    matching = [lint for lint in lints if lint.startswith(expected)]
-    assert matching
     # the whole name is reported, not the `notanoutput${{` fragment that
     # splitting on whitespace produces
-    assert "notanoutput${{ vc_major }}" in matching[0]
+    assert any(
+        isinstance(x, msg.r.PinSubpackagePinCompatible)
+        and x.should_use == "pin_compatible"
+        and x.pin == "notanoutput${{ vc_major }}"
+        for x in linter.lint_recipe(meta, recipe_version=1)
+    )
 
 
 def test_pin_compatible_with_variant_dependent_output_name():
     """The same, in the other direction: pin_compatible on a real output lints."""
     meta = _variant_dependent_meta("pin_compatible", '"vcomp" ~ vc_major')
-
-    lints, _ = linter.lintify_meta_yaml(meta, recipe_version=1)
-
-    expected = "pin_subpackage should be used instead"
-    matching = [lint for lint in lints if lint.startswith(expected)]
-    assert matching
-    assert "vcomp${{ vc_major }}" in matching[0]
+    assert any(
+        isinstance(x, msg.r.PinSubpackagePinCompatible)
+        and x.should_use == "pin_subpackage"
+        and x.pin == "vcomp${{ vc_major }}"
+        for x in linter.lint_recipe(meta, recipe_version=1)
+    )
 
 
 def test_pin_compatible_with_variant_dependent_name_not_an_output():
     """pin_compatible on a name that is no output is correct, so it must not lint."""
     meta = _variant_dependent_meta("pin_compatible", '"notanoutput" ~ vc_major')
-
-    lints, _ = linter.lintify_meta_yaml(meta, recipe_version=1)
-
-    expected = "pin_subpackage should be used instead"
-    assert not any(lint.startswith(expected) for lint in lints)
+    assert not any(
+        isinstance(x, msg.r.PinSubpackagePinCompatible)
+        for x in linter.lint_recipe(meta, recipe_version=1)
+    )
 
 
 def test_v1_recipes():
@@ -6788,7 +6793,7 @@ extra:
 
 
 def test_invalid_type_lint_message():
-    section_invalid = SectionHasInvalidType(
+    section_invalid = msg.r.SectionHasInvalidType(
         name="section-name",
         section_type="wrong.type",
         allowed_types=["dictionary", "str", "list"],
