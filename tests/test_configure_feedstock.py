@@ -170,6 +170,36 @@ def test_github_actions_attest_packages(py_recipe, jinja_env):
         assert f"-e {name} " in docker
 
 
+@pytest.mark.parametrize("attest", [False, True])
+def test_github_actions_attest_packages_build_without_tokens(
+    py_recipe, jinja_env, attest
+):
+    py_recipe.config["github_actions"]["attest_packages"] = attest
+    py_recipe.config["provider"]["osx"] = "github_actions"
+    py_recipe.config["provider"]["win"] = "github_actions"
+    _render_github_workflow(py_recipe, jinja_env)
+    scripts = Path(py_recipe.recipe, ".scripts")
+    clear = (
+        "env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL"
+        " -u GITHUB_TOKEN "
+    )
+
+    for name in ("build_steps.sh", "run_osx_build.sh"):
+        script = (scripts / name).read_text()
+        # only the build runs without them, the upload still gets them
+        assert script.count(clear) == (1 if attest else 0), name
+
+    script = (scripts / "run_win_build.bat").read_text()
+    assert script.count("endlocal") == (1 if attest else 0)
+    if attest:
+        build = script[script.index("setlocal\n") : script.index("endlocal\n")]
+        assert ".exe" in build
+        for name in OIDC_ENV:
+            if name != "GITHUB_REPOSITORY":
+                assert f'set "{name}="' in build
+        assert script.index("endlocal\n") < script.index("upload_package")
+
+
 def test_channel_sources_not_used_in_ci_support_filename(
     recipe_migration_with_channel_sources, jinja_env
 ):
