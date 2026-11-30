@@ -45,7 +45,7 @@ def rotate_anaconda_token(
     # we are swallong all of the logs below, so we do a test import here
     # to generate the proper errors for missing tokens
     # note that these imports cover all providers
-    from .azure_ci_utils import default_config  # noqa
+    from ._azure_api_utils import default_config  # noqa
     from conda_smithy.github import gh_token
 
     anaconda_token = _get_anaconda_token()
@@ -111,54 +111,23 @@ def rotate_anaconda_token(
 
 
 def rotate_token_in_azure(user, project, binstar_token, token_name):
-    from vsts.build.v4_1.models import BuildDefinitionVariable
-
-    from conda_smithy.azure_ci_utils import (
-        build_client,
-        get_default_build_definition,
+    from conda_smithy._azure_api_utils import default_config as config
+    from conda_smithy._azure_api_utils import (
+        get_definition_variables,
+        get_existing_definition,
+        secret_variable,
+        update_definition_variables,
     )
-    from conda_smithy.azure_ci_utils import default_config as config
 
-    bclient = build_client()
-
-    existing_definitions = bclient.get_definitions(
-        project=config.project_name, name=project
-    )
-    if existing_definitions:
-        assert len(existing_definitions) == 1
-        ed = existing_definitions[0]
-    else:
+    ed = get_existing_definition(project, config)
+    if ed is None:
         raise RuntimeError(
             f"Cannot add {token_name} to a repo that is not already registerd on azure CI!"
         )
 
-    ed = bclient.get_definition(ed.id, project=config.project_name)
-
-    if not hasattr(ed, "variables") or ed.variables is None:
-        variables = {}
-    else:
-        variables = ed.variables
-
-    variables[token_name] = BuildDefinitionVariable(
-        allow_override=False,
-        is_secret=True,
-        value=binstar_token,
-    )
-
-    build_definition = get_default_build_definition(
-        user,
-        project,
-        config=config,
-        variables=variables,
-        id=ed.id,
-        revision=ed.revision,
-    )
-
-    bclient.update_definition(
-        definition=build_definition,
-        definition_id=ed.id,
-        project=ed.project.name,
-    )
+    variables = get_definition_variables(ed)
+    variables[token_name] = secret_variable(binstar_token)
+    update_definition_variables(user, project, variables, ed, config)
 
 
 def rotate_token_in_github_actions(user, project, binstar_token, token_name, gh):
