@@ -49,6 +49,7 @@ from rattler_build_conda_compat.render import render as rattler_render
 from conda_smithy import __version__
 from conda_smithy.feedstock_io import (
     copy_file,
+    get_repo,
     remove_file,
     remove_file_or_dir,
     set_exe_file,
@@ -1063,30 +1064,6 @@ def dump_subspace_config_files(metas, root_path, platform, arch, upload, forge_c
     return sorted(result, key=lambda x: x["config_name"])
 
 
-def _get_fast_finish_script(provider_name, forge_config, forge_dir, fast_finish_text):
-    get_fast_finish_script = ""
-    tooling_branch = forge_config["github"]["tooling_branch_name"]
-
-    cfbs_fpath = os.path.join(
-        forge_dir, forge_config["recipe_dir"], "ff_ci_pr_build.py"
-    )
-    # If the recipe supplies its own ff_ci_pr_build.py script,
-    # we use it instead of the global one.
-    if os.path.exists(cfbs_fpath):
-        get_fast_finish_script += "cat {recipe_dir}/ff_ci_pr_build.py".format(
-            recipe_dir=forge_config["recipe_dir"]
-        )
-    else:
-        get_fast_finish_script += "curl https://raw.githubusercontent.com/conda-forge/conda-forge-ci-setup-feedstock/{branch}/recipe/conda_forge_ci_setup/ff_ci_pr_build.py"  # NOQA
-
-    fast_finish_text = fast_finish_text.format(
-        get_fast_finish_script=get_fast_finish_script.format(branch=tooling_branch)
-    )
-
-    fast_finish_text = fast_finish_text.strip()
-    return fast_finish_text
-
-
 def migrate_combined_spec(combined_spec, forge_dir, config, forge_config):
     """CFEP-9 variant migrations
 
@@ -1339,7 +1316,6 @@ def _render_ci_provider(
     forge_dir,
     platforms,
     archs,
-    fast_finish_text,
     platform_target_path,
     platform_template_file,
     platform_specific_setup,
@@ -1484,7 +1460,7 @@ def _render_ci_provider(
             to_delete = []
             for idx, meta in enumerate(metas):
                 if meta.noarch:
-                    # do not build noarch, including noarch: python, packages on Travis CI.
+                    # do not build noarch, including noarch: python, packages on this provider.
                     to_delete.append(idx)
             for idx in reversed(to_delete):
                 del metas[idx]
@@ -1550,13 +1526,6 @@ def _render_ci_provider(
         forge_config = deepcopy(forge_config)
 
         forge_config["configs"] = configs
-
-        forge_config["fast_finish"] = _get_fast_finish_script(
-            provider_name,
-            forge_dir=forge_dir,
-            forge_config=forge_config,
-            fast_finish_text=fast_finish_text,
-        )
 
         forge_config["local_ci_setup"] = _has_local_ci_setup(forge_dir, forge_config)
 
@@ -1862,6 +1831,7 @@ def _github_actions_specific_setup(jinja_env, forge_config, forge_dir, platform)
             "windows-latest",
             "windows-2022",
             "windows-2025",
+            "windows-2025-vs2026",
         }.intersection(data["gha_runs_on"])
         fill_workflow_settings_defaults(
             workflow_settings,
@@ -1901,7 +1871,6 @@ def render_github_actions(jinja_env, forge_config, forge_dir, return_metadata=Fa
     rel_path = os.path.join(".github", "workflows", "conda-build.yml")
     target_path = os.path.join(forge_dir, rel_path)
     template_filename = "github-actions.yml.tmpl"
-    fast_finish_text = ""
 
     (
         platforms,
@@ -1920,7 +1889,6 @@ def render_github_actions(jinja_env, forge_config, forge_dir, return_metadata=Fa
         forge_dir=forge_dir,
         platforms=platforms,
         archs=archs,
-        fast_finish_text=fast_finish_text,
         platform_target_path=target_path,
         platform_template_file=template_filename,
         platform_specific_setup=_github_actions_specific_setup,
@@ -1935,6 +1903,21 @@ def render_github_actions(jinja_env, forge_config, forge_dir, return_metadata=Fa
             target_path,
         )
     return config
+
+
+def _convert_azure_variables_to_list_and_add_groups(azure_settings, groups):
+    variables = azure_settings.get("variables", [])
+
+    # we need to convert to the list format in order to add in groups
+    if isinstance(variables, dict):
+        variables = [{"name": k, "value": v} for k, v in variables.items()]
+
+    # add the groups
+    variables.extend([{"group": name} for name in groups])
+
+    azure_settings["variables"] = variables
+
+    return azure_settings
 
 
 def _azure_specific_setup(jinja_env, forge_config, forge_dir, platform):
@@ -1973,6 +1956,14 @@ def _azure_specific_setup(jinja_env, forge_config, forge_dir, platform):
     azure_settings.pop("install_atl", None)
     azure_settings.setdefault("strategy", {})
     azure_settings["strategy"].setdefault("matrix", {})
+    variable_groups = azure_settings.pop("variable_groups", []) or []
+    # add default group for conda-forge if we are setting up for conda-forge and
+    # there are not any overrides
+    if (
+        forge_config["azure"]["project_id"] == "84710dde-1620-425b-80d0-4cf5baca359d"
+        and not variable_groups
+    ):
+        variable_groups.append("anaconda-org")
     azure_settings.setdefault("pool", {})
     # If explicit pool name is specified, use that. Otherwise, use the vm image
     # specified in config.
@@ -2023,6 +2014,11 @@ def _azure_specific_setup(jinja_env, forge_config, forge_dir, platform):
         azure_settings["strategy"]["matrix"][data["config_name"]] = config_rendered
         # fmt: on
 
+    # finally handle variable groups
+    azure_settings = _convert_azure_variables_to_list_and_add_groups(
+        azure_settings, variable_groups
+    )
+
     forge_config["azure_yaml"] = yaml.dump(azure_settings)
     _render_template_files(
         forge_config=forge_config,
@@ -2036,7 +2032,6 @@ def _azure_specific_setup(jinja_env, forge_config, forge_dir, platform):
 def render_azure(jinja_env, forge_config, forge_dir, return_metadata=False):
     target_path = os.path.join(forge_dir, "azure-pipelines.yml")
     template_filename = "azure-pipelines.yml.tmpl"
-    fast_finish_text = ""
 
     (
         platforms,
@@ -2055,7 +2050,6 @@ def render_azure(jinja_env, forge_config, forge_dir, return_metadata=False):
         forge_dir=forge_dir,
         platforms=platforms,
         archs=archs,
-        fast_finish_text=fast_finish_text,
         platform_target_path=target_path,
         platform_template_file=template_filename,
         platform_specific_setup=_azure_specific_setup,
@@ -2758,6 +2752,19 @@ def _load_forge_config(forge_dir, exclusive_config_file, forge_yml=None):
     config["package"] = os.path.basename(forge_dir)
     if not config["github"]["repo_name"]:
         feedstock_name = os.path.basename(forge_dir)
+        # a linked worktree's directory name is arbitrary; use the main repository's
+        repo = get_repo(forge_dir, search_parent_directories=False)
+        if repo and os.path.isfile(commondir := os.path.join(repo.path, "commondir")):
+            with open(commondir, encoding="utf-8") as f:
+                common = Path(repo.path, f.read().strip()).resolve()
+            main_name = (
+                common.parent.name if common.name.startswith(".") else common.name
+            ).removesuffix(".git")
+            if main_name and (
+                main_name.endswith("-feedstock")
+                or not feedstock_name.endswith("-feedstock")
+            ):
+                feedstock_name = main_name
         if not feedstock_name.endswith("-feedstock"):
             feedstock_name += "-feedstock"
         config["github"]["repo_name"] = feedstock_name
