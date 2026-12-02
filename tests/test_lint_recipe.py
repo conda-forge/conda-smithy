@@ -738,50 +738,47 @@ def test_noarch_value_recipe_v1_rejects_invalid_rendered_conditional():
     )
 
 
+@pytest.mark.parametrize("recipe_version", [0, 1])
+def test_bad_top_level(recipe_version: int):
+    meta = OrderedDict([["package", {}], ["build", {}], ["sources", {}]])
+    assert any(
+        isinstance(x, msg.r.UnexpectedSection) and x.section == "sources"
+        for x in linter.lint_recipe(meta, recipe_version=recipe_version)
+    )
+
+
 class TestLinter(unittest.TestCase):
-    def test_bad_top_level(self):
-        meta = OrderedDict([["package", {}], ["build", {}], ["sources", {}]])
-        lints, hints = linter.lintify_meta_yaml(meta)
-        expected_msg = "The top level meta key sources is unexpected"
-        self.assertIn(expected_msg, lints)
-
-    def test_recipe_v1_bad_top_level(self):
-        meta = OrderedDict([["package", {}], ["build", {}], ["sources", {}]])
-        lints, hints = linter.lintify_meta_yaml(meta, recipe_version=1)
-        expected_msg = "The top level meta key sources is unexpected"
-        self.assertIn(expected_msg, lints)
-
     def test_recipe_v1_bad_top_level_single_output(self):
         meta = OrderedDict([["recipe", {}], ["build", {}], ["source", {}]])
-        lints, hints = linter.lintify_meta_yaml(meta, recipe_version=1)
-        expected_msg = "The top level meta key recipe is unexpected"
-        self.assertIn(expected_msg, lints)
+        assert any(
+            isinstance(x, msg.r.UnexpectedSection) and x.section == "recipe"
+            for x in linter.lint_recipe(meta, recipe_version=1)
+        )
 
     def test_recipe_v1_bad_top_level_multi_output(self):
         meta = OrderedDict(
             [["package", {}], ["build", {}], ["source", {}], ["outputs", []]]
         )
-        lints, hints = linter.lintify_meta_yaml(meta, recipe_version=1)
-        expected_msg = "The top level meta key package is unexpected"
-        self.assertIn(expected_msg, lints)
+        assert any(
+            isinstance(x, msg.r.UnexpectedSection) and x.section == "package"
+            for x in linter.lint_recipe(meta, recipe_version=1)
+        )
 
     def test_bad_order(self):
         meta = OrderedDict([["package", {}], ["build", {}], ["source", {}]])
-        lints, hints = linter.lintify_meta_yaml(meta)
-        expected_msg = (
-            "The top level meta keys are in an unexpected "
-            "order. Expecting ['package', 'source', 'build']."
+        assert any(
+            isinstance(x, msg.r.SectionOrder)
+            and x.order == ["package", "source", "build"]
+            for x in linter.lint_recipe(meta)
         )
-        self.assertIn(expected_msg, lints)
 
     def test_missing_about_license_and_summary(self):
         meta = {"about": {"home": "a URL"}}
-        lints, hints = linter.lintify_meta_yaml(meta)
-        expected_message = "The license item is expected in the about section."
-        self.assertIn(expected_message, lints)
-
-        expected_message = "The summary item is expected in the about section."
-        self.assertIn(expected_message, lints)
+        assert {
+            x.item
+            for x in linter.lint_recipe(meta)
+            if isinstance(x, msg.r.MissingAboutItem)
+        } == {"license", "summary"}
 
     def test_bad_about_license(self):
         meta = {
@@ -791,9 +788,9 @@ class TestLinter(unittest.TestCase):
                 "license": "unknown",
             }
         }
-        lints, hints = linter.lintify_meta_yaml(meta)
-        expected_message = "The recipe license cannot be unknown."
-        self.assertIn(expected_message, lints)
+        assert any(
+            isinstance(x, msg.r.UnknownLicense) for x in linter.lint_recipe(meta)
+        )
 
     def test_bad_about_license_family(self):
         meta = {
@@ -804,214 +801,224 @@ class TestLinter(unittest.TestCase):
                 "license_family": "BSD3",
             }
         }
-        lints, hints = linter.lintify_meta_yaml(meta)
-        expected = "about/license_family 'BSD3' not allowed"
-        self.assertTrue(any(lint.startswith(expected) for lint in lints))
+        assert any(
+            isinstance(x, msg.r.InvalidLicenseFamily) and x.license_family == "BSD3"
+            for x in linter.lint_recipe(meta)
+        )
 
     def test_missing_about_home(self):
         meta = {"about": {"license": "BSD", "summary": "A test summary"}}
-        lints, hints = linter.lintify_meta_yaml(meta)
-        expected_message = "The home item is expected in the about section."
-        self.assertIn(expected_message, lints)
+        assert any(
+            isinstance(x, msg.r.MissingAboutItem) and x.item == "home"
+            for x in linter.lint_recipe(meta)
+        )
 
     def test_missing_about_homepage_empty(self):
         meta = {"about": {"homepage": "", "summary": "", "license": ""}}
-        lints, hints = linter.lintify_meta_yaml(meta, recipe_version=1)
-        expected_message = "The homepage item is expected in the about section."
-        self.assertIn(expected_message, lints)
-
-        expected_message = "The license item is expected in the about section."
-        self.assertIn(expected_message, lints)
-
-        expected_message = "The summary item is expected in the about section."
-        self.assertIn(expected_message, lints)
+        assert {
+            x.item
+            for x in linter.lint_recipe(meta, recipe_version=1)
+            if isinstance(x, msg.r.MissingAboutItem)
+        } == {"homepage", "license", "summary"}
 
     def test_missing_about_home_empty(self):
         meta = {"about": {"home": "", "summary": "", "license": ""}}
-        lints, hints = linter.lintify_meta_yaml(meta)
-        expected_message = "The home item is expected in the about section."
-        self.assertIn(expected_message, lints)
-
-        expected_message = "The license item is expected in the about section."
-        self.assertIn(expected_message, lints)
-
-        expected_message = "The summary item is expected in the about section."
-        self.assertIn(expected_message, lints)
+        assert {
+            x.item
+            for x in linter.lint_recipe(meta)
+            if isinstance(x, msg.r.MissingAboutItem)
+        } == {"home", "license", "summary"}
 
     def test_maintainers_section(self):
-        expected_message = (
-            "The recipe could do with some maintainers listed "
-            "in the `extra/recipe-maintainers` section."
+        assert any(
+            isinstance(x, msg.r.NoMaintainers)
+            for x in linter.lint_recipe({"extra": {"recipe-maintainers": []}})
         )
-
-        lints, hints = linter.lintify_meta_yaml({"extra": {"recipe-maintainers": []}})
-        self.assertIn(expected_message, lints)
 
         # No extra section at all.
-        lints, hints = linter.lintify_meta_yaml({})
-        self.assertIn(expected_message, lints)
+        assert any(isinstance(x, msg.r.NoMaintainers) for x in linter.lint_recipe({}))
 
-        lints, hints = linter.lintify_meta_yaml(
-            {"extra": {"recipe-maintainers": ["a"]}}
+        assert not any(
+            isinstance(x, msg.r.NoMaintainers)
+            for x in linter.lint_recipe({"extra": {"recipe-maintainers": ["a"]}})
         )
-        self.assertNotIn(expected_message, lints)
 
-        expected_message = (
-            'The "extra" section was expected to be a dictionary, but got a list.'
+        assert any(
+            isinstance(x, msg.r.SectionHasInvalidType) and x.name == "extra"
+            for x in linter.lint_recipe({"extra": ["recipe-maintainers"]})
         )
-        lints, hints = linter.lintify_meta_yaml({"extra": ["recipe-maintainers"]})
-        self.assertIn(expected_message, lints)
 
-        lints, hints = linter.lintify_meta_yaml(
-            {"extra": {"recipe-maintainers": "Luke"}}
+        assert any(
+            isinstance(x, msg.r.MaintainersMustBeList)
+            for x in linter.lint_recipe({"extra": {"recipe-maintainers": "Luke"}})
         )
-        expected_message = "Recipe maintainers should be a json list."
-        self.assertIn(expected_message, lints)
 
     def test_feedstock_name_endswith_feedstock(self):
-        expected_message = (
-            "The feedstock-name in the `extra` section must not end with "
-            "'-feedstock'. The '-feedstock' suffix is automatically appended "
-            "during feedstock creation."
-        )
-
         # Should lint when feedstock-name ends with "-feedstock"
-        lints, hints = linter.lintify_meta_yaml(
-            {"extra": {"feedstock-name": "foo-feedstock"}}
+        assert any(
+            isinstance(x, msg.r.ExtraFeedstockNameSuffix)
+            for x in linter.lint_recipe({"extra": {"feedstock-name": "foo-feedstock"}})
         )
-        self.assertIn(expected_message, lints)
 
         # Should not lint when feedstock-name doesn't end with "-feedstock"
-        lints, hints = linter.lintify_meta_yaml({"extra": {"feedstock-name": "foo"}})
-        self.assertNotIn(expected_message, lints)
+        assert not any(
+            isinstance(x, msg.r.ExtraFeedstockNameSuffix)
+            for x in linter.lint_recipe({"extra": {"feedstock-name": "foo"}})
+        )
 
         # Should not lint when feedstock-name is absent
-        lints, hints = linter.lintify_meta_yaml(
-            {"extra": {"recipe-maintainers": ["a"]}}
+        assert not any(
+            isinstance(x, msg.r.ExtraFeedstockNameSuffix)
+            for x in linter.lint_recipe({"extra": {"recipe-maintainers": ["a"]}})
         )
-        self.assertNotIn(expected_message, lints)
 
     def test_test_section(self):
-        expected_message = "The recipe must have some tests."
+        assert any(isinstance(x, msg.r.RequiredTests) for x in linter.lint_recipe({}))
 
-        lints, hints = linter.lintify_meta_yaml({})
-        self.assertIn(expected_message, lints)
-
-        lints, hints = linter.lintify_meta_yaml({"test": {"files": "foo"}})
-        self.assertIn(expected_message, lints)
-
-        lints, hints = linter.lintify_meta_yaml({"test": {"imports": "sys"}})
-        self.assertNotIn(expected_message, lints)
-
-        lints, hints = linter.lintify_meta_yaml({"outputs": [{"name": "foo"}]})
-        self.assertIn(expected_message, lints)
-
-        lints, hints = linter.lintify_meta_yaml(
-            {"outputs": [{"name": "foo", "test": {"files": "foo"}}]}
-        )
-        self.assertIn(expected_message, lints)
-
-        lints, hints = linter.lintify_meta_yaml(
-            {"outputs": [{"name": "foo", "test": {"imports": "sys"}}]}
-        )
-        self.assertNotIn(expected_message, lints)
-
-        lints, hints = linter.lintify_meta_yaml(
-            {
-                "outputs": [
-                    {"name": "foo", "test": {"imports": "sys"}},
-                    {"name": "foobar", "test": {"files": "hi"}},
-                ]
-            }
-        )
-        self.assertNotIn(expected_message, lints)
-        self.assertIn(
-            "It looks like the 'foobar' output doesn't have any tests.", hints
+        assert any(
+            isinstance(x, msg.r.RequiredTests)
+            for x in linter.lint_recipe({"test": {"files": "foo"}})
         )
 
-        lints, hints = linter.lintify_meta_yaml(
-            {
-                "outputs": [
-                    {"name": "foo", "test": {"script": "test-foo.sh"}},
-                    {"name": "foobar", "test": {"script": "test-foobar.pl"}},
-                ]
-            }
+        assert not any(
+            isinstance(x, msg.r.RequiredTests)
+            for x in linter.lint_recipe({"test": {"imports": "sys"}})
         )
-        self.assertNotIn(expected_message, lints)
-        self.assertIn(
-            "It looks like the 'foobar' output doesn't have any tests.", hints
+
+        assert any(
+            isinstance(x, msg.r.RequiredTests)
+            for x in linter.lint_recipe({"outputs": [{"name": "foo"}]})
+        )
+
+        assert any(
+            isinstance(x, msg.r.RequiredTests)
+            for x in linter.lint_recipe(
+                {"outputs": [{"name": "foo", "test": {"files": "foo"}}]}
+            )
+        )
+
+        assert not any(
+            isinstance(x, msg.r.RequiredTests)
+            for x in linter.lint_recipe(
+                {"outputs": [{"name": "foo", "test": {"imports": "sys"}}]}
+            )
+        )
+
+        lints = list(
+            linter.lint_recipe(
+                {
+                    "outputs": [
+                        {"name": "foo", "test": {"imports": "sys"}},
+                        {"name": "foobar", "test": {"files": "hi"}},
+                    ]
+                }
+            )
+        )
+        assert not any(isinstance(x, msg.r.RequiredTests) for x in lints)
+        assert any(
+            isinstance(x, msg.r.RecommendedTests) and x.output == "foobar"
+            for x in lints
+        )
+
+        lints = list(
+            linter.lint_recipe(
+                {
+                    "outputs": [
+                        {"name": "foo", "test": {"script": "test-foo.sh"}},
+                        {"name": "foobar", "test": {"script": "test-foobar.pl"}},
+                    ]
+                }
+            )
+        )
+        assert not any(isinstance(x, msg.r.RequiredTests) for x in lints)
+        assert any(
+            isinstance(x, msg.r.RecommendedTests) and x.output == "foobar"
+            for x in lints
         )
 
     def test_recipe_v1_test_section(self):
-        expected_message = "The recipe must have some tests."
-
-        lints, hints = linter.lintify_meta_yaml({}, recipe_version=1)
-        self.assertIn(expected_message, lints)
-
-        lints, hints = linter.lintify_meta_yaml(
-            {"tests": [{"script": "sys"}]}, recipe_version=1
+        assert any(
+            isinstance(x, msg.r.RequiredTests)
+            for x in linter.lint_recipe({}, recipe_version=1)
         )
-        self.assertNotIn(expected_message, lints)
 
-        lints, hints = linter.lintify_meta_yaml(
-            {"outputs": [{"package": {"name": "foo"}}]}, recipe_version=1
+        assert not any(
+            isinstance(x, msg.r.RequiredTests)
+            for x in linter.lint_recipe(
+                {"tests": [{"script": "sys"}]}, recipe_version=1
+            )
         )
-        self.assertIn(expected_message, lints)
 
-        lints, hints = linter.lintify_meta_yaml(
-            {
-                "outputs": [
-                    {
-                        "package": {"name": "foo"},
-                        "tests": [{"python": {"imports": ["sys"]}}],
-                    }
-                ]
-            },
-            recipe_version=1,
+        assert any(
+            isinstance(x, msg.r.RequiredTests)
+            for x in linter.lint_recipe(
+                {"outputs": [{"package": {"name": "foo"}}]}, recipe_version=1
+            )
         )
-        self.assertNotIn(expected_message, lints)
 
-        lints, hints = linter.lintify_meta_yaml(
-            {
-                "outputs": [
-                    {"package": {"name": "foo"}, "tests": {"script": "sys"}},
-                    {"package": {"name": "foobar"}},
-                ]
-            },
-            recipe_version=1,
+        assert not any(
+            isinstance(x, msg.r.RequiredTests)
+            for x in linter.lint_recipe(
+                {
+                    "outputs": [
+                        {
+                            "package": {"name": "foo"},
+                            "tests": [{"python": {"imports": ["sys"]}}],
+                        }
+                    ]
+                },
+                recipe_version=1,
+            )
         )
-        self.assertNotIn(expected_message, lints)
-        self.assertIn(
-            "It looks like the 'foobar' output doesn't have any tests.", hints
+
+        lints = list(
+            linter.lint_recipe(
+                {
+                    "outputs": [
+                        {"package": {"name": "foo"}, "tests": {"script": "sys"}},
+                        {"package": {"name": "foobar"}},
+                    ]
+                },
+                recipe_version=1,
+            )
+        )
+        assert not any(isinstance(x, msg.r.RequiredTests) for x in lints)
+        assert any(
+            isinstance(x, msg.r.RecommendedTests) and x.output == "foobar"
+            for x in lints
         )
 
     def test_test_section_with_recipe(self):
         # If we have a run_test.py file, we shouldn't need to provide
         # other tests.
 
-        expected_message = "The recipe must have some tests."
-
         with tmp_directory() as recipe_dir:
-            lints, hints = linter.lintify_meta_yaml({}, recipe_dir)
-            self.assertIn(expected_message, lints)
+            assert any(
+                isinstance(x, msg.r.RequiredTests)
+                for x in linter.lint_recipe({}, recipe_dir)
+            )
 
             with open(os.path.join(recipe_dir, "run_test.py"), "w") as fh:
                 fh.write("# foo")
-            lints, hints = linter.lintify_meta_yaml({}, recipe_dir)
-            self.assertNotIn(expected_message, lints)
+            assert not any(
+                isinstance(x, msg.r.RequiredTests)
+                for x in linter.lint_recipe({}, recipe_dir)
+            )
 
     def test_recipe_v1_test_section_with_recipe(self):
-        expected_message = "The recipe must have some tests."
-
         with tmp_directory() as recipe_dir:
-            lints, hints = linter.lintify_meta_yaml({}, recipe_dir, recipe_version=1)
-            self.assertIn(expected_message, lints)
+            assert any(
+                isinstance(x, msg.r.RequiredTests)
+                for x in linter.lint_recipe({}, recipe_dir, recipe_version=1)
+            )
 
             # Note: v1 recipes have no implicit "run_test.py" support
             with open(os.path.join(recipe_dir, "run_test.py"), "w") as fh:
                 fh.write("# foo")
-            lints, hints = linter.lintify_meta_yaml({}, recipe_dir, recipe_version=1)
-            self.assertIn(expected_message, lints)
+            assert any(
+                isinstance(x, msg.r.RequiredTests)
+                for x in linter.lint_recipe({}, recipe_dir, recipe_version=1)
+            )
 
     def test_jinja2_vars(self):
         expected_message = (
