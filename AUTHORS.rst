@@ -4,62 +4,66 @@ Authors are sorted by number of commits.
 * Isuru Fernando
 * Matthew R. Becker
 * Jaime Rodríguez-Guerra
+* H. Vetinari
+* Michał Górny
 * nichmor
 * Christopher J. Wright
 * Anthony Scopatz
 * Phil Elson
-* H. Vetinari
 * Wolf Vollprecht
 * Uwe L. Korn
+* pre-commit-ci[bot]
 * Filipe Fernandes
 * Min RK
+* John Kirkham
+* Mark Harfouche
 * Dougal J. Sutherland
-* pre-commit-ci[bot]
 * Amit Kumar
 * Marcel Bargull
 * Hadrien Mary
-* John Kirkham
 * shadow_walker
 * Michael Sarahan
-* Mark Harfouche
 * Bastian Zimmermann
+* Chris Burr
 * Leo Fang
 * Ryan Volz
+* Pavel Zwerschke
 * Johnny Willemsen
-* Michał Górny
-* Chris Burr
+* Nicholas Bollweg
+* dependabot[bot]
 * Julian Rüth
 * Yannik Tausch
+* Daniel Ching
 * Daniel Bast
 * Billy K. Poon
-* Daniel Ching
 * vinicius douglas cerutti
 * Tim Snyder
 * Mike Henry
 * Eric Dill
 * Natasha Pavlovikj
 * Maksim Rakitin
-* Nicholas Bollweg
 * Jan Schulz
 * Josh Reichardt
 * Bela Stoyan
+* Aman Srivastava
 * Justin Calamari
 * Jason Furmanek
 * Patrick Sodré
 * Jan Lehnarsdt
 * C.A.M. Gerlach
-* refraction-ray
-* Leopold Talirz
 * Peter Williams
+* refraction-ray
+* killua156
+* Leopold Talirz
 * Tom Pollard
 * Gonzalo Pena-Castellanos
 * John Blischak
 * Matthias Diener
 * Antonio S. Cofiño
-* dependabot[bot]
 * Carlo
 * Matthew Craig
 * Joshua L. Adelman
+* Memento "RC" Mori
 * Marius van Niekerk
 * Johannes Köster
 * Philippe Blain
@@ -73,6 +77,8 @@ Authors are sorted by number of commits.
 * David Hirschfeld
 * Finn Womack
 * M Bussonnier
+* Dan Yeaw
+* velonica0
 * Josh Barnes
 * Tobias Megies
 * Jonathan Helmus
@@ -82,6 +88,7 @@ Authors are sorted by number of commits.
 * Tony Kelman
 * Jannis Leidel
 * Matt Fisher
+* Bas Zalmstra
 * Guilherme Quentel Melo
 * santi
 * buijennifer
@@ -104,7 +111,12 @@ Authors are sorted by number of commits.
 * Dominic Davis-Foster
 * Anton Tetov
 * Brandon Maier
-* Pavel Zwerschke
+* Ken Odegard
+* Guillaume Fraux
+* Lucas Colley
+* Jakov Smolić
+* Niklas Mertsch
+* Benjamin Bertrand
 * lorenz
 * Tom Augspurger
 * Ryan May
@@ -129,9 +141,24 @@ Authors are sorted by number of commits.
 * Sylvain Corlay
 * Brandon Andersen
 * Vincenzo Eduardo Padulano
-* Bas Zalmstra
 * Adam Ehlers Nyholm Thomsen
 * Ralf Gommers
 * Matt Chan
 * Will Shanks
-* Ken Odegard
+* Bas Nijholt
+* Nils Homer
+* Alfredo Luque
+* Philipp A.
+* Andreas Poehlmann
+* James Myatt
+* Mikhail Ryazanov
+* Filippo Luca Ferretti
+* Christoph Deil
+* Hofer-Julian
+* Monson Shao
+* pb01ka
+* Ben Williams
+* Scott Wang
+* Sophia Castellarin
+* Jirawat Iamsamang
+* Lionel GUEZ

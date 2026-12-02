@@ -1,5 +1,3 @@
-appveyor:
-  image: Visual Studio 2017
 azure:
   build_id: null
   force: false
@@ -9,42 +7,30 @@ azure:
   project_name: feedstock-builds
   settings_linux:
     install_atl: false
-    pool:
-      vmImage: ubuntu-latest
+    pool: {}
     swapfile_size: 0GiB
     timeoutInMinutes: 360
+    variable_groups: []
     variables: {}
   settings_osx:
     install_atl: false
-    pool:
-      vmImage: macOS-13
+    pool: {}
     swapfile_size: null
     timeoutInMinutes: 360
+    variable_groups: []
     variables: {}
   settings_win:
     install_atl: false
-    pool:
-      vmImage: windows-2022
+    pool: {}
     swapfile_size: null
     timeoutInMinutes: 360
+    variable_groups: []
     variables:
-      CONDA_BLD_PATH: D:\\bld\\
-      MINIFORGE_HOME: D:\Miniforge
       UPLOAD_TEMP: D:\\tmp
   store_build_artifacts: false
   timeout_minutes: null
   upload_packages: true
-bot:
-  abi_migration_branches: []
-  automerge: false
-  check_solvable: true
-  inspection: hint
-  run_deps_from_wheel: false
-  version_updates:
-    exclude: []
-    random_fraction_to_keep: null
-    skip: false
-    sources: null
+bot: {}
 build_platform:
   emscripten_wasm32: emscripten_wasm32
   freebsd_64: freebsd_64
@@ -66,7 +52,6 @@ build_platform:
   zos_z: zos_z
 channel_priority: strict
 choco: []
-circle: {}
 clone_depth: null
 compiler_stack: comp7
 conda_build:
@@ -83,7 +68,7 @@ docker:
   executable: docker
   fallback_image: quay.io/condaforge/linux-anvil-comp7
   interactive: null
-drone: {}
+  run_args: ''
 github:
   branch_name: main
   repo_name: ''
@@ -93,13 +78,13 @@ github_actions:
   artifact_retention_days: 14
   cancel_in_progress: true
   free_disk_space: false
-  max_parallel: null
+  max_parallel: 50
+  resize_win_partitions: false
   self_hosted: false
   store_build_artifacts: false
   timeout_minutes: 360
   triggers: []
   upload_packages: true
-idle_timeout_minutes: null
 linter:
   skip: []
 max_py_ver: '37'
@@ -124,7 +109,7 @@ provider:
   freebsd_64: null
   linux: null
   linux_32: null
-  linux_64: azure
+  linux_64: github_actions
   linux_aarch64: null
   linux_armv6l: null
   linux_armv7l: null
@@ -138,13 +123,13 @@ provider:
   wasi_wasm32: null
   win: null
   win_32: null
-  win_64: azure
+  win_64: github_actions
   win_arm64: null
   zos_z: null
 recipe_dir: recipe
 remote_ci_setup:
 - conda-forge-ci-setup=4
-- conda-build>=24.1
+- conda-build>=26.3
 secrets: []
 shellcheck:
   enabled: false
@@ -152,5 +137,12 @@ skip_render: []
 templates: {}
 test: null
 test_on_native_only: false
-travis: {}
-woodpecker: {}
+trusted_publishers: []
+workflow_settings:
+  build_workspace_dir: []
+  free_disk_space: []
+  pagefile_size: []
+  resize_partitions: []
+  store_build_artifacts: []
+  tools_install_dir: []
+  vm_image: []

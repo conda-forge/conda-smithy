@@ -1,46 +1,80 @@
+# -*- mode: toml -*-
 # This file was generated automatically from conda-smithy. To update this configuration,
 # update the conda-forge.yml and/or the recipe/meta.yaml.
-# -*- mode: toml -*-
+"$schema" = "https://pixi.sh/v{{ pixi_version }}/schema/manifest/schema.json"
 
-[project]
+[workspace]
 name = "{{ feedstock_name }}"
-version = "{{ smithy_version }}"
+version = "{{ smithy_version }}"  # conda-smithy version used to generate this file
 description = "Pixi configuration for conda-forge/{{ feedstock_name }}"
 authors = ["@conda-forge/{{ feedstock_name[:-10] }}"]
 channels = ["conda-forge"]
-platforms = {{ platforms }}
+platforms = {{ platforms | tojson }}
+requires-pixi = ">={{ pixi_version }}"
 
-[dependencies]
-{%- for spec_name, spec_constraints in build_tool_deps_dict.items() %}
+{%- set _feature_platforms = platforms | select("in", shellcheck_platforms) %}
+{%- if (shellcheck is defined) and shellcheck.enabled and _feature_platforms %}
+{%- set with_shellcheck = " --with shellcheck" %}
+{%- else %}
+{%- set with_shellcheck = "" %}
+{%- endif %}
+
+[tasks.build-locally]
+cmd = "pixi exec --force-reinstall --list='^python$' python ./build-locally.py"
+description = "Build packages locally using the same setup scripts used in conda-forge's CI"
+[tasks.smithy]
+cmd = "pixi exec --force-reinstall --list='^conda-smithy$' conda-smithy"
+description = "Run conda-smithy. Pass necessary arguments."
+[tasks.rerender]
+cmd = "pixi exec --force-reinstall --list='^conda-smithy$' conda-smithy rerender"
+description = "Rerender the feedstock."
+
+[tasks.lint]
+cmd = "pixi exec{{ with_shellcheck }} --list='^conda-smithy$' conda-smithy lint --conda-forge {{ recipe_dir }}"
+description = "Lint the feedstock recipe"
+
+[feature.build.dependencies]
+{%- for spec_name, spec_constraints in build_tool_deps_dict | dictsort %}
 {{ spec_name }} = "{{ spec_constraints }}"
 {%- endfor %}
 
-[tasks]
-inspect-all = "inspect_artifacts --all-packages"
+[feature.build.tasks.inspect-all]
+cmd = "inspect_artifacts --all-packages"
+description = "List contents of all packages found in {{ conda_build_tool }} build directory."
 {%- if conda_build_tool != "rattler-build" %}
-build = "{{ conda_build_tool }} build {{ recipe_dir }}"
-debug = "{{ conda_build_tool }} debug {{ recipe_dir }}"
+[feature.build.tasks.build]
+cmd = "{{ conda_build_tool }} build {{ recipe_dir }}"
+description = "Build {{ feedstock_name }} directly (without setup scripts), no particular variant specified"
+[feature.build.tasks.debug]
+cmd = "{{ conda_build_tool }} debug {{ recipe_dir }}"
+description = "Debug {{ feedstock_name }} directly (without setup scripts), no particular variant specified"
 {%- else %}
-build = "{{ conda_build_tool }} build --recipe {{ recipe_dir }}"
+[feature.build.tasks.build]
+cmd = "{{ conda_build_tool }} build --recipe {{ recipe_dir }}"
+description = "Build {{ feedstock_name }} directly (without setup scripts), no particular variant specified"
 {%- endif %}
-{%- for variant in variants %}
+{%- for variant_name, variant_config in variants | items %}
 {%- if conda_build_tool != "rattler-build" %}
-"build-{{ variant }}" = "{{ conda_build_tool }} build {{ recipe_dir }} -m .ci_support/{{ variant }}.yaml --suppress-variables --clobber-file .ci_support/clobber_{{ variant }}.yaml"
-"debug-{{ variant }}" = "{{ conda_build_tool }} debug {{ recipe_dir }} -m .ci_support/{{ variant }}.yaml"
+[feature.build.tasks."build-{{ variant_name }}"]
+cmd = "{{ conda_build_tool }} build {{ recipe_dir }} -m .ci_support/{{ variant_name }}.yaml --suppress-variables --clobber-file .ci_support/clobber_{{ variant_name }}.yaml"
+description = "Build {{ feedstock_name }} with variant {{ variant_name }} directly (without setup scripts)"
+[feature.build.tasks."debug-{{ variant_name }}"]
+cmd = "{{ conda_build_tool }} debug {{ recipe_dir }} -m .ci_support/{{ variant_name }}.yaml"
+description = "Debug {{ feedstock_name }} with variant {{ variant_name }} directly (without setup scripts)"
 {%- else %}
-"build-{{ variant }}" = "{{ conda_build_tool }} build --recipe {{ recipe_dir }} -m .ci_support/{{ variant }}.yaml"
+[feature.build.tasks."build-{{ variant_name }}"]
+cmd = "{{ conda_build_tool }} build --recipe {{ recipe_dir }} -m .ci_support/{{ variant_name }}.yaml {{ variant_config['target_platform_flag'] }}"
+description = "Build {{ feedstock_name }} with variant {{ variant_name }} directly (without setup scripts)"
+[feature.build.tasks."debug-{{ variant_name }}"]
+cmd = "{{ conda_build_tool }} debug setup --recipe {{ recipe_dir }} -m .ci_support/{{ variant_name }}.yaml {{ variant_config['target_platform_flag'] }}"
+description = "Debug {{ feedstock_name }} with variant {{ variant_name }} directly (without setup scripts)"
 {%- endif %}
-"inspect-{{ variant }}" = "inspect_artifacts --recipe-dir {{ recipe_dir }} -m .ci_support/{{ variant }}.yaml"
+[feature.build.tasks."inspect-{{ variant_name }}"]
+cmd = "inspect_artifacts --recipe-dir {{ recipe_dir }} -m .ci_support/{{ variant_name }}.yaml"
+description = "List contents of {{ feedstock_name }} packages built for variant {{ variant_name }}"
 {%- endfor %}
 
-[feature.smithy.dependencies]
-conda-smithy = "*"
-
-[feature.smithy.tasks]
-build-locally = "python ./build-locally.py"
-smithy = "conda-smithy"
-rerender = "conda-smithy rerender"
-lint = "conda-smithy lint {{ recipe_dir }}"
-
 [environments]
-smithy = ["smithy"]
+build = ["build"]
+# This is a copy of 'build', to be enabled by build_steps.sh during Docker builds
+# __PLATFORM_SPECIFIC_ENV__ = ["build"]

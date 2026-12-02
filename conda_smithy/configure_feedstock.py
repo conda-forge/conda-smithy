@@ -1,3 +1,4 @@
+import asyncio
 import copy
 import glob
 import hashlib
@@ -9,10 +10,11 @@ import subprocess
 import sys
 import textwrap
 import time
-import warnings
 from collections import Counter, OrderedDict, namedtuple
+from contextlib import contextmanager
 from copy import deepcopy
-from functools import lru_cache
+from functools import cache, lru_cache
+from importlib.metadata import version as importlib_version
 from itertools import chain, product
 from os import fspath
 from pathlib import Path, PurePath
@@ -33,6 +35,7 @@ import conda_build.api
 import conda_build.render
 import conda_build.utils
 import conda_build.variants
+import rattler
 from conda.exceptions import InvalidVersionSpec
 from conda.models.match_spec import MatchSpec
 from conda.models.version import VersionOrder
@@ -46,21 +49,30 @@ from rattler_build_conda_compat.render import render as rattler_render
 from conda_smithy import __version__
 from conda_smithy.feedstock_io import (
     copy_file,
+    get_repo,
     remove_file,
     remove_file_or_dir,
     set_exe_file,
     write_file,
 )
+
+# reuse message that the linter emits for the same problem
+from conda_smithy.linter import messages as linter_msg
 from conda_smithy.utils import (
     RATTLER_BUILD,
     HashableDict,
+    ensure_standard_strings,
+    fill_workflow_settings_defaults,
     get_feedstock_about_from_meta,
     get_feedstock_name_from_meta,
+    get_workflow_settings,
 )
 from conda_smithy.validate_schema import (
     CONDA_FORGE_YAML_DEFAULTS_FILE,
     validate_json_schema,
 )
+
+JSONDecodeError = json.JSONDecodeError
 
 conda_forge_content = os.path.abspath(os.path.dirname(__file__))
 
@@ -68,7 +80,7 @@ logger = logging.getLogger(__name__)
 
 # feedstocks listed here are allowed to use GHA on
 # conda-forge
-# this should solve issues where other CI proviers have too many
+# this should solve issues where other CI providers have too many
 # jobs and we need to change something via CI
 SERVICE_FEEDSTOCKS = [
     "conda-forge-pinning-feedstock",
@@ -82,15 +94,176 @@ SERVICE_FEEDSTOCKS = [
     "conda-forge-feedstock-ops-feedstock",
     # this one is used for testing
     "cf-autotick-bot-test-package-feedstock",
+    # Add more via undocumented env var
+    *os.environ.get("CONDA_SMITHY_SERVICE_FEEDSTOCKS", "").split(","),
 ]
-if "CONDA_SMITHY_SERVICE_FEEDSTOCKS" in os.environ:
-    SERVICE_FEEDSTOCKS += os.environ["CONDA_SMITHY_SERVICE_FEEDSTOCKS"].split(
-        ","
-    )
 
 # Cache lifetime in seconds, default 15min
 CONDA_FORGE_PINNING_LIFETIME = int(
     os.environ.get("CONDA_FORGE_PINNING_LIFETIME", 15 * 60)
+)
+
+# platforms for which ``shellcheck`` has been built for conda-forge
+# see https://github.com/conda-forge/conda-smithy/pull/2395
+CONDA_FORGE_SHELLCHECK_PLATFORMS = [
+    "linux-64",
+    "linux-aarch64",
+    "osx-64",
+    "osx-arm64",
+    "win-64",
+]
+
+CONDA_FORGE_ALIAS_PLATFORMS = {
+    "win": {"win-64", "win-arm64"},
+    "linux": {"linux-64", "linux-aarch64", "linux-ppc64le"},
+    "osx": {"osx-64", "osx-arm64"},
+}
+CONDA_FORGE_ALIAS_PLATFORMS["unix"] = {
+    *CONDA_FORGE_ALIAS_PLATFORMS["linux"],
+    *CONDA_FORGE_ALIAS_PLATFORMS["osx"],
+}
+
+CONDA_FORGE_PIXI_VERSION = "0.59.0"
+
+ALL_PLATFORMS = (
+    "linux_64",
+    "linux_aarch64",
+    "linux_ppc64le",
+    "linux_riscv64",
+    "linux_s390x",
+    "osx_64",
+    "osx_arm64",
+    "win_64",
+    "win_arm64",
+)
+# These are enabled by default on all feedstocks
+DEFAULT_PLATFORMS = (
+    "linux_64",
+    "osx_64",
+    "win_64",
+)
+
+DEFAULT_PROVIDER = "github_actions"
+DEFAULT_PROVIDERS = {
+    "linux_64": "github_actions",
+    "linux_aarch64": "github_actions",
+    "linux_ppc64le": "github_actions",  # emulated
+    "linux_riscv64": "github_actions",
+    "linux_s390x": "github_actions",  # emulated
+    "osx_64": "azure",
+    "osx_arm64": "azure",
+    "win_64": "github_actions",
+    "win_arm64": "github_actions",
+}
+
+NATIVE_CI_PROVIDER = {
+    "linux_64": "github_actions",
+    "linux_aarch64": "github_actions",
+    "linux_riscv64": "github_actions",
+    "osx_64": "azure",
+    "osx_arm64": "azure",
+    "win_64": "github_actions",
+    "win_arm64": "github_actions",
+}
+
+FANCY_PLATFORM_NAMES = {
+    "linux_64": "Linux",
+    "linux_aarch64": "Arm64",
+    "linux_ppc64le": "PowerPC64",
+    "linux_riscv64": "RISCV64",
+    "linux_s390x": "S390X",
+    "osx_64": "OSX",
+    "osx_arm64": "OSXARM",
+    "win_64": "Windows",
+    "win_arm64": "WindowsARM",
+}
+
+GITHUB_ACTIONS_RUNS_ON = {
+    "osx-64": {
+        "os": "macos",
+        # FUTURE: macos-15-intel will be deprecated in Fall 2027
+        "hosted_labels": ("macos-15-intel",),
+        "self_hosted_labels": ("macOS", "x64"),
+    },
+    "osx-arm64": {
+        "os": "macos",
+        "hosted_labels": ("macos-15",),
+        "self_hosted_labels": ("macOS", "arm64"),
+    },
+    "linux-64": {
+        "os": "ubuntu",
+        "hosted_labels": ("ubuntu-latest",),
+        "self_hosted_labels": ("linux", "x64"),
+    },
+    "linux-aarch64": {
+        "os": "ubuntu",
+        "hosted_labels": ("ubuntu-24.04-arm",),
+        "self_hosted_labels": ("linux", "ARM64"),
+    },
+    "linux-ppc64le": {
+        "os": "ubuntu",
+        "hosted_labels": ("ubuntu-latest",),
+        "self_hosted_labels": ("linux",),
+    },
+    "linux-riscv64": {
+        "os": "ubuntu",
+        # RISC-V hardware provided by the RISE GitHub App,
+        # see https://riscv-runners.riseproject.dev/
+        "hosted_labels": ("ubuntu-24.04-riscv",),
+        "self_hosted_labels": ("linux",),
+    },
+    "win-64": {
+        "os": "windows",
+        "hosted_labels": ("windows-2022",),
+        "self_hosted_labels": ("windows", "x64"),
+    },
+    "win-arm64": {
+        "os": "windows",
+        "hosted_labels": ("windows-11-arm",),
+        "self_hosted_labels": ("windows", "ARM64"),
+    },
+}
+
+
+NON_EXECUTABLE_TEMPLATES = [
+    ".azure-pipelines/azure-pipelines-linux.yml",
+    ".azure-pipelines/azure-pipelines-osx.yml",
+    ".azure-pipelines/azure-pipelines-win.yml",
+    ".github/workflows/conda-build.yml",
+    "README.md",
+    "azure-pipelines.yml",
+    "github-actions.yml",
+    "pixi.toml",
+]
+
+
+EXECUTABLE_TEMPLATES = [
+    ".scripts/SetPageFileSize.ps1",
+    ".scripts/build_steps.sh",
+    ".scripts/create_conda_build_artifacts.bat",
+    ".scripts/create_conda_build_artifacts.sh",
+    ".scripts/create_pagefile.bat",
+    ".scripts/create_pagefile.sh",
+    ".scripts/free_disk_space.sh",
+    ".scripts/run_docker_build.sh",
+    ".scripts/run_osx_build.sh",
+    ".scripts/run_win_build.bat",
+]
+
+
+ALL_EXECUTABLE_FILES = EXECUTABLE_TEMPLATES + [
+    ".scripts/logging_utils.sh",
+    "build-locally.py",
+]
+
+NON_EXECUTABLE_SUPPORT_FILES = [
+    ".gitattributes",
+    ".gitignore",
+    "LICENSE.txt",
+]
+
+ALL_SUPPORT_FILES = (
+    ALL_EXECUTABLE_FILES + NON_EXECUTABLE_TEMPLATES + NON_EXECUTABLE_SUPPORT_FILES
 )
 
 
@@ -99,6 +272,34 @@ CONDA_FORGE_PINNING_LIFETIME = int(
 @lru_cache(10)
 def warn_once(msg: str):
     logger.warning(msg)
+
+
+@contextmanager
+def debug_hint_on_failure():
+    try:
+        yield
+    except ValueError as e:
+        # if conda-build fails to perform some action, e.g. due to some zip_keys that have
+        # become mismatched by applying migrations, tell users how to debug this more easily
+        if os.environ.get("CONDA_SMITHY_LOGLEVEL", None) is None:
+            raise ValueError(
+                "To see debug information about the config that was handed to conda-build "
+                "(which failed), set the environment variable CONDA_SMITHY_LOGLEVEL=debug"
+            ) from e
+        raise
+
+
+@cache
+def rattler_build_version() -> str | None:
+    # rattler-build is not packaged in %CONDA_PREFIX%\Library\bin on windows,
+    # but in the same location (relative to prefix) as on unix
+    path = os.path.join(sys.prefix, "bin")
+    p = subprocess.run(
+        [f"{path}/rattler-build", "--version"], text=True, capture_output=True
+    )
+    if p.returncode == 0:
+        return p.stdout.strip().split()[-1]
+    return None
 
 
 def package_key(config, used_loop_vars, subdir):
@@ -235,9 +436,7 @@ def break_up_top_level_values(top_level_keys, squished_variants):
                         top_level_config = []
                         for k in group:
                             if k in top_level_keys:
-                                top_level_config.append(
-                                    squished_variants[k][idx]
-                                )
+                                top_level_config.append(squished_variants[k][idx])
                         top_level_config = tuple(top_level_config)
                         if top_level_config not in top_level_config_dict:
                             top_level_config_dict[top_level_config] = []
@@ -370,12 +569,7 @@ def _get_used_key_values_by_input_order(
         # this trims the zipped tuples down to the used keys
         used_tuples = tuple(
             [
-                tuple(
-                    [
-                        tup[used_keyset_ind]
-                        for used_keyset_ind in used_keyset_inds
-                    ]
-                )
+                tuple([tup[used_keyset_ind] for used_keyset_ind in used_keyset_inds])
                 for tup in tuples
             ]
         )
@@ -429,16 +623,12 @@ def _get_used_key_values_by_input_order(
     return used_key_values, zipped_keys
 
 
-def _merge_deployment_target(container_of_dicts, has_macdt):
+def _validate_deployment_target(container_of_dicts):
     """
-    For a collection of variant dictionaries, merge deployment target specs.
+    For a collection of variant dictionaries, check deployment target & SDK specs.
 
-    - The "old" way is MACOSX_DEPLOYMENT_TARGET, the new way is c_stdlib_version;
-      For now, take the maximum to populate both.
-    - In any case, populate MACOSX_DEPLOYMENT_TARGET, as that is the key picked
-      up by https://github.com/conda-forge/conda-forge-ci-setup-feedstock
-    - If MACOSX_SDK_VERSION is lower than the merged value from the previous step,
-      update it to match the merged value.
+    - Error if c_stdlib_version/MACOSX_SDK_VERSION contain more than one version.
+    - If MACOSX_SDK_VERSION is lower than c_stdlib_version, warn and use the latter.
     """
     result = []
     for var_dict in container_of_dicts:
@@ -451,53 +641,25 @@ def _merge_deployment_target(container_of_dicts, has_macdt):
             continue
         # case where we need to do processing
         v_stdlib = var_dict["c_stdlib_version"]
-        macdt = var_dict.get("MACOSX_DEPLOYMENT_TARGET", v_stdlib)
         sdk = var_dict.get("MACOSX_SDK_VERSION", v_stdlib)
         # error out if someone puts in a range of versions; we need a single version
         try:
-            stdlib_lt_macdt = VersionOrder(v_stdlib) < VersionOrder(macdt)
             sdk_lt_stdlib = VersionOrder(sdk) < VersionOrder(v_stdlib)
-            sdk_lt_macdt = VersionOrder(sdk) < VersionOrder(macdt)
         except InvalidVersionSpec:
             raise ValueError(
-                "all of c_stdlib_version/MACOSX_DEPLOYMENT_TARGET/"
-                "MACOSX_SDK_VERSION need to be a single version, "
-                "not a version range!"
+                "both c_stdlib_version & MACOSX_SDK_VERSION need to "
+                "be a single version, not a version range!"
             )
-        if v_stdlib != macdt:
-            # determine maximum version and use it to populate both
-            v_stdlib = macdt if stdlib_lt_macdt else v_stdlib
-            msg = (
-                "Conflicting specification for minimum macOS deployment target!\n"
-                "If your conda_build_config.yaml sets `MACOSX_DEPLOYMENT_TARGET`, "
-                "please change the name of that key to `c_stdlib_version`!\n"
-                f"Using {v_stdlib}=max(c_stdlib_version, MACOSX_DEPLOYMENT_TARGET)."
-            )
-            # we don't want to warn for recipes that do not use MACOSX_DEPLOYMENT_TARGET
-            # in the local CBC, but only inherit it from the global pinning
-            if has_macdt:
-                warn_once(msg)
 
-        if sdk_lt_stdlib or sdk_lt_macdt:
-            sdk_lt_merged = VersionOrder(sdk) < VersionOrder(v_stdlib)
-            sdk = v_stdlib if sdk_lt_merged else sdk
-            msg = (
-                "Conflicting specification for minimum macOS SDK version!\n"
-                "If your conda_build_config.yaml sets `MACOSX_SDK_VERSION`, "
-                "it must be larger or equal than `c_stdlib_version` "
-                "(which is also influenced by the global pinning)!\n"
-                f"Using {sdk}=max(c_stdlib_version, MACOSX_SDK_VERSION)."
-            )
-            warn_once(msg)
+        if sdk_lt_stdlib:
+            sdk = v_stdlib
+            warn_once(linter_msg.rv.MacosSdkBelowStdlib(baseline=v_stdlib).as_string())
 
-        # we set MACOSX_DEPLOYMENT_TARGET to match c_stdlib_version,
-        # for ease of use in conda-forge-ci-setup;
         # use new dictionary to avoid mutating existing var_dict in place
         new_dict = HashableDict(
             {
                 **var_dict,
                 "c_stdlib_version": v_stdlib,
-                "MACOSX_DEPLOYMENT_TARGET": v_stdlib,
                 "MACOSX_SDK_VERSION": sdk,
             }
         )
@@ -532,47 +694,53 @@ def _collapse_subpackage_variants(
         # smithy CI support scripts
         # future MPI variants have to be added here
         if "mpi" in all_used_vars:
-            all_used_vars.update(
-                ["mpich", "openmpi", "msmpi", "mpi_serial", "impi"]
-            )
+            all_used_vars.update(["mpich", "openmpi", "msmpi", "mpi_serial", "impi"])
         all_variants.update(HashableDict(v) for v in meta.config.variants)
 
         all_variants.add(HashableDict(meta.config.variant))
         if not meta.noarch:
             is_noarch = False
 
-    # determine if MACOSX_DEPLOYMENT_TARGET appears in recipe-local CBC;
-    # all metas in list_of_metas come from same recipe, so path is identical
-    recipe_dir = list_of_metas[0].path
-    cbc_path = os.path.join(recipe_dir, "conda_build_config.yaml")
-    has_macdt = False
-    if os.path.exists(cbc_path):
-        with open(cbc_path) as f:
-            cbc_text = f.read()
-        if re.match(r"^\s*MACOSX_DEPLOYMENT_TARGET:", cbc_text):
-            has_macdt = True
-
     # check if recipe contains `python_min`; add it to used_vars if so; we cannot use
     # `m.get_recipe_text()`, because noarch outputs may have been skipped already
+    recipe_dir = list_of_metas[0].path
     recipe_path = os.path.join(recipe_dir, "meta.yaml")
     if not os.path.exists(recipe_path):
         recipe_path = os.path.join(recipe_dir, "recipe.yaml")
     # either v0 or v1 recipe must exist; no fall-back if missing
-    with open(recipe_path) as f:
+    with open(recipe_path, encoding="utf-8") as f:
         meta_text = f.read()
     pm_pat = re.compile(r".*\{\{ python_min \}\}")
     if any(pm_pat.match(x) for x in meta_text.splitlines()):
         all_used_vars.add("python_min")
 
-    # on osx, merge MACOSX_DEPLOYMENT_TARGET & c_stdlib_version to max of either; see #1884
-    all_variants = _merge_deployment_target(all_variants, has_macdt)
+    # on osx, ensure that c_stdlib_version & MACOSX_SDK_VERSION are compatible
+    all_variants = _validate_deployment_target(all_variants)
 
-    top_level_loop_vars = list_of_metas[0].get_used_loop_vars(
-        force_top_level=True
-    )
-    top_level_vars = list_of_metas[0].get_used_vars(force_top_level=True)
+    # we use the intersection of all of the loop vars in the outputs
+    # to distribute CI jobs.
+    # this eliminates cases where a fully expanded build matrix would produce
+    # duplicate outputs if an output used some variables but not others.
+    # For outputs that do not use some variables, conda-build will properly
+    # deduplicate the packages it builds in a single CI job.
+    top_level_loop_vars = [
+        meta.get_used_loop_vars(force_top_level=True) for meta in list_of_metas
+    ]
+    top_level_vars = [
+        meta.get_used_vars(force_top_level=True) for meta in list_of_metas
+    ]
+    top_level_vars = set.intersection(*top_level_vars)
+    top_level_loop_vars = set.intersection(*top_level_loop_vars)
+    # Discard channel_sources to not include it in ci_support filenames #2681
+    top_level_loop_vars.discard("channel_sources")
+
     if "target_platform" in all_used_vars:
         top_level_loop_vars.add("target_platform")
+
+    logger.info(
+        "variables used to distribute packages over CI jobs:\n%s",
+        textwrap.indent(pprint.pformat(top_level_loop_vars), "    "),
+    )
 
     logger.debug("initial all_used_vars %s", pprint.pformat(all_used_vars))
 
@@ -581,19 +749,13 @@ def _collapse_subpackage_variants(
     #     configuration per item, and we want a single dict, with each key representing many values
     squished_input_variants = conda_build.variants.list_of_dicts_to_dict_of_lists(
         # ensure we update the input_variants in the same way as all_variants
-        _merge_deployment_target(
-            list_of_metas[0].config.input_variants, has_macdt
-        )
+        _validate_deployment_target(list_of_metas[0].config.input_variants)
     )
-    squished_used_variants = (
-        conda_build.variants.list_of_dicts_to_dict_of_lists(list(all_variants))
+    squished_used_variants = conda_build.variants.list_of_dicts_to_dict_of_lists(
+        list(all_variants)
     )
-    logger.debug(
-        "squished_input_variants %s", pprint.pformat(squished_input_variants)
-    )
-    logger.debug(
-        "squished_used_variants %s", pprint.pformat(squished_used_variants)
-    )
+    logger.debug("squished_input_variants %s", pprint.pformat(squished_input_variants))
+    logger.debug("squished_used_variants %s", pprint.pformat(squished_used_variants))
 
     # these are variables that only occur in the top level, and thus won't show up as loops in the
     #     above collection of all variants.  We need to transfer them from the input_variants.
@@ -604,7 +766,6 @@ def _collapse_subpackage_variants(
     always_keep_keys = {
         "zip_keys",
         "pin_run_as_build",
-        "MACOSX_DEPLOYMENT_TARGET",
         "MACOSX_SDK_VERSION",
         "macos_min_version",
         "macos_machine",
@@ -612,17 +773,12 @@ def _collapse_subpackage_variants(
         "channel_targets",
         "docker_image",
         "build_number_decrement",
-        # The following keys are required for some of our aarch64 builds
-        # Added in https://github.com/conda-forge/conda-forge-pinning-feedstock/pull/180
-        "cdt_arch",
-        "cdt_name",
-        "BUILD",
     }
 
     if not is_noarch:
         always_keep_keys.add("target_platform")
 
-    if forge_config["github_actions"]["self_hosted"]:
+    if forge_config["github_actions"].get("enabled"):
         always_keep_keys.add("github_actions_labels")
 
     all_used_vars.update(always_keep_keys)
@@ -662,10 +818,61 @@ def _collapse_subpackage_variants(
 
     logger.debug("final used_key_values %s", pprint.pformat(used_key_values))
 
+    configs = break_up_top_level_values(top_level_loop_vars, used_key_values)
+
+    # return (configs, top_level_loop_vars)
+
     return (
-        break_up_top_level_values(top_level_loop_vars, used_key_values),
+        [
+            config
+            for config in configs
+            if not _is_config_skipped(config, top_level_loop_vars, list_of_metas)
+        ],
         top_level_loop_vars,
     )
+
+
+def _is_config_skipped(config, top_level_loop_vars, list_of_metas):
+    trimmed_config = {loop_var: config[loop_var] for loop_var in top_level_loop_vars}
+    logger.debug("checking config: %s", trimmed_config)
+    for i, meta in enumerate(list_of_metas):
+        trimmed_meta = {
+            loop_var: meta.config.variant.get(loop_var)
+            for loop_var in top_level_loop_vars
+        }
+        logger.debug("  checking in meta: %s", trimmed_meta)
+        for loop_var in top_level_loop_vars:
+            variant = meta.config.variant
+            if loop_var not in variant:
+                logger.debug(
+                    "    skipping meta because %s is not in meta variant", loop_var
+                )
+                break
+            if isinstance(variant[loop_var], (list, set)) and set(
+                config[loop_var]
+            ) - set(variant[loop_var]):
+                logger.debug(
+                    "    skipping meta because %s in meta variant is %s, but in config is %s",
+                    loop_var,
+                    variant[loop_var],
+                    config[loop_var],
+                )
+                break
+            if isinstance(variant[loop_var], (int, float, str)) and set(
+                config[loop_var]
+            ) - set([variant[loop_var]]):
+                logger.debug(
+                    "    skipping meta because %s in meta variant is %s and in config is %s",
+                    loop_var,
+                    [variant[loop_var]],
+                    config[loop_var],
+                )
+                break
+        else:
+            logger.debug("    FOUND! meta variant matches config")
+            return False
+    logger.debug("  SKIPPED!")
+    return True
 
 
 def _yaml_represent_ordereddict(yaml_representer, data):
@@ -674,6 +881,16 @@ def _yaml_represent_ordereddict(yaml_representer, data):
     return yaml.representer.SafeRepresenter.represent_dict(
         yaml_representer, data.items()
     )
+
+
+def _yaml_represent_str(yaml_representer, data):
+    # boolean types in cbc and other sources get converted to strings by conda-build
+    # let's go back to booleans
+    if data in ["true", "false"]:
+        return yaml.representer.SafeRepresenter.represent_bool(
+            yaml_representer, data == "true"
+        )
+    return yaml.representer.SafeRepresenter.represent_str(yaml_representer, data)
 
 
 def _has_local_ci_setup(forge_dir, forge_config):
@@ -707,9 +924,7 @@ def _sanitize_remote_ci_setup(remote_ci_setup):
     return remote_ci_setup
 
 
-def _sanitize_build_tool_deps_as_dict(
-    forge_dir, forge_config
-) -> dict[str, str]:
+def _sanitize_build_tool_deps_as_dict(forge_dir, forge_config) -> dict[str, str]:
     """
     Aggregates different sources of build tool dependencies in
     mapping of package names to OR-merged version constraints.
@@ -738,6 +953,13 @@ def finalize_config(config, platform, arch, forge_config):
     """
     build_platform = forge_config["build_platform"][f"{platform}_{arch}"]
     if build_platform.startswith("linux"):
+        # we need to supply the correct platform to `docker pull --platform linux/<arch>`
+        docker_plat = build_platform.replace("_", "/")
+        # docker uses almost the same architecture names as conda-forge; see DISTRO_ARCH settings in
+        # https://github.com/conda-forge/docker-images/blob/main/.github/workflows/ci.yaml
+        # we only need to fix-up the `linux/64` -> `linux/amd64` case
+        docker_plat = "linux/amd64" if docker_plat == "linux/64" else docker_plat
+        config["DOCKER_PLATFORM"] = [docker_plat]
         if "docker_image" in config:
             config["docker_image"] = [config["docker_image"][0]]
         else:
@@ -753,9 +975,7 @@ def finalize_config(config, platform, arch, forge_config):
     return config
 
 
-def dump_subspace_config_files(
-    metas, root_path, platform, arch, upload, forge_config
-):
+def dump_subspace_config_files(metas, root_path, platform, arch, upload, forge_config):
     """With conda-build 3, it handles the build matrix.  We take what it spits out, and write a
     config.yaml file for each matrix entry that it spits out.  References to a specific file
     replace all of the old environment variables that specified a matrix entry.
@@ -771,16 +991,18 @@ def dump_subspace_config_files(
         arch,
         forge_config,
     )
-    logger.debug(
-        "collapsed subspace config files: %s", pprint.pformat(configs)
-    )
+    logger.debug("collapsed subspace config files: %s", pprint.pformat(configs))
 
     # get rid of the special object notation in the yaml file for objects that we dump
     yaml.add_representer(set, yaml.representer.SafeRepresenter.represent_list)
-    yaml.add_representer(
-        tuple, yaml.representer.SafeRepresenter.represent_list
-    )
+    yaml.add_representer(tuple, yaml.representer.SafeRepresenter.represent_list)
     yaml.add_representer(OrderedDict, _yaml_represent_ordereddict)
+    yaml.add_representer(str, _yaml_represent_str)
+
+    # get feedstock name; prefer explicit config, otherwise fall back to default
+    fn = metas[0].meta.get("extra", {}).get("feedstock-name")
+    feedstock_name = fn if fn else metas[0].meta.get("package", {}).get("name")
+    repo_name = f"{feedstock_name}-feedstock"
 
     platform_arch = f"{platform}-{arch}"
 
@@ -790,13 +1012,26 @@ def dump_subspace_config_files(
             f"{platform}_{arch}",
             package_key(config, top_level_loop_vars, metas[0].config.subdir),
         )
-        short_config_name = config_name
-        if len(short_config_name) >= 49:
-            h = hashlib.sha256(config_name.encode("utf-8")).hexdigest()[:10]
-            short_config_name = config_name[:35] + "_h" + h
-        if len("conda-forge-build-done-" + config_name) >= 250:
-            # Shorten file name length to avoid hitting maximum filename limits.
-            config_name = short_config_name
+        # remove characters in variant values that are not legal for paths everywhere
+        config_name = re.sub(r"[<>:?*,\"\/\|\\]", "", config_name)
+
+        config_name_short = config_name
+        conf_hash = hashlib.sha256(config_name.encode("utf-8")).hexdigest()[:8]
+        # provide a shortened config name for convenience
+        # the choice of 50 was related to the limit on historically supported drone provider,
+        # see https://github.com/conda-forge/conda-smithy/issues/1188
+        if len(config_name_short) >= 49:
+            config_name_short = config_name[:40] + "_h" + conf_hash
+        # we need to shorten long variant files to avoid hitting maximum path limits on win.
+        # GHA is pretty much the worst offender here, as it will waste a lot of characters by
+        # duplicating the repo name in a way that cannot be overridden (see #2476), e.g.
+        #   C:/Users/runnerx/_work/pytorch-cpu-feedstock/pytorch-cpu-feedstock/<actual_content>
+        # Other providers generally have shorter folder hierarchies, so not handled explicitly
+        outer_len = len(f"C:/Users/runnerx/_work/{repo_name}/{repo_name}/.ci_support/")
+        # 260 characters is default max for total path length on win; incl. null terminator
+        if outer_len + len(f"{config_name}.yaml") > 259:
+            # config_name does not include `.yaml` extension; 15 == len(f"_h{conf_hash}.yaml")
+            config_name = config_name[: (259 - outer_len - 15)] + "_h" + conf_hash
 
         out_folder = os.path.join(root_path, ".ci_support")
         out_path = os.path.join(out_folder, config_name) + ".yaml"
@@ -816,64 +1051,13 @@ def dump_subspace_config_files(
                 "platform": target_platform,
                 "upload": upload,
                 "config": config,
-                "short_config_name": short_config_name,
+                "config_name_short": config_name_short,
                 "build_platform": forge_config["build_platform"][
                     f"{platform}_{arch}"
                 ].replace("_", "-"),
             }
         )
     return sorted(result, key=lambda x: x["config_name"])
-
-
-def _get_fast_finish_script(
-    provider_name, forge_config, forge_dir, fast_finish_text
-):
-    get_fast_finish_script = ""
-    fast_finish_script = ""
-    tooling_branch = forge_config["github"]["tooling_branch_name"]
-
-    cfbs_fpath = os.path.join(
-        forge_dir, forge_config["recipe_dir"], "ff_ci_pr_build.py"
-    )
-    if provider_name == "appveyor":
-        if os.path.exists(cfbs_fpath):
-            fast_finish_script = "{recipe_dir}\\ff_ci_pr_build".format(
-                recipe_dir=forge_config["recipe_dir"]
-            )
-        else:
-            get_fast_finish_script = '''powershell -Command "(New-Object Net.WebClient).DownloadFile('https://raw.githubusercontent.com/conda-forge/conda-forge-ci-setup-feedstock/{branch}/recipe/conda_forge_ci_setup/ff_ci_pr_build.py', 'ff_ci_pr_build.py')"'''  # NOQA
-            fast_finish_script += "ff_ci_pr_build"
-            fast_finish_text += "del {fast_finish_script}.py"
-
-        fast_finish_text = fast_finish_text.format(
-            get_fast_finish_script=get_fast_finish_script.format(
-                branch=tooling_branch
-            ),
-            fast_finish_script=fast_finish_script,
-        )
-
-        fast_finish_text = fast_finish_text.strip()
-        fast_finish_text = fast_finish_text.replace("\n", "\n        ")
-    else:
-        # If the recipe supplies its own ff_ci_pr_build.py script,
-        # we use it instead of the global one.
-        if os.path.exists(cfbs_fpath):
-            get_fast_finish_script += (
-                "cat {recipe_dir}/ff_ci_pr_build.py".format(
-                    recipe_dir=forge_config["recipe_dir"]
-                )
-            )
-        else:
-            get_fast_finish_script += "curl https://raw.githubusercontent.com/conda-forge/conda-forge-ci-setup-feedstock/{branch}/recipe/conda_forge_ci_setup/ff_ci_pr_build.py"  # NOQA
-
-        fast_finish_text = fast_finish_text.format(
-            get_fast_finish_script=get_fast_finish_script.format(
-                branch=tooling_branch
-            )
-        )
-
-        fast_finish_text = fast_finish_text.strip()
-    return fast_finish_text
 
 
 def migrate_combined_spec(combined_spec, forge_dir, config, forge_config):
@@ -896,7 +1080,7 @@ def migrate_combined_spec(combined_spec, forge_dir, config, forge_config):
     from conda_smithy.variant_algebra import parse_variant, variant_add
 
     migration_variants = [
-        (fn, parse_variant(open(fn).read(), config=config))
+        (fn, parse_variant(open(fn, encoding="utf-8").read(), config=config))
         for fn in migrations
     ]
 
@@ -946,15 +1130,18 @@ def _conda_build_api_render_for_smithy(
     from conda_build.render import finalize_metadata, render_recipe
 
     config = get_or_merge_config(config, **kwargs)
+    logger.debug(pprint.pformat(variants))
 
-    metadata_tuples = render_recipe(
-        recipe_path,
-        bypass_env_check=bypass_env_check,
-        no_download_source=config.no_download_source,
-        config=config,
-        variants=variants,
-        permit_unsatisfiable_variants=permit_unsatisfiable_variants,
-    )
+    with debug_hint_on_failure():
+        metadata_tuples = render_recipe(
+            recipe_path,
+            bypass_env_check=bypass_env_check,
+            no_download_source=config.no_download_source,
+            config=config,
+            variants=variants,
+            permit_unsatisfiable_variants=permit_unsatisfiable_variants,
+        )
+
     output_metas = []
     for meta, download, render_in_env in metadata_tuples:
         if not meta.skip() or not config.trim_skip:
@@ -979,9 +1166,7 @@ def _conda_build_api_render_for_smithy(
                                     raise
 
                         # remove outputs section from output objects for simplicity
-                        if not om.path and (
-                            outputs := om.get_section("outputs")
-                        ):
+                        if not om.path and (outputs := om.get_section("outputs")):
                             om.parent_outputs = outputs
                             del om.meta["outputs"]
 
@@ -999,7 +1184,6 @@ def _render_ci_provider(
     forge_dir,
     platforms,
     archs,
-    fast_finish_text,
     platform_target_path,
     platform_template_file,
     platform_specific_setup,
@@ -1036,7 +1220,8 @@ def _render_ci_provider(
         # detect if `compiler('cuda')` is used in meta.yaml,
         # and set appropriate environment variable
         with open(
-            os.path.join(forge_dir, forge_config["recipe_dir"], recipe_file)
+            os.path.join(forge_dir, forge_config["recipe_dir"], recipe_file),
+            encoding="utf-8",
         ) as f:
             meta_lines = f.readlines()
         # looking for `compiler('cuda')` with both quote variants;
@@ -1052,14 +1237,19 @@ def _render_ci_provider(
             platform=platform,
             arch=arch,
         )
+        logger.debug("merged configs: %s", pprint.pformat(config.__dict__))
+        # work-around for spurious values inserted by conda-build despite
+        # exclusive_config_file, see https://github.com/conda/conda-build/issues/5922
+        config.variant = {}
 
         # Get the combined variants from normal variant locations prior to running migrations
-        (
-            combined_variant_spec,
-            _,
-        ) = conda_build.variants.get_package_combined_spec(
-            os.path.join(forge_dir, forge_config["recipe_dir"]), config=config
-        )
+        with debug_hint_on_failure():
+            (
+                combined_variant_spec,
+                _,
+            ) = conda_build.variants.get_package_combined_spec(
+                os.path.join(forge_dir, forge_config["recipe_dir"]), config=config
+            )
 
         # If we are using new recipe
         # we also load v1 variants.yaml
@@ -1072,13 +1262,12 @@ def _render_ci_provider(
             )
             if os.path.exists(variants_path):
                 new_spec = parse_recipe_config_file(variants_path, namespace)
+                new_spec = ensure_standard_strings(new_spec)
                 specs = {
                     "combined_spec": combined_variant_spec,
                     "variants.yaml": new_spec,
                 }
-                combined_variant_spec = conda_build.variants.combine_specs(
-                    specs
-                )
+                combined_variant_spec = conda_build.variants.combine_specs(specs)
 
         migrated_combined_variant_spec = migrate_combined_spec(
             combined_variant_spec,
@@ -1086,38 +1275,6 @@ def _render_ci_provider(
             config,
             forge_config,
         )
-        for channel_target in migrated_combined_variant_spec.get(
-            "channel_targets", []
-        ):
-            if (
-                channel_target.startswith("conda-forge ")
-                and provider_name == "github_actions"
-                and not (
-                    (forge_config["github_actions"]["self_hosted"])
-                    or (os.path.basename(forge_dir) in SERVICE_FEEDSTOCKS)
-                )
-            ):
-                raise RuntimeError(
-                    "Using github_actions as the CI provider inside "
-                    "conda-forge github org is not allowed in order "
-                    "to avoid a denial of service for other infrastructure."
-                )
-
-            # we skip travis builds for anything but aarch64, ppc64le and s390x
-            # due to their current open-source policies around usage
-            if (
-                channel_target.startswith("conda-forge ")
-                and provider_name == "travis"
-                and (
-                    platform != "linux"
-                    or arch not in ["aarch64", "ppc64le", "s390x"]
-                )
-            ):
-                raise RuntimeError(
-                    "Travis CI can only be used for 'linux_aarch64', "
-                    "'linux_ppc64le' or 'linux_s390x' native builds"
-                    f", not '{platform}_{arch}', to avoid using open-source build minutes!"
-                )
 
         # AFAIK there is no way to get conda build to ignore the CBC yaml
         # in the recipe. This one can mess up migrators applied with local
@@ -1164,12 +1321,11 @@ def _render_ci_provider(
 
         # render returns some download & reparsing info that we don't care about
         metas = [m for m, _, _ in metas]
-
         if not keep_noarch:
             to_delete = []
             for idx, meta in enumerate(metas):
                 if meta.noarch:
-                    # do not build noarch, including noarch: python, packages on Travis CI.
+                    # do not build noarch, including noarch: python, packages on this provider.
                     to_delete.append(idx)
             for idx in reversed(to_delete):
                 del metas[idx]
@@ -1177,6 +1333,11 @@ def _render_ci_provider(
         for meta in metas:
             if not meta.skip():
                 enable_platform[i] = True
+
+        # sort the list of metas by the distribution string to ensure stable
+        # rendering later
+        metas = sorted(metas, key=lambda x: x.dist())
+
         metas_list_of_lists.append(metas)
 
     if not any(enable_platform):
@@ -1192,13 +1353,6 @@ def _render_ci_provider(
             remove_file(each_target_fname)
     else:
         forge_config[provider_name]["enabled"] = True
-        fancy_name = {
-            "linux_64": "Linux",
-            "osx_64": "OSX",
-            "win_64": "Windows",
-            "linux_aarch64": "Arm64",
-            "linux_ppc64le": "PowerPC64",
-        }
         fancy_platforms = []
         unfancy_platforms = set()
 
@@ -1219,7 +1373,7 @@ def _render_ci_provider(
 
                 plat_arch = f"{platform}_{arch}"
                 forge_config[plat_arch]["enabled"] = True
-                fancy_platforms.append(fancy_name.get(plat_arch, plat_arch))
+                fancy_platforms.append(FANCY_PLATFORM_NAMES.get(plat_arch, plat_arch))
                 unfancy_platforms.add(plat_arch)
             elif platform in extra_platform_files:
                 for each_target_fname in extra_platform_files[platform]:
@@ -1238,16 +1392,7 @@ def _render_ci_provider(
 
         forge_config["configs"] = configs
 
-        forge_config["fast_finish"] = _get_fast_finish_script(
-            provider_name,
-            forge_dir=forge_dir,
-            forge_config=forge_config,
-            fast_finish_text=fast_finish_text,
-        )
-
-        forge_config["local_ci_setup"] = _has_local_ci_setup(
-            forge_dir, forge_config
-        )
+        forge_config["local_ci_setup"] = _has_local_ci_setup(forge_dir, forge_config)
 
         # hook for extending with whatever platform specific junk we need.
         #     Function passed in as argument
@@ -1271,12 +1416,7 @@ def _render_ci_provider(
         with write_file(platform_target_path) as fh:
             fh.write(template.render(**forge_config))
 
-    # circleci needs a placeholder file of sorts - always write the output, even if no metas
-    if provider_name == "circle":
-        template = jinja_env.get_template(platform_template_file)
-        with write_file(platform_target_path) as fh:
-            fh.write(template.render(**forge_config))
-    # TODO: azure-pipelines might need the same as circle
+    # TODO: azure-pipelines might need a placeholder file if no metas
     if return_metadata:
         return dict(
             forge_config=forge_config,
@@ -1315,80 +1455,33 @@ def _get_build_setup_line(forge_dir, platform, forge_config):
     build_setup = ""
     if os.path.exists(cfbs_fpath):
         if platform == "linux":
-            build_setup += textwrap.dedent(
-                """\
+            build_setup += textwrap.dedent("""\
                 # Overriding global run_conda_forge_build_setup_linux with local copy.
                 source ${RECIPE_ROOT}/run_conda_forge_build_setup_linux
 
-            """
-            )
+            """)
         elif platform == "win":
-            build_setup += textwrap.dedent(
-                """\
+            build_setup += textwrap.dedent("""\
                 :: Overriding global run_conda_forge_build_setup_win with local copy.
                 CALL {recipe_dir}\\run_conda_forge_build_setup_win
-            """.format(
-                    recipe_dir=forge_config["recipe_dir"]
-                )
-            )
+            """.format(recipe_dir=forge_config["recipe_dir"]))
         else:
-            build_setup += textwrap.dedent(
-                """\
+            build_setup += textwrap.dedent("""\
                 # Overriding global run_conda_forge_build_setup_osx with local copy.
                 source {recipe_dir}/run_conda_forge_build_setup_osx
-            """.format(
-                    recipe_dir=forge_config["recipe_dir"]
-                )
-            )
+            """.format(recipe_dir=forge_config["recipe_dir"]))
     else:
         if platform == "win":
-            build_setup += textwrap.dedent(
-                """\
+            build_setup += textwrap.dedent("""\
                 CALL run_conda_forge_build_setup
 
-            """
-            )
+            """)
         else:
-            build_setup += textwrap.dedent(
-                """\
+            build_setup += textwrap.dedent("""\
             source run_conda_forge_build_setup
 
-            """
-            )
+            """)
     return build_setup
-
-
-def _circle_specific_setup(jinja_env, forge_config, forge_dir, platform):
-    if platform == "linux":
-        yum_build_setup = generate_yum_requirements(forge_config, forge_dir)
-        if yum_build_setup:
-            forge_config["yum_build_setup"] = yum_build_setup
-
-    forge_config["build_setup"] = _get_build_setup_line(
-        forge_dir, platform, forge_config
-    )
-
-    template_files = [".circleci/fast_finish_ci_pr_build.sh"]
-
-    if platform == "linux":
-        template_files.append(".scripts/run_docker_build.sh")
-        template_files.append(".scripts/build_steps.sh")
-    else:
-        template_files.append(".scripts/run_osx_build.sh")
-
-    _render_template_exe_files(
-        forge_config=forge_config,
-        jinja_env=jinja_env,
-        template_files=template_files,
-        forge_dir=forge_dir,
-    )
-
-    # Fix permission of other shell files.
-    target_fnames = [
-        os.path.join(forge_dir, ".circleci", "checkout_merge_commit.sh")
-    ]
-    for target_fname in target_fnames:
-        set_exe_file(target_fname, True)
 
 
 def generate_yum_requirements(forge_config, forge_dir):
@@ -1398,7 +1491,7 @@ def generate_yum_requirements(forge_config, forge_dir):
     )
     yum_build_setup = ""
     if os.path.exists(yum_requirements_fpath):
-        with open(yum_requirements_fpath) as fh:
+        with open(yum_requirements_fpath, encoding="utf-8") as fh:
             requirements = [
                 line.strip()
                 for line in fh
@@ -1410,17 +1503,13 @@ def generate_yum_requirements(forge_config, forge_dir):
                 "yum_requirements.txt, please remove the file "
                 "or add some."
             )
-        yum_build_setup = textwrap.dedent(
-            """\
+        yum_build_setup = textwrap.dedent("""\
 
             # Install the yum requirements defined canonically in the
             # "recipe/yum_requirements.txt" file. After updating that file,
             # run "conda smithy rerender" and this line will be updated
             # automatically.
-            /usr/bin/sudo -n yum install -y {}""".format(
-                " ".join(requirements)
-            )
-        )
+            /usr/bin/sudo -n yum install -y {}""".format(" ".join(requirements)))
     return yum_build_setup
 
 
@@ -1455,11 +1544,7 @@ def _get_platforms_of_provider(provider, forge_config):
             upload_packages.append(
                 forge_config.get(provider, {}).get("upload_packages", True)
             )
-        elif (
-            provider == "azure"
-            and forge_config["azure"]["force"]
-            and arch == "64"
-        ):
+        elif provider == "azure" and forge_config["azure"]["force"] and arch == "64":
             platforms.append(platform)
             archs.append(arch)
             if platform_arch in forge_config["noarch_platforms"]:
@@ -1470,85 +1555,18 @@ def _get_platforms_of_provider(provider, forge_config):
     return platforms, archs, keep_noarchs, upload_packages
 
 
-def render_circle(jinja_env, forge_config, forge_dir, return_metadata=False):
-    target_path = os.path.join(forge_dir, ".circleci", "config.yml")
-    template_filename = "circle.yml.tmpl"
-    fast_finish_text = textwrap.dedent(
-        """\
-            {get_fast_finish_script} | \\
-                 python - -v --ci "circle" "${{CIRCLE_PROJECT_USERNAME}}/${{CIRCLE_PROJECT_REPONAME}}" "${{CIRCLE_BUILD_NUM}}" "${{CIRCLE_PR_NUMBER}}"
-        """  # noqa
-    )
-    extra_platform_files = {
-        "common": [
-            os.path.join(forge_dir, ".circleci", "checkout_merge_commit.sh"),
-            os.path.join(forge_dir, ".circleci", "fast_finish_ci_pr_build.sh"),
-        ],
-    }
-
-    (
-        platforms,
-        archs,
-        keep_noarchs,
-        upload_packages,
-    ) = _get_platforms_of_provider("circle", forge_config)
-
-    return _render_ci_provider(
-        "circle",
-        jinja_env=jinja_env,
-        forge_config=forge_config,
-        forge_dir=forge_dir,
-        platforms=platforms,
-        archs=archs,
-        fast_finish_text=fast_finish_text,
-        platform_target_path=target_path,
-        platform_template_file=template_filename,
-        platform_specific_setup=_circle_specific_setup,
-        keep_noarchs=keep_noarchs,
-        extra_platform_files=extra_platform_files,
-        upload_packages=upload_packages,
-        return_metadata=return_metadata,
-    )
-
-
-def _travis_specific_setup(jinja_env, forge_config, forge_dir, platform):
-    build_setup = _get_build_setup_line(forge_dir, platform, forge_config)
-
-    platform_templates = {
-        "linux": [".scripts/run_docker_build.sh", ".scripts/build_steps.sh"],
-        "osx": [".scripts/run_osx_build.sh"],
-        "win": [],
-    }
-    template_files = platform_templates.get(platform, [])
-
-    if platform == "linux":
-        yum_build_setup = generate_yum_requirements(forge_config, forge_dir)
-        if yum_build_setup:
-            forge_config["yum_build_setup"] = yum_build_setup
-
-    forge_config["build_setup"] = build_setup
-
-    _render_template_exe_files(
-        forge_config=forge_config,
-        jinja_env=jinja_env,
-        template_files=template_files,
-        forge_dir=forge_dir,
-    )
-
-
-def _render_template_exe_files(
-    forge_config, jinja_env, template_files, forge_dir
-):
+def _render_template_files(forge_config, jinja_env, template_files, forge_dir):
     for template_file in template_files:
-        template = jinja_env.get_template(
-            os.path.basename(template_file) + ".tmpl"
-        )
+        template = jinja_env.get_template(os.path.basename(template_file) + ".tmpl")
         target_fname = os.path.join(forge_dir, template_file)
         new_file_contents = template.render(**forge_config)
-        if target_fname in get_common_scripts(forge_dir) and os.path.exists(
+        # ensure trailing newline
+        if new_file_contents[-1] != "\n":
+            new_file_contents += "\n"
+        if target_fname in _iter_all_templates(forge_dir) and os.path.exists(
             target_fname
         ):
-            with open(target_fname) as fh:
+            with open(target_fname, encoding="utf-8") as fh:
                 old_file_contents = fh.read()
                 if old_file_contents != new_file_contents:
                     import difflib
@@ -1569,183 +1587,32 @@ def _render_template_exe_files(
                     )
         with write_file(target_fname) as fh:
             fh.write(new_file_contents)
-        # Fix permission of template shell files
-        set_exe_file(target_fname, True)
 
 
-def render_travis(jinja_env, forge_config, forge_dir, return_metadata=False):
-    target_path = os.path.join(forge_dir, ".travis.yml")
-    template_filename = "travis.yml.tmpl"
-    fast_finish_text = ""
-
-    (
-        platforms,
-        archs,
-        keep_noarchs,
-        upload_packages,
-    ) = _get_platforms_of_provider("travis", forge_config)
-
-    return _render_ci_provider(
-        "travis",
-        jinja_env=jinja_env,
-        forge_config=forge_config,
-        forge_dir=forge_dir,
-        platforms=platforms,
-        archs=archs,
-        fast_finish_text=fast_finish_text,
-        platform_target_path=target_path,
-        platform_template_file=template_filename,
-        keep_noarchs=keep_noarchs,
-        platform_specific_setup=_travis_specific_setup,
-        upload_packages=upload_packages,
-        return_metadata=return_metadata,
-    )
+def _add_exec_bit(exe_files, forge_dir):
+    for exe_file in exe_files:
+        target_fname = os.path.join(forge_dir, *exe_file.split("/"))
+        # Fix permission of executable files
+        if os.path.exists(target_fname):
+            logger.debug("adding exec bit to %s", target_fname)
+            set_exe_file(target_fname, True)
 
 
-def _appveyor_specific_setup(jinja_env, forge_config, forge_dir, platform):
-    build_setup = _get_build_setup_line(forge_dir, platform, forge_config)
-    build_setup = build_setup.rstrip()
-    new_build_setup = ""
-    for line in build_setup.split("\n"):
-        if line.startswith("#"):
-            new_build_setup += "    " + line + "\n"
-        else:
-            new_build_setup += "    - cmd: " + line + "\n"
-    build_setup = new_build_setup.strip()
-
-    forge_config["build_setup"] = build_setup
-
-
-def render_appveyor(jinja_env, forge_config, forge_dir, return_metadata=False):
-    target_path = os.path.join(forge_dir, ".appveyor.yml")
-    fast_finish_text = textwrap.dedent(
-        """\
-            {get_fast_finish_script}
-            "%CONDA_INSTALL_LOCN%\\python.exe" {fast_finish_script}.py -v --ci "appveyor" "%APPVEYOR_ACCOUNT_NAME%/%APPVEYOR_PROJECT_SLUG%" "%APPVEYOR_BUILD_NUMBER%" "%APPVEYOR_PULL_REQUEST_NUMBER%"
-        """  # noqa
-    )
-    template_filename = "appveyor.yml.tmpl"
-
-    (
-        platforms,
-        archs,
-        keep_noarchs,
-        upload_packages,
-    ) = _get_platforms_of_provider("appveyor", forge_config)
-
-    return _render_ci_provider(
-        "appveyor",
-        jinja_env=jinja_env,
-        forge_config=forge_config,
-        forge_dir=forge_dir,
-        platforms=platforms,
-        archs=archs,
-        fast_finish_text=fast_finish_text,
-        platform_target_path=target_path,
-        platform_template_file=template_filename,
-        keep_noarchs=keep_noarchs,
-        platform_specific_setup=_appveyor_specific_setup,
-        upload_packages=upload_packages,
-        return_metadata=return_metadata,
-    )
+def _get_workflow_support_files(data, platform):
+    support_files = []
+    script_suffix = ".bat" if platform == "win" else ".sh"
+    if data["store_build_artifacts"]:
+        support_files.append(f".scripts/create_conda_build_artifacts{script_suffix}")
+    if data["pagefile_size"] != 0 and platform in ("linux", "win"):
+        support_files.append(f".scripts/create_pagefile{script_suffix}")
+        if platform == "win":
+            support_files.append(".scripts/SetPageFileSize.ps1")
+    if data["free_disk_space"] != "skip":
+        support_files.append(".scripts/free_disk_space.sh")
+    return support_files
 
 
-def _github_actions_specific_setup(
-    jinja_env, forge_config, forge_dir, platform
-):
-    # Handle GH-hosted and self-hosted runners runs-on config
-    # Do it before the deepcopy below so these changes can be used by the
-    # .github/worfkflows/conda-build.yml template
-    runs_on = {
-        "osx-64": {
-            "os": "macos",
-            "hosted_labels": ("macos-13",),
-            "self_hosted_labels": ("macOS", "x64"),
-        },
-        "osx-arm64": {
-            "os": "macos",
-            # FUTURE: Use -latest once GHA fully migrates
-            "hosted_labels": ("macos-14",),
-            "self_hosted_labels": ("macOS", "arm64"),
-        },
-        "linux-64": {
-            "os": "ubuntu",
-            "hosted_labels": ("ubuntu-latest",),
-            "self_hosted_labels": ("linux", "x64"),
-        },
-        "linux-aarch64": {
-            "os": "ubuntu",
-            "hosted_labels": ("ubuntu-latest",),
-            "self_hosted_labels": ("linux", "ARM64"),
-        },
-        "win-64": {
-            "os": "windows",
-            "hosted_labels": ("windows-latest",),
-            "self_hosted_labels": ("windows", "x64"),
-        },
-        "win-arm64": {
-            "os": "windows",
-            "hosted_labels": ("windows-latest",),
-            "self_hosted_labels": ("windows", "ARM64"),
-        },
-    }
-    for data in forge_config["configs"]:
-        if not data["build_platform"].startswith(platform):
-            continue
-        # This Github Actions specific configs are prefixed with "gha_"
-        # because we are not deepcopying the data dict intentionally
-        # so it can be used in the general "render_github_actions" function
-        # This avoid potential collisions with other CI providers :crossed_fingers:
-        data["gha_os"] = runs_on[data["build_platform"]]["os"]
-        data["gha_with_gpu"] = False
-
-        self_hosted_default = list(
-            runs_on[data["build_platform"]]["self_hosted_labels"]
-        )
-        self_hosted_default += ["self-hosted"]
-        hosted_default = list(runs_on[data["build_platform"]]["hosted_labels"])
-
-        labels_default = (
-            ["self-hosted"]
-            if forge_config["github_actions"]["self_hosted"]
-            else ["hosted"]
-        )
-        labels = conda_build.utils.ensure_list(
-            data["config"].get("github_actions_labels", [labels_default])[0]
-        )
-
-        if len(labels) == 1 and labels[0] == "hosted":
-            labels = hosted_default
-        elif len(labels) == 1 and labels[0] in "self-hosted":
-            labels = self_hosted_default
-        else:
-            # Prepend the required ones
-            labels += self_hosted_default
-
-        if forge_config["github_actions"]["self_hosted"]:
-            data["gha_runs_on"] = []
-            # labels provided in conda-forge.yml
-            for label in labels:
-                if label.startswith("cirun-"):
-                    label += (
-                        "--${{ github.run_id }}-" + data["short_config_name"]
-                    )
-                if "gpu" in label.lower():
-                    data["gha_with_gpu"] = True
-                data["gha_runs_on"].append(label)
-        else:
-            data["gha_runs_on"] = hosted_default
-
-    build_setup = _get_build_setup_line(forge_dir, platform, forge_config)
-
-    if platform == "linux":
-        yum_build_setup = generate_yum_requirements(forge_config, forge_dir)
-        if yum_build_setup:
-            forge_config["yum_build_setup"] = yum_build_setup
-
-    forge_config = deepcopy(forge_config)
-    forge_config["build_setup"] = build_setup
-
+def _github_actions_specific_setup(jinja_env, forge_config, forge_dir, platform):
     platform_templates = {
         "linux": [
             ".scripts/run_docker_build.sh",
@@ -1758,29 +1625,117 @@ def _github_actions_specific_setup(
             ".scripts/run_win_build.bat",
         ],
     }
+    # files are templates, as well as executable
+    exe_template_files = platform_templates.get(platform, [])
 
-    template_files = platform_templates.get(platform, [])
+    # Handle GH-hosted and self-hosted runners runs-on config
+    # Do it before the deepcopy below so these changes can be used by the
+    # .github/worfkflows/conda-build.yml template
+    for data in forge_config["configs"]:
+        if not data["build_platform"].startswith(platform):
+            continue
 
-    # Templates for all platforms
-    if forge_config["github_actions"]["store_build_artifacts"]:
-        template_files.append(".scripts/create_conda_build_artifacts.sh")
+        workflow_settings = get_workflow_settings(
+            forge_config["workflow_settings"], "github_actions", data["platform"]
+        )
 
-    _render_template_exe_files(
+        # This Github Actions specific configs are prefixed with "gha_"
+        # because we are not deepcopying the data dict intentionally
+        # so it can be used in the general "render_github_actions" function
+        # This avoid potential collisions with other CI providers :crossed_fingers:
+        data["gha_os"] = GITHUB_ACTIONS_RUNS_ON[data["build_platform"]]["os"]
+
+        self_hosted_default = list(
+            GITHUB_ACTIONS_RUNS_ON[data["build_platform"]]["self_hosted_labels"]
+        )
+        self_hosted_default += ["self-hosted"]
+        vm_image = workflow_settings["vm_image"]
+        hosted_default = (
+            [vm_image]
+            if vm_image is not None
+            else list(GITHUB_ACTIONS_RUNS_ON[data["build_platform"]]["hosted_labels"])
+        )
+
+        # labels may be overridden in conda_build_config.yaml
+        labels = data["config"].get("github_actions_labels") or ["hosted"]
+        if labels in (["hosted"], ["default"]):
+            # These two keywords (hosted, default) alias to
+            # whatever GH-hosted image we default to
+            labels = hosted_default
+        elif any(label.startswith("self-hosted@") for label in labels):
+            # If prefixed with `self-hosted@`, we add the generic self-hosted labels
+            # Some providers needs these labels, others don't care, others will fail
+            labels = list(
+                dict.fromkeys(
+                    (
+                        *[label.replace("self-hosted@", "") for label in labels],
+                        *self_hosted_default,
+                    )
+                )
+            )
+
+        data["gha_runs_on"] = []
+        with_gpu = False
+        on_namespace = False
+        for label in labels:
+            if label.startswith("cirun-"):
+                # Patch Cirun runners to add some extra debug info
+                label += "--${{ github.run_id }}-" + data["config_name_short"]
+            if "gpu" in label.lower():
+                # Having 'gpu' in one label name is enough to trigger
+                # the extra docker args needed on Linux
+                with_gpu = True
+            if label.startswith("namespace-profile-"):
+                on_namespace = True
+                if "-on-linux-" in label:
+                    label += ";container.privileged=true;container.mount-scratch=true"
+            data["gha_runs_on"].append(label)
+
+        # Note that win-arm64 runners do not have D:
+        on_hosted_win_64_runner = {
+            "windows-latest",
+            "windows-2022",
+            "windows-2025",
+            "windows-2025-vs2026",
+        }.intersection(data["gha_runs_on"])
+        fill_workflow_settings_defaults(
+            workflow_settings,
+            "github_actions",
+            platform,
+            data["build_platform"],
+            "D:" if on_hosted_win_64_runner or on_namespace else "C:",
+        )
+        data.update(workflow_settings)
+        # support scripts are all executable, and may also be templates (for artifact creation)
+        exe_template_files += _get_workflow_support_files(data=data, platform=platform)
+        if platform == "linux":
+            data["docker_run_args"] = forge_config["docker"]["run_args"]
+            if with_gpu:
+                data["docker_run_args"] += " --gpus all"
+
+    build_setup = _get_build_setup_line(forge_dir, platform, forge_config)
+
+    if platform == "linux":
+        yum_build_setup = generate_yum_requirements(forge_config, forge_dir)
+        if yum_build_setup:
+            forge_config["yum_build_setup"] = yum_build_setup
+
+    forge_config = deepcopy(forge_config)
+    forge_config["build_setup"] = build_setup
+
+    _render_template_files(
         forge_config=forge_config,
         jinja_env=jinja_env,
-        template_files=template_files,
+        template_files=exe_template_files,
         forge_dir=forge_dir,
     )
+    _add_exec_bit(exe_files=exe_template_files, forge_dir=forge_dir)
 
 
-def render_github_actions(
-    jinja_env, forge_config, forge_dir, return_metadata=False
-):
-    target_path = os.path.join(
-        forge_dir, ".github", "workflows", "conda-build.yml"
-    )
+def render_github_actions(jinja_env, forge_config, forge_dir, return_metadata=False):
+    rel_path = os.path.join(".github", "workflows", "conda-build.yml")
+    target_path = os.path.join(forge_dir, rel_path)
     template_filename = "github-actions.yml.tmpl"
-    fast_finish_text = ""
 
     (
         platforms,
@@ -1792,14 +1747,13 @@ def render_github_actions(
     logger.debug("github platforms retrieved")
 
     remove_file_or_dir(target_path)
-    return _render_ci_provider(
+    config = _render_ci_provider(
         "github_actions",
         jinja_env=jinja_env,
         forge_config=forge_config,
         forge_dir=forge_dir,
         platforms=platforms,
         archs=archs,
-        fast_finish_text=fast_finish_text,
         platform_target_path=target_path,
         platform_template_file=template_filename,
         platform_specific_setup=_github_actions_specific_setup,
@@ -1807,10 +1761,52 @@ def render_github_actions(
         upload_packages=upload_packages,
         return_metadata=return_metadata,
     )
+    if not os.path.isfile(target_path):
+        # Restore dummy GHA if it was removed because platform is not enabled
+        copy_file(
+            os.path.join(conda_forge_content, "feedstock_content", rel_path),
+            target_path,
+        )
+    return config
+
+
+def _convert_azure_variables_to_list_and_add_groups(azure_settings, groups):
+    variables = azure_settings.get("variables", [])
+
+    # we need to convert to the list format in order to add in groups
+    if isinstance(variables, dict):
+        variables = [{"name": k, "value": v} for k, v in variables.items()]
+
+    # add the groups
+    variables.extend([{"group": name} for name in groups])
+
+    azure_settings["variables"] = variables
+
+    return azure_settings
 
 
 def _azure_specific_setup(jinja_env, forge_config, forge_dir, platform):
     build_setup = _get_build_setup_line(forge_dir, platform, forge_config)
+
+    exec_templates = {
+        "linux": [
+            ".scripts/run_docker_build.sh",
+            ".scripts/build_steps.sh",
+        ],
+        "osx": [
+            ".scripts/run_osx_build.sh",
+        ],
+        "win": [
+            ".scripts/run_win_build.bat",
+        ],
+    }
+    non_exec_templates = {
+        "linux": [".azure-pipelines/azure-pipelines-linux.yml"],
+        "osx": [".azure-pipelines/azure-pipelines-osx.yml"],
+        "win": [".azure-pipelines/azure-pipelines-win.yml"],
+    }
+    exe_files = exec_templates.get(platform, [])
+    template_files = exe_files + non_exec_templates.get(platform, [])
 
     if platform == "linux":
         yum_build_setup = generate_yum_requirements(forge_config, forge_dir)
@@ -1820,38 +1816,24 @@ def _azure_specific_setup(jinja_env, forge_config, forge_dir, platform):
     forge_config = deepcopy(forge_config)
     forge_config["build_setup"] = build_setup
 
-    platform_templates = {
-        "linux": [
-            ".scripts/run_docker_build.sh",
-            ".scripts/build_steps.sh",
-            ".azure-pipelines/azure-pipelines-linux.yml",
-        ],
-        "osx": [
-            ".azure-pipelines/azure-pipelines-osx.yml",
-            ".scripts/run_osx_build.sh",
-        ],
-        "win": [
-            ".azure-pipelines/azure-pipelines-win.yml",
-            ".scripts/run_win_build.bat",
-        ],
-    }
-    if forge_config["azure"]["store_build_artifacts"]:
-        platform_templates["linux"].append(
-            ".scripts/create_conda_build_artifacts.sh"
-        )
-        platform_templates["osx"].append(
-            ".scripts/create_conda_build_artifacts.sh"
-        )
-        platform_templates["win"].append(
-            ".scripts/create_conda_build_artifacts.bat"
-        )
-    template_files = platform_templates.get(platform, [])
-
     azure_settings = deepcopy(forge_config["azure"][f"settings_{platform}"])
     azure_settings.pop("swapfile_size", None)
     azure_settings.pop("install_atl", None)
     azure_settings.setdefault("strategy", {})
     azure_settings["strategy"].setdefault("matrix", {})
+    variable_groups = azure_settings.pop("variable_groups", []) or []
+    # add default group for conda-forge if we are setting up for conda-forge and
+    # there are not any overrides
+    if (
+        forge_config["azure"]["project_id"] == "84710dde-1620-425b-80d0-4cf5baca359d"
+        and not variable_groups
+    ):
+        variable_groups.append("anaconda-org")
+    azure_settings.setdefault("pool", {})
+    # If explicit pool name is specified, use that. Otherwise, use the vm image
+    # specified in config.
+    if "name" not in azure_settings["pool"]:
+        azure_settings["pool"]["vmImage"] = "$(vm_image)"
 
     # Limit the amount of parallel jobs running at the same time
     # weighted by platform population
@@ -1859,15 +1841,10 @@ def _azure_specific_setup(jinja_env, forge_config, forge_dir, platform):
     if len(forge_config["configs"]) > max_parallel:
         n_configs = len(forge_config["configs"])
         platform_counts = Counter(
-            [
-                k["build_platform"].split("-")[0]
-                for k in forge_config["configs"]
-            ]
+            [k["build_platform"].split("-")[0] for k in forge_config["configs"]]
         )
         ratio = platform_counts[platform.split("-")[0]] / n_configs
-        azure_settings["strategy"]["maxParallel"] = max(
-            1, round(max_parallel * ratio)
-        )
+        azure_settings["strategy"]["maxParallel"] = max(1, round(max_parallel * ratio))
 
     for data in forge_config["configs"]:
         if not data["build_platform"].startswith(platform):
@@ -1878,27 +1855,48 @@ def _azure_specific_setup(jinja_env, forge_config, forge_dir, platform):
                 "UPLOAD_PACKAGES": str(data["upload"]),
             }
         )
+        if platform == "linux":
+            if docker_image := data.get("config", {}).get("docker_image"):
+                config_rendered["DOCKER_IMAGE"] = docker_image[-1]
+        elif platform == "win":
+            config_rendered["build_platform"] = data["build_platform"]
+        elif platform != "osx":
+            raise ValueError(f"Unknown build platform: '{data['build_platform']}'")
+
         # fmt: off
-        if "docker_image" in data["config"] and platform == "linux":
-            config_rendered["DOCKER_IMAGE"] = data["config"]["docker_image"][-1]
-        if forge_config["azure"]["store_build_artifacts"]:
-            config_rendered["SHORT_CONFIG"] = data["short_config_name"]
+        workflow_settings = get_workflow_settings(forge_config["workflow_settings"], "azure", data["platform"])
+        fill_workflow_settings_defaults(workflow_settings, "azure", platform, data["build_platform"], "D:" if data["build_platform"] == "win-64" else "C:")
+        data.update(workflow_settings)
+
+        if platform == "linux":
+            config_rendered["docker_run_args"] = forge_config["docker"]["run_args"]
+
+        config_rendered.update(workflow_settings)
+        # support scripts are all executable, and may also be templates (for artifact creation)
+        exe_templates_files = _get_workflow_support_files(data=config_rendered, platform=platform)
+        if config_rendered["store_build_artifacts"]:
+            config_rendered["CONFIG_SHORT"] = data["config_name_short"]
         azure_settings["strategy"]["matrix"][data["config_name"]] = config_rendered
         # fmt: on
 
+    # finally handle variable groups
+    azure_settings = _convert_azure_variables_to_list_and_add_groups(
+        azure_settings, variable_groups
+    )
+
     forge_config["azure_yaml"] = yaml.dump(azure_settings)
-    _render_template_exe_files(
+    _render_template_files(
         forge_config=forge_config,
         jinja_env=jinja_env,
-        template_files=template_files,
+        template_files=template_files + exe_templates_files,
         forge_dir=forge_dir,
     )
+    _add_exec_bit(exe_files=exe_files + exe_templates_files, forge_dir=forge_dir)
 
 
 def render_azure(jinja_env, forge_config, forge_dir, return_metadata=False):
     target_path = os.path.join(forge_dir, "azure-pipelines.yml")
     template_filename = "azure-pipelines.yml.tmpl"
-    fast_finish_text = ""
 
     (
         platforms,
@@ -1907,7 +1905,7 @@ def render_azure(jinja_env, forge_config, forge_dir, return_metadata=False):
         upload_packages,
     ) = _get_platforms_of_provider("azure", forge_config)
 
-    logger.debug("azure platforms retreived")
+    logger.debug("azure platforms retrieved")
 
     remove_file_or_dir(os.path.join(forge_dir, ".azure-pipelines"))
     return _render_ci_provider(
@@ -1917,98 +1915,9 @@ def render_azure(jinja_env, forge_config, forge_dir, return_metadata=False):
         forge_dir=forge_dir,
         platforms=platforms,
         archs=archs,
-        fast_finish_text=fast_finish_text,
         platform_target_path=target_path,
         platform_template_file=template_filename,
         platform_specific_setup=_azure_specific_setup,
-        keep_noarchs=keep_noarchs,
-        upload_packages=upload_packages,
-        return_metadata=return_metadata,
-    )
-
-
-def _drone_specific_setup(jinja_env, forge_config, forge_dir, platform):
-    platform_templates = {
-        "linux": [".scripts/build_steps.sh"],
-        "osx": [],
-        "win": [],
-    }
-    template_files = platform_templates.get(platform, [])
-
-    build_setup = _get_build_setup_line(forge_dir, platform, forge_config)
-
-    if platform == "linux":
-        yum_build_setup = generate_yum_requirements(forge_config, forge_dir)
-        if yum_build_setup:
-            forge_config["yum_build_setup"] = yum_build_setup
-
-    forge_config["build_setup"] = build_setup
-
-    _render_template_exe_files(
-        forge_config=forge_config,
-        jinja_env=jinja_env,
-        template_files=template_files,
-        forge_dir=forge_dir,
-    )
-
-
-def render_drone(jinja_env, forge_config, forge_dir, return_metadata=False):
-    target_path = os.path.join(forge_dir, ".drone.yml")
-    template_filename = "drone.yml.tmpl"
-    fast_finish_text = ""
-
-    (
-        platforms,
-        archs,
-        keep_noarchs,
-        upload_packages,
-    ) = _get_platforms_of_provider("drone", forge_config)
-
-    return _render_ci_provider(
-        "drone",
-        jinja_env=jinja_env,
-        forge_config=forge_config,
-        forge_dir=forge_dir,
-        platforms=platforms,
-        archs=archs,
-        fast_finish_text=fast_finish_text,
-        platform_target_path=target_path,
-        platform_template_file=template_filename,
-        platform_specific_setup=_drone_specific_setup,
-        keep_noarchs=keep_noarchs,
-        upload_packages=upload_packages,
-        return_metadata=return_metadata,
-    )
-
-
-_woodpecker_specific_setup = _drone_specific_setup
-
-
-def render_woodpecker(
-    jinja_env, forge_config, forge_dir, return_metadata=False
-):
-    target_path = os.path.join(forge_dir, ".woodpecker.yml")
-    template_filename = "woodpecker.yml.tmpl"
-    fast_finish_text = ""
-
-    (
-        platforms,
-        archs,
-        keep_noarchs,
-        upload_packages,
-    ) = _get_platforms_of_provider("woodpecker", forge_config)
-
-    return _render_ci_provider(
-        "woodpecker",
-        jinja_env=jinja_env,
-        forge_config=forge_config,
-        forge_dir=forge_dir,
-        platforms=platforms,
-        archs=archs,
-        fast_finish_text=fast_finish_text,
-        platform_target_path=target_path,
-        platform_template_file=template_filename,
-        platform_specific_setup=_woodpecker_specific_setup,
         keep_noarchs=keep_noarchs,
         upload_packages=upload_packages,
         return_metadata=return_metadata,
@@ -2040,7 +1949,8 @@ def azure_build_id_from_public(forge_config):
             org=forge_config["azure"]["user_or_org"],
             project_name=forge_config["azure"]["project_name"],
             repo=forge_config["github"]["repo_name"],
-        )
+        ),
+        timeout=5,
     )
     resp.raise_for_status()
     build_def = resp.json()["value"][0]
@@ -2063,9 +1973,7 @@ def render_readme(jinja_env, forge_config, forge_dir, render_info=None):
     render_info = render_info or []
     metas = []
     for md in render_info:
-        for _metas, enabled in zip(
-            md["metas_list_of_lists"], md["enable_platform"]
-        ):
+        for _metas, enabled in zip(md["metas_list_of_lists"], md["enable_platform"]):
             if enabled and len(_metas) > 0:
                 metas.extend(_metas)
 
@@ -2074,16 +1982,12 @@ def render_readme(jinja_env, forge_config, forge_dir, render_info=None):
             if forge_config["conda_build_tool"] == RATTLER_BUILD:
                 metas = rattler_render(
                     os.path.join(forge_dir, forge_config["recipe_dir"]),
-                    exclusive_config_file=forge_config[
-                        "exclusive_config_file"
-                    ],
+                    exclusive_config_file=forge_config["exclusive_config_file"],
                 )
             else:
                 metas = conda_build.api.render(
                     os.path.join(forge_dir, forge_config["recipe_dir"]),
-                    exclusive_config_file=forge_config[
-                        "exclusive_config_file"
-                    ],
+                    exclusive_config_file=forge_config["exclusive_config_file"],
                     permit_undefined_jinja=True,
                     finalize=False,
                     bypass_env_check=True,
@@ -2108,7 +2012,9 @@ def render_readme(jinja_env, forge_config, forge_dir, render_info=None):
             if filename.endswith(".yaml"):
                 variant_name, _ = os.path.splitext(filename)
                 variants.append(variant_name)
-                with open(os.path.join(ci_support_path, filename)) as fh:
+                with open(
+                    os.path.join(ci_support_path, filename), encoding="utf-8"
+                ) as fh:
                     data = yaml.safe_load(fh)
                     channel_targets.append(
                         data.get("channel_targets", ["conda-forge main"])[0]
@@ -2132,7 +2038,7 @@ def render_readme(jinja_env, forge_config, forge_dir, render_info=None):
             subpackages_about.append((name, about))
 
     # align new style about with old style about
-    print("subpackages_about", subpackages_about)
+    logger.debug("subpackages_about\n %s", pprint.pformat(subpackages_about))
     for i, (name, about) in enumerate(subpackages_about):
         if "repository" in about:
             about["dev_url"] = about["repository"]
@@ -2148,14 +2054,24 @@ def render_readme(jinja_env, forge_config, forge_dir, render_info=None):
     forge_config["package_name"] = package_name
     forge_config["variants"] = sorted(variants)
     forge_config["outputs"] = sorted(
-        list(OrderedDict((meta.name(), None) for meta in metas))
+        list(
+            OrderedDict(
+                (m.name(), None)
+                for m in metas
+                if not (
+                    hasattr(m, "meta")
+                    and "recipe" in m.meta
+                    and "name" in m.meta["recipe"]
+                )
+            )
+        )
     )
+    forge_config["extras"] = _get_unversioned_extras(metas)
 
     maintainers = sorted(
         set(
             chain.from_iterable(
-                meta.meta["extra"].get("recipe-maintainers", [])
-                for meta in metas
+                meta.meta["extra"].get("recipe-maintainers", []) for meta in metas
             )
         )
     )
@@ -2177,7 +2093,7 @@ def render_readme(jinja_env, forge_config, forge_dir, render_info=None):
                 "Azure build_id can't be retrieved using the Azure token. Exception: %s",
                 err,
             )
-        except json.decoder.JSONDecodeError:
+        except JSONDecodeError:
             azure_build_id_from_token(forge_config)
 
     logger.debug("README")
@@ -2201,6 +2117,31 @@ def render_readme(jinja_env, forge_config, forge_dir, render_info=None):
         remove_file_or_dir(code_owners_file)
 
 
+def _get_unversioned_extras(metas):
+    extras = {}
+    for m in metas:
+        recipe = m.meta.get("recipe") if hasattr(m, "meta") else None
+        package = recipe.get("package") if recipe else None
+        if not (recipe and package):
+            continue
+        pkg_extras = recipe.get("requirements", {}).get("extras", {})
+        if not pkg_extras:
+            continue
+        pkg_name = package["name"]
+        for name, deps in pkg_extras.items():
+            spec = f"""{pkg_name}[extras={name}]"""
+            for dep in deps:
+                match = rattler.MatchSpec(dep)
+                dep_spec = f"{match.name.normalized}"
+                if match.extras:
+                    denorm_extra = ",".join(sorted(match.extras))
+                    if len(match.extras) > 1:
+                        denorm_extra = f"[{denorm_extra}]"
+                    dep_spec += f"""[extras={denorm_extra}]"""
+                extras.setdefault(spec, set()).add(dep_spec)
+    return extras
+
+
 def _get_skip_files(forge_config):
     skip_files = {"README", "__pycache__"}
     for f in forge_config["skip_render"]:
@@ -2217,9 +2158,7 @@ def render_github_actions_services(jinja_env, forge_config, forge_dir):
         "webservices.yml",
     ]
     for filename in old_github_actions_files:
-        rel_target_fname = os.path.join(
-            forge_dir, ".github", "workflows", filename
-        )
+        rel_target_fname = os.path.join(forge_dir, ".github", "workflows", filename)
         if _ignore_match(skip_files, rel_target_fname):
             continue
         remove_file(rel_target_fname)
@@ -2247,25 +2186,41 @@ def render_pixi(jinja_env, forge_config, forge_dir):
         return
     template = jinja_env.get_template("pixi.toml.tmpl")
     ci_support_path = os.path.join(forge_dir, ".ci_support")
-    variants = []
+    variants: dict[str, str] = {}
     if os.path.exists(ci_support_path):
-        for filename in os.listdir(ci_support_path):
+        for filename in sorted(os.listdir(ci_support_path)):
             if filename.endswith(".yaml"):
                 variant_name, _ = os.path.splitext(filename)
-                variants.append(variant_name)
-    platforms = {
-        platform.replace("_", "-")
-        for platform, service in forge_config["provider"].items()
-        if service
-    }
+                variants[variant_name] = variant_config = {}
+                with open(os.path.join(ci_support_path, filename)) as f:
+                    data = yaml.safe_load(f)
+                if target_platform := data.get("target_platform"):
+                    if not isinstance(target_platform, str):
+                        target_platform = target_platform[0]
+                    variant_config["target_platform_flag"] = (
+                        f"--target-platform {target_platform}"
+                    )
+                else:
+                    variant_config["target_platform_flag"] = ""
+
+    pixi_platforms = set()
+
+    for platform, service in forge_config["provider"].items():
+        if not service:
+            continue
+        aliased = CONDA_FORGE_ALIAS_PLATFORMS.get(platform)
+        pixi_platforms |= aliased if aliased else {platform.replace("_", "-")}
+
     new_file_contents = template.render(
         smithy_version=__version__,
-        platforms=sorted(platforms),
+        pixi_version=CONDA_FORGE_PIXI_VERSION,
+        platforms=sorted(pixi_platforms),
+        shellcheck_platforms=CONDA_FORGE_SHELLCHECK_PLATFORMS,
         variants=variants,
         **forge_config,
     )
     with write_file(target_fname) as fh:
-        fh.write(new_file_contents)
+        fh.write(new_file_contents.rstrip() + "\n")
 
 
 def copy_feedstock_content(forge_config, forge_dir):
@@ -2278,9 +2233,7 @@ def _update_dict_within_dict(items, config):
     """recursively update dict within dict, if any"""
     for key, value in items:
         if isinstance(value, dict):
-            config[key] = _update_dict_within_dict(
-                value.items(), config.get(key, {})
-            )
+            config[key] = _update_dict_within_dict(value.items(), config.get(key, {}))
         else:
             config[key] = value
     return config
@@ -2288,7 +2241,7 @@ def _update_dict_within_dict(items, config):
 
 def _read_forge_config(forge_dir, forge_yml=None):
     # Load default values from the conda-forge.yml file
-    with open(CONDA_FORGE_YAML_DEFAULTS_FILE) as fh:
+    with open(CONDA_FORGE_YAML_DEFAULTS_FILE, encoding="utf-8") as fh:
         default_config = yaml.safe_load(fh.read())
 
     if forge_yml is None:
@@ -2303,13 +2256,13 @@ def _read_forge_config(forge_dir, forge_yml=None):
             " feedstock root if it's the latter."
         )
 
-    with open(forge_yml) as fh:
+    with open(forge_yml, encoding="utf-8") as fh:
         documents = list(yaml.safe_load_all(fh))
         file_config = (documents or [None])[0] or {}
 
     # Validate loaded configuration against a JSON schema.
     validate_lints, validate_hints = validate_json_schema(file_config)
-    for err in chain(validate_lints, validate_hints):
+    for err in validate_lints:
         logger.warning(
             "%s: %s = %s -> %s",
             os.path.relpath(forge_yml, forge_dir),
@@ -2318,17 +2271,175 @@ def _read_forge_config(forge_dir, forge_yml=None):
             err.message,
         )
         logger.debug("Relevant schema:\n%s", json.dumps(err.schema, indent=2))
+    for hint in validate_hints:
+        logger.warning("%s: %s", os.path.relpath(forge_yml, forge_dir), hint)
 
     # The config is just the union of the defaults, and the overridden
     # values.
     config = _update_dict_within_dict(file_config.items(), default_config)
 
+    for setting in ("store_build_artifacts", "free_disk_space"):
+        for provider in ("azure", "github_actions"):
+            if setting in file_config.get("workflow_settings", {}):
+                # Check for conflicting old keys.
+                if setting in file_config.get(provider, {}):
+                    logger.warning(
+                        "`%(provider)s.%(setting)s` is ignored when "
+                        "`workflow_settings.%(setting)s` is set",
+                        {"provider": provider, "setting": setting},
+                    )
+            else:
+                # Convert old keys to new settings.
+                value = config[provider][setting]
+                if setting == "free_disk_space":
+                    # This isn't 100% accurate, but we don't really
+                    # expect anything but False, True and the full list.
+                    if isinstance(value, list) and "docker" in value:
+                        value = "max"
+                    elif value:
+                        value = "quick"
+                    else:
+                        value = "skip"
+
+                config["workflow_settings"][setting].append(
+                    {
+                        "provider": provider,
+                        "value": value,
+                    }
+                )
+
+    path_var_mapping = {
+        "tools_install_dir": "MINIFORGE_HOME",
+        "build_workspace_dir": "CONDA_BLD_PATH",
+    }
+    for new_var, old_var in path_var_mapping.items():
+        if old_var in file_config.get("azure", {}).get("settings_win", {}).get(
+            "variables", {}
+        ):
+            if new_var in file_config.get("workflow_settings", {}):
+                logger.warning(
+                    "`azure.settings_win.variables.%(old_var)s` is ignored when "
+                    "`workflow_settings.%(new_var)s` is set",
+                    {"old_var": old_var, "new_var": new_var},
+                )
+                del config["azure"]["settings_win"]["variables"][old_var]
+            else:
+                config["workflow_settings"][new_var].append(
+                    {
+                        "provider": "azure",
+                        "os": "win",
+                        "value": config["azure"]["settings_win"]["variables"].pop(
+                            old_var
+                        ),
+                    }
+                )
+
+    if "CONDA_FORGE_DOCKER_RUN_ARGS" in file_config.get("azure", {}).get(
+        "settings_linux", {}
+    ).get("variables", {}):
+        if "run_args" in file_config.get("docker", {}):
+            logger.warning(
+                "`azure.settings_linux.variables.CONDA_FORGE_DOCKER_RUN_ARGS` is ignored when "
+                "`docker.run_args` is set",
+            )
+            del config["azure"]["settings_linux"]["variables"][
+                "CONDA_FORGE_DOCKER_RUN_ARGS"
+            ]
+        else:
+            config["docker"]["run_args"] = config["azure"]["settings_linux"][
+                "variables"
+            ].pop("CONDA_FORGE_DOCKER_RUN_ARGS")
+
+    if "swapfile_size" in file_config.get("azure", {}).get("settings_linux", {}):
+        if "pagefile_size" in file_config.get("workflow_settings", {}):
+            logger.warning(
+                "`azure.settings_linux.swapfile_size` is ignored when "
+                "`workflow_settings.pagefile_size` is set",
+            )
+            del config["azure"]["settings_linux"]["swapfile_size"]
+        else:
+            value_re = re.compile(r"(\d+)GiB")
+            if (
+                value_match := value_re.fullmatch(
+                    config["azure"]["settings_linux"]["swapfile_size"]
+                )
+            ) is not None:
+                config["workflow_settings"]["pagefile_size"].append(
+                    {
+                        "provider": "azure",
+                        "os": "linux",
+                        "value": int(value_match.group(1)),
+                    }
+                )
+            else:
+                logger.warning(
+                    "`azure.settings_linux.swapfile_size` has invalid value `%s`, "
+                    "should be `{number}GiB`",
+                    config["azure"]["settings_linux"]["swapfile_size"],
+                )
+
+    if "SET_PAGEFILE" in file_config.get("azure", {}).get("settings_win", {}).get(
+        "variables", {}
+    ):
+        if "pagefile_size" in file_config.get("workflow_settings", {}):
+            logger.warning(
+                "`azure.settings_win.variables.SET_PAGEFILE` is ignored when "
+                "`workflow_settings.pagefile_size` is set",
+            )
+            del config["azure"]["settings_win"]["variables"]["SET_PAGEFILE"]
+        else:
+            # Convert old keys to new settings.
+            config["workflow_settings"]["pagefile_size"].append(
+                {
+                    "provider": "azure",
+                    "os": "win",
+                    "value": (
+                        16
+                        if config["azure"]["settings_win"]["variables"]["SET_PAGEFILE"]
+                        else 0
+                    ),
+                }
+            )
+
+    if "resize_win_partitions" in file_config.get("github_actions", {}):
+        if "resize_partitions" in file_config.get("workflow_settings", {}):
+            logger.warning(
+                "`github_actions.resize_win_partitions` is ignored when "
+                "`workflow_settings.resize_partitions` is set",
+            )
+            del config["github_actions"]["resize_win_partitions"]
+        else:
+            # Convert old keys to new settings.
+            config["workflow_settings"]["resize_partitions"].append(
+                {
+                    "provider": "github_actions",
+                    "os": "win",
+                    "value": config["github_actions"]["resize_win_partitions"],
+                }
+            )
+
+    for settings_os in ("linux", "osx", "win"):
+        vm_image = config["azure"][f"settings_{settings_os}"]["pool"].get("vmImage")
+        if vm_image is not None:
+            if "vm_image" in file_config.get("workflow_settings", {}):
+                logger.warning(
+                    "`azure.settings_%(settings_os)s.pool.vmimage` is ignored when "
+                    "`workflow_settings.vm_image` is set",
+                    {"settings_os": settings_os},
+                )
+            else:
+                config["workflow_settings"]["vm_image"].append(
+                    {
+                        "provider": "azure",
+                        "os": settings_os,
+                        "value": vm_image,
+                    }
+                )
+
     # check for conda-smithy 2.x matrix which we can't auto-migrate
     # to conda_build_config
     if file_config.get("matrix") and not os.path.exists(
-        os.path.join(
-            forge_dir, config["recipe_dir"], "conda_build_config.yaml"
-        )
+        os.path.join(forge_dir, config["recipe_dir"], "conda_build_config.yaml")
     ):
         raise ValueError(
             "Cannot rerender with matrix in conda-forge.yml."
@@ -2343,13 +2454,9 @@ def _read_forge_config(forge_dir, forge_yml=None):
             " Use conda_build_config.yaml instead"
         )
 
-    if (
-        "build_with_mambabuild" in file_config
-        and "conda_build_tool" not in file_config
-    ):
-        warnings.warn(
+    if "build_with_mambabuild" in file_config and "conda_build_tool" not in file_config:
+        logger.warning(
             "build_with_mambabuild is deprecated, use conda_build_tool instead",
-            DeprecationWarning,
         )
         config["conda_build_tool"] = (
             "mambabuild" if config["build_with_mambabuild"] else "conda-build"
@@ -2406,15 +2513,10 @@ def _load_forge_config(forge_dir, exclusive_config_file, forge_yml=None):
             config["azure"][f"settings_{plat}"]["timeoutInMinutes"] \
                 = config["azure"]["timeout_minutes"]
             # fmt: on
-        if "name" in config["azure"][f"settings_{plat}"]["pool"]:
-            del config["azure"][f"settings_{plat}"]["pool"]["vmImage"]
 
     if config["conda_forge_output_validation"]:
         config["secrets"] = sorted(
-            set(
-                config["secrets"]
-                + ["FEEDSTOCK_TOKEN", "STAGING_BINSTAR_TOKEN"]
-            )
+            set(config["secrets"] + ["FEEDSTOCK_TOKEN", "STAGING_BINSTAR_TOKEN"])
         )
 
     target_platforms = sorted(config["build_platform"].keys())
@@ -2429,21 +2531,17 @@ def _load_forge_config(forge_dir, exclusive_config_file, forge_yml=None):
     )
 
     # NOTE: We are not shell escaping, so no ><! symbols in the version constraints, just =
-    python_version = "3.12"  # make it match latest Miniforge, if possible
+    python_version = "3.14"  # make it match latest Miniforge, if possible
     if config["conda_build_tool"] == "mambabuild":
-        config["conda_build_tool_deps"] = (
-            f"python={python_version} conda-build boa"
-        )
+        config["conda_build_tool_deps"] = f"python={python_version} conda-build boa"
     elif config["conda_build_tool"] == "conda-build+conda-libmamba-solver":
         config["conda_build_tool_deps"] = (
             f"python={python_version} conda-build conda-libmamba-solver"
         )
     elif config["conda_build_tool"] == "rattler-build":
-        config["conda_build_tool_deps"] = "rattler-build"
+        config["conda_build_tool_deps"] = f"python={python_version} rattler-build"
     else:
-        config["conda_build_tool_deps"] = (
-            f"python={python_version} conda-build"
-        )
+        config["conda_build_tool_deps"] = f"python={python_version} conda-build"
 
     # NOTE: We are not shell escaping, so no ><! symbols in the version constraints, just =
     if config["conda_install_tool"] == "mamba":
@@ -2469,27 +2567,23 @@ def _load_forge_config(forge_dir, exclusive_config_file, forge_yml=None):
     logger.debug(log)
     logger.debug("## END CONFIGURATION\n")
 
-    if config["provider"]["linux_aarch64"] == "default":
-        config["provider"]["linux_aarch64"] = ["azure"]
+    # Fallback handling set to DEFAULT_PROVIDER, for platforms that
+    # are not fully specified by this time
+    for plat in config["provider"].keys():
+        if config["provider"][plat] in {"default", "emulated"}:
+            config["provider"][plat] = DEFAULT_PROVIDERS.get(plat, DEFAULT_PROVIDER)
 
-    if config["provider"]["linux_aarch64"] == "native":
-        config["provider"]["linux_aarch64"] = ["travis"]
+    for plat, ci in NATIVE_CI_PROVIDER.items():
+        if config["provider"][plat] == "native":
+            if ci is None:
+                raise RuntimeError(
+                    f"No native CI provider is available for '{plat}'; "
+                    "use 'default'/'emulated' instead, or cross-compile via "
+                    "'build_platform'."
+                )
+            config["provider"][plat] = ci
 
-    if config["provider"]["linux_ppc64le"] == "default":
-        config["provider"]["linux_ppc64le"] = ["azure"]
-
-    if config["provider"]["linux_ppc64le"] == "native":
-        config["provider"]["linux_ppc64le"] = ["travis"]
-
-    if config["provider"]["linux_s390x"] == "default":
-        config["provider"]["linux_s390x"] = ["azure"]
-
-    if config["provider"]["linux_s390x"] == "native":
-        config["provider"]["linux_s390x"] = ["travis"]
-
-    config["remote_ci_setup"] = _sanitize_remote_ci_setup(
-        config["remote_ci_setup"]
-    )
+    config["remote_ci_setup"] = _sanitize_remote_ci_setup(config["remote_ci_setup"])
     if config["conda_install_tool"] == "conda":
         config["remote_ci_setup_update"] = [
             MatchSpec(pkg.strip('"').strip("'")).name
@@ -2512,12 +2606,6 @@ def _load_forge_config(forge_dir, exclusive_config_file, forge_yml=None):
     # Run the legacy checks for backwards compatibility
     config = _legacy_compatibility_checks(config, forge_dir)
 
-    # Fallback handling set to azure, for platforms that are not fully specified by this time
-    for platform, providers in config["provider"].items():
-        for i, provider in enumerate(providers):
-            if provider in {"default", "emulated"}:
-                providers[i] = "azure"
-
     # Set the environment variable for the compiler stack
     os.environ["CF_COMPILER_STACK"] = config["compiler_stack"]
     # Set valid ranger for the supported platforms
@@ -2529,6 +2617,19 @@ def _load_forge_config(forge_dir, exclusive_config_file, forge_yml=None):
     config["package"] = os.path.basename(forge_dir)
     if not config["github"]["repo_name"]:
         feedstock_name = os.path.basename(forge_dir)
+        # a linked worktree's directory name is arbitrary; use the main repository's
+        repo = get_repo(forge_dir, search_parent_directories=False)
+        if repo and os.path.isfile(commondir := os.path.join(repo.path, "commondir")):
+            with open(commondir, encoding="utf-8") as f:
+                common = Path(repo.path, f.read().strip()).resolve()
+            main_name = (
+                common.parent.name if common.name.startswith(".") else common.name
+            ).removesuffix(".git")
+            if main_name and (
+                main_name.endswith("-feedstock")
+                or not feedstock_name.endswith("-feedstock")
+            ):
+                feedstock_name = main_name
         if not feedstock_name.endswith("-feedstock"):
             feedstock_name += "-feedstock"
         config["github"]["repo_name"] = feedstock_name
@@ -2537,18 +2638,30 @@ def _load_forge_config(forge_dir, exclusive_config_file, forge_yml=None):
     return config
 
 
-def get_most_recent_version(name, include_broken=False):
-    request = requests.get(
-        "https://api.anaconda.org/package/conda-forge/" + name
-    )
-    request.raise_for_status()
-    files = request.json()["files"]
-    if not include_broken:
-        files = [f for f in files if "broken" not in f.get("labels", ())]
-    pkg = max(files, key=lambda x: VersionOrder(x["version"]))
+NameVersionUrlRecord = namedtuple("PackageRecord", ["name", "version", "url"])
 
-    PackageRecord = namedtuple("PackageRecord", ["name", "version", "url"])
-    return PackageRecord(name, pkg["version"], "https:" + pkg["download_url"])
+
+@cache
+def get_most_recent_version(name, include_broken=False) -> NameVersionUrlRecord:
+    channels = ["conda-forge"]
+    if include_broken:
+        channels.append("conda-forge/label/broken")
+
+    # Then we can use the repodata shards for faster access
+    async def query():
+        gateway = rattler.Gateway(cache_dir=get_cache_dir())
+        return chain(
+            *await gateway.query(
+                sources=channels,
+                platforms=[rattler.Platform.current(), "noarch"],
+                specs=[name],
+                recursive=False,
+            )
+        )
+
+    pkgs = asyncio.run(query())
+    pkg = max(pkgs, key=lambda pkg: pkg.version)
+    return NameVersionUrlRecord(pkg.name.normalized, str(pkg.version), pkg.url)
 
 
 def check_version_uptodate(name, installed_version, error_on_warn):
@@ -2565,13 +2678,25 @@ def check_version_uptodate(name, installed_version, error_on_warn):
         logger.info(msg)
 
 
-def commit_changes(forge_file_directory, commit, cs_ver, cfp_ver, cb_ver):
+def commit_changes(
+    forge_file_directory, commit, cs_ver, cfp_ver, cb_ver, rb_ver=None, rbc_ver=None
+):
+    tools_and_versions = {
+        "conda-build": cb_ver,
+        "rattler-build": rb_ver,
+        "rattler-build-conda-compat": rbc_ver,
+    }
+    msg = f"Re-rendered with conda-smithy {cs_ver}"
     if cfp_ver:
-        msg = f"Re-rendered with conda-build {cb_ver}, conda-smithy {cs_ver}, and conda-forge-pinning {cfp_ver}"
-    else:
-        msg = (
-            f"Re-rendered with conda-build {cb_ver} and conda-smithy {cs_ver}"
-        )
+        msg += f" and conda-forge-pinning {cfp_ver}"
+    msg += "\n\nOther tools:\n"
+    msg += "\n".join(
+        [
+            f"- {tool} {version}"
+            for tool, version in tools_and_versions.items()
+            if version
+        ]
+    )
     logger.info(msg)
 
     is_git_repo = os.path.exists(os.path.join(forge_file_directory, ".git"))
@@ -2589,8 +2714,7 @@ def commit_changes(forge_file_directory, commit, cs_ver, cfp_ver, cb_ver):
                 logger.info("")
             else:
                 logger.info(
-                    "You can commit the changes with:\n\n"
-                    '    git commit -m "MNT: %s"\n',
+                    'You can commit the changes with:\n\n    git commit -m "MNT: %s"\n',
                     msg,
                 )
             logger.info("These changes need to be pushed to github!\n")
@@ -2609,9 +2733,7 @@ def get_cfp_file_path(temporary_directory):
             "Could not determine proper conda package extension for "
             f"pinning package '{pkg.url}'!"
         )
-    dest = os.path.join(
-        temporary_directory, f"conda-forge-pinning-{ pkg.version }{ext}"
-    )
+    dest = os.path.join(temporary_directory, f"conda-forge-pinning-{pkg.version}{ext}")
 
     logger.info("Downloading conda-forge-pinning-%s", pkg.version)
 
@@ -2630,9 +2752,7 @@ def get_cfp_file_path(temporary_directory):
 
     logger.debug(os.listdir(temporary_directory))
 
-    cf_pinning_file = os.path.join(
-        temporary_directory, "conda_build_config.yaml"
-    )
+    cf_pinning_file = os.path.join(temporary_directory, "conda_build_config.yaml")
     cf_pinning_ver = pkg.version
 
     assert os.path.exists(cf_pinning_file)
@@ -2642,7 +2762,7 @@ def get_cfp_file_path(temporary_directory):
 
 def get_cache_dir():
     if sys.platform.startswith("win"):
-        return Path(os.environ.get("TEMP"))
+        return Path(os.environ.get("TEMP", Path.home() / ".cache"))
     else:
         return Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
 
@@ -2654,16 +2774,12 @@ def get_cached_cfp_file_path(temporary_directory):
         pinning_version = None
         # Do we already have the pinning cached?
         if (smithy_cache / "conda-forge-pinng-version").exists():
-            pinning_version = (
-                smithy_cache / "conda-forge-pinng-version"
-            ).read_text()
+            pinning_version = (smithy_cache / "conda-forge-pinng-version").read_text()
 
         # Check whether we have recently already updated the cache
         current_ts = int(time.time())
         if (smithy_cache / "conda-forge-pinng-version-ts").exists():
-            last_ts = int(
-                (smithy_cache / "conda-forge-pinng-version-ts").read_text()
-            )
+            last_ts = int((smithy_cache / "conda-forge-pinng-version-ts").read_text())
         else:
             last_ts = 0
 
@@ -2671,9 +2787,7 @@ def get_cached_cfp_file_path(temporary_directory):
             current_pinning_version = get_most_recent_version(
                 "conda-forge-pinning"
             ).version
-            (smithy_cache / "conda-forge-pinng-version-ts").write_text(
-                str(current_ts)
-            )
+            (smithy_cache / "conda-forge-pinng-version-ts").write_text(str(current_ts))
             if current_pinning_version != pinning_version:
                 get_cfp_file_path(smithy_cache)
                 (smithy_cache / "conda-forge-pinng-version").write_text(
@@ -2694,15 +2808,9 @@ def clear_variants(forge_dir):
             remove_file(config)
 
 
-def get_common_scripts(forge_dir):
-    for old_file in [
-        "run_docker_build.sh",
-        "build_steps.sh",
-        "run_osx_build.sh",
-        "create_conda_build_artifacts.bat",
-        "create_conda_build_artifacts.sh",
-    ]:
-        yield os.path.join(forge_dir, ".scripts", old_file)
+def _iter_all_templates(forge_dir):
+    for file in EXECUTABLE_TEMPLATES + NON_EXECUTABLE_TEMPLATES:
+        yield os.path.join(forge_dir, file)
 
 
 def clear_scripts(forge_dir):
@@ -2720,8 +2828,23 @@ def clear_scripts(forge_dir):
             "run_win_build.bat",
             "create_conda_build_artifacts.bat",
             "create_conda_build_artifacts.sh",
+            "create_pagefile.bat",
+            "create_pagefile.sh",
+            "SetPageFileSize.ps1",
+            "free_disk_space.sh",
         ]:
             remove_file(os.path.join(forge_dir, folder, old_file))
+
+
+def clear_old_ci_providers(forge_dir):
+    for old_path in [
+        ".circleci",
+        ".travis.yml",
+        ".appveyor.yml",
+        ".drone.yml",
+        ".woodpecker.yml",
+    ]:
+        remove_file_or_dir(os.path.join(forge_dir, old_path))
 
 
 def make_jinja_env(feedstock_directory):
@@ -2731,9 +2854,7 @@ def make_jinja_env(feedstock_directory):
     # Load templates from the feedstock in preference to the smithy's templates.
     env = SandboxedEnvironment(
         extensions=["jinja2.ext.do"],
-        loader=FileSystemLoader(
-            [os.path.join(forge_dir, "templates"), tmplt_dir]
-        ),
+        loader=FileSystemLoader([os.path.join(forge_dir, "templates"), tmplt_dir]),
     )
     return env
 
@@ -2741,27 +2862,30 @@ def make_jinja_env(feedstock_directory):
 def get_migrations_in_dir(migrations_root):
     """
     Given a directory, return the migrations as a mapping
-    from the timestamp to a tuple of (filename, migration_number)
+    from the (filename, timestamp) to (full_path, migration_number, use_local)
     """
+    from conda_smithy.variant_algebra import parse_migrator_ts
+
     res = {}
-    for fn in glob.glob(os.path.join(migrations_root, "*.yaml")):
-        with open(fn) as f:
+    for full_path in glob.glob(os.path.join(migrations_root, "*.yaml")):
+        with open(full_path, encoding="utf-8") as f:
             contents = f.read()
-            migration_yaml = (
-                yaml.load(contents, Loader=yaml.loader.BaseLoader) or {}
-            )
-            # Use a object as timestamp to not delete it
-            ts = migration_yaml.get("migrator_ts", object())
+            migration_yaml = yaml.load(contents, Loader=yaml.loader.BaseLoader) or {}
+            if "migrator_ts" in migration_yaml:
+                # Normalize, so that the same instant matches across formats
+                ts = parse_migrator_ts(migration_yaml["migrator_ts"])
+            else:
+                # Use a object as timestamp to not delete it
+                ts = object()
             migration_number = migration_yaml.get("__migrator", {}).get(
                 "migration_number", 1
             )
             use_local = (
-                migration_yaml.get("__migrator", {})
-                .get("use_local", "false")
-                .lower()
+                migration_yaml.get("__migrator", {}).get("use_local", "false").lower()
                 == "true"
             )
-            res[ts] = (fn, migration_number, use_local)
+            fn = os.path.basename(full_path)
+            res[(fn, ts)] = (full_path, migration_number, use_local)
     return res
 
 
@@ -2797,33 +2921,42 @@ def set_migration_fns(forge_dir, forge_config):
     migrations_in_feedstock = get_migrations_in_dir(migrations_root)
 
     if not os.path.exists(cfp_migrations_dir):
-        migration_fns = [fn for fn, _, _ in migrations_in_feedstock.values()]
+        migration_fns = [fp for fp, _, _ in migrations_in_feedstock.values()]
         forge_config["migration_fns"] = migration_fns
         return
 
     migrations_in_cfp = get_migrations_in_dir(cfp_migrations_dir)
 
     result = []
-    for ts, (fn, num, use_local) in migrations_in_feedstock.items():
+    for (fn, ts), (full_path, num, use_local) in migrations_in_feedstock.items():
         if use_local or not isinstance(ts, (int, str, float)):
             # This file has a setting to use the file in the feedstock
             # or doesn't have a timestamp. Use it as it is.
-            result.append(fn)
-        elif ts in migrations_in_cfp:
+            result.append(full_path)
+        elif (fn, ts) in migrations_in_cfp:
             # Use the one from cfp if migration_numbers match
-            new_fn, new_num, _ = migrations_in_cfp[ts]
+            new_full_path, new_num, _ = migrations_in_cfp[(fn, ts)]
             if num == new_num:
                 logger.info(
                     "%s from feedstock is ignored and upstream version is used",
-                    os.path.basename(fn),
+                    fn,
                 )
-                result.append(new_fn)
+                result.append(new_full_path)
             else:
-                result.append(fn)
+                result.append(full_path)
         else:
             # Delete this as this migration is over.
-            logger.info("%s is closed now. Removing", os.path.basename(fn))
-            remove_file(fn)
+            logger.info(
+                "%s with timestamp %s does not exist in global pinning (anymore), removing it.",
+                fn,
+                ts,
+            )
+            logger.info(
+                "If it should be applied nevertheless, check that migrator_ts/migration_number match the ones in "
+                "https://github.com/conda-forge/conda-forge-pinning-feedstock/tree/main/recipe/migrations "
+                "or add `use_local: true`."
+            )
+            remove_file(full_path)
     forge_config["migration_fns"] = result
     return
 
@@ -2860,52 +2993,25 @@ def main(
         )
 
     config = _load_forge_config(forge_dir, exclusive_config_file, forge_yml)
-    config["feedstock_name"] = os.path.basename(forge_dir)
+    config["feedstock_name"] = config["github"]["repo_name"]
 
     env = make_jinja_env(forge_dir)
     logger.debug("env rendered")
 
     copy_feedstock_content(config, forge_dir)
-
-    if os.path.exists(os.path.join(forge_dir, "build-locally.py")):
-        set_exe_file(os.path.join(forge_dir, "build-locally.py"))
+    exe_files = [".scripts/logging_utils.sh", "build-locally.py"]
+    _add_exec_bit(exe_files, forge_dir)
 
     clear_variants(forge_dir)
     clear_scripts(forge_dir)
+    clear_old_ci_providers(forge_dir)
     set_migration_fns(forge_dir, config)
     logger.debug("migration fns set")
 
     # the order of these calls appears to matter
     render_info = []
-    render_info.append(
-        render_circle(env, config, forge_dir, return_metadata=True)
-    )
-    logger.debug("circle rendered")
-
-    render_info.append(
-        render_travis(env, config, forge_dir, return_metadata=True)
-    )
-    logger.debug("travis rendered")
-
-    render_info.append(
-        render_appveyor(env, config, forge_dir, return_metadata=True)
-    )
-    logger.debug("appveyor rendered")
-
-    render_info.append(
-        render_azure(env, config, forge_dir, return_metadata=True)
-    )
+    render_info.append(render_azure(env, config, forge_dir, return_metadata=True))
     logger.debug("azure rendered")
-
-    render_info.append(
-        render_drone(env, config, forge_dir, return_metadata=True)
-    )
-    logger.debug("drone rendered")
-
-    render_info.append(
-        render_woodpecker(env, config, forge_dir, return_metadata=True)
-    )
-    logger.debug("woodpecker rendered")
 
     render_info.append(
         render_github_actions(env, config, forge_dir, return_metadata=True)
@@ -2933,6 +3039,8 @@ def main(
         __version__,
         cf_pinning_ver,
         conda_build_version,
+        rattler_build_version(),
+        importlib_version("rattler_build_conda_compat"),
     )
 
 
@@ -2940,7 +3048,7 @@ if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(
-        description=("Configure a feedstock given " "a conda-forge.yml file.")
+        description=("Configure a feedstock given a conda-forge.yml file.")
     )
     parser.add_argument(
         "forge_file_directory",

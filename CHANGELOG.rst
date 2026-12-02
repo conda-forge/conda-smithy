@@ -4,6 +4,1462 @@ conda-smithy Change Log
 
 .. current developments
 
+v2026.11.6
+====================
+
+**Added:**
+
+* ``workflow_settings.vm_image`` option to set the VM image used by Azure and GitHub Actions runners. (#2739)
+
+**Changed:**
+
+* Widen `py-rattler` constraint to allow v0.28. (#2738)
+* The micromamba version used for osx & win builds has been updated to 2.10.0 (#2740).
+* The miniforge version is now pinned, starting with 26.9.4-2 (#2705).
+* The sha256 hash of micromamba & miniforge downloads is now getting validated (#2705).
+* Builds with `provider: {win_arm64: default}` now use native miniforge (#2705).
+
+**Deprecated:**
+
+* ``azure.settings_*.pool`` options, in favor of ``workflow_settings.vm_image``. (#2739)
+
+**Fixed:**
+
+* Fix wrong platform name in pixi.toml (#2737).
+* Fail the micromamba and Miniforge downloads in ``run_osx_build.sh`` on HTTP errors and retry transient ones, instead of saving the error page as the installer.
+* Pin Python in the build environment of feedstocks using rattler-build, as for the other build tools. Without it, pixi could pick Python 3.10 and with it an old conda-forge-ci-setup, as the newest has no 3.10 build.
+
+**Authors:**
+
+* Jaime Rodríguez-Guerra
+* H. Vetinari
+* Michał Górny
+* pre-commit-ci[bot]
+* Mark Harfouche
+* Pavel Zwerschke
+* dependabot[bot]
+* Dan Yeaw
+
+
+
+v2026.10.24
+====================
+
+**Fixed:**
+
+* Non-unique naming of stored artifacts on Windows. (#2734)
+* Removing stale files from the removed CI providers. (#2735)
+* Fixed docker images not being found by adding `--platform` argument to `docker pull`. (#2730 via #2732)
+
+**Authors:**
+
+* H. Vetinari
+* Michał Górny
+
+
+
+v2026.10.21
+====================
+
+**Changed:**
+
+* The value of `MACOSX_DEPLOYMENT_TARGET` will be ignored, and isn't being populated anymore in variant configs. (#2721)
+* Lints involving the deployment target have been renamed, e.g. `MacOSDeploymentTargetBelowStdlib` is now called `MacosSdkBelowStdlib`. This lint now also applies to `variant.yaml` recipe configuration. (#2728)
+* Homogenized capitalization of names of lint classes. (#2728)
+
+**Fixed:**
+
+* Change owner to allow local rootless build with podman. (#2714)
+
+**Authors:**
+
+* H. Vetinari
+* Lionel GUEZ
+
+
+
+v2026.10.20
+====================
+
+**Fixed:**
+
+* Fixed regression in respecting ``NO_TEST`` in osx builds. (#2725)
+* Fixed conda-forge/admin-requests#2422 Bare-token Github URL failed to clone
+
+**Authors:**
+
+* Michał Górny
+* Jirawat Iamsamang
+
+
+
+v2026.10.19
+====================
+
+**Removed:**
+
+* Removed deprecated functions `get_common_scripts`, `load_linter_toml_metadata_internal` and the misspelled `load_linter_toml_metdata`, as well as `hint_sources_should_not_mention_pypi_io_but_pypi_org` and the linter class `UsePyPIOrg`. (#2723)
+
+**Authors:**
+
+* H. Vetinari
+
+
+
+v2026.10.18
+====================
+
+**Added:**
+
+* Document all CEP-44 ``extras`` in a rendered v1 feedstock's ``README.md``. (#2687)
+* ``migrator_ts`` in migration files may now be an ISO 8601 date and time with an explicit UTC offset (e.g. ``2026-10-02T03:40:20Z``), in addition to seconds since the Unix epoch.
+  Do not rewrite the ``migrator_ts`` of an existing migration, even into the other format, unless the migration is meant to restart: ISO 8601 timestamps are limited to microseconds, so the value may not survive the conversion, and a changed ``migrator_ts`` is a different migration.
+
+**Changed:**
+
+* When ``workflow_settings.store_build_artifacts`` is used, the uploaded artifact names are their respective filenames. (#2720)
+* The micromamba version used for osx & win builds has been updated to 2.9.0 (#2701).
+* Builds with `provider: {win_arm64: default}` now use a fully native build setup (#2701).
+* Widen `py-rattler` constraint to allow v0.27. (#2713)
+* Reduced the divergence between Linux and macOS build scripts. (#2695)
+
+**Removed:**
+
+* Support for deprecated Appveyor, CircleCI, Cirrus Runners, Drone, Travis and Woodpecker CI services. (#2719)
+
+**Fixed:**
+
+* Avoid including ``channel_sources`` in ``.ci_support`` filenames for v1 recipes (#2681).
+* Register QEMU binfmt handlers on linux-aarch64 GitHub Actions runners, using the emulators from the build image.
+
+**Authors:**
+
+* Michał Górny
+* H. Vetinari
+* Mark Harfouche
+* Nicholas Bollweg
+* Daniel Ching
+* Memento "RC" Mori
+* Benjamin Bertrand
+
+
+
+v2026.9.23
+====================
+
+**Fixed:**
+
+* ``workflow_settings.pagefile_size`` no longer fails the job on runners whose
+  filesystem cannot hold a swap file, such as the containerized (overlayfs)
+  RISE ``ubuntu-24.04-riscv`` runners: the step is skipped with a warning
+  instead (#2698).
+
+**Authors:**
+
+* Matthew R. Becker
+* Michał Górny
+* velonica0
+
+
+
+v2026.9.22
+====================
+
+**Changed:**
+
+* Bump python version of root environment containing build tools (#2697).
+
+**Authors:**
+
+* H. Vetinari
+
+
+
+v2026.9.21
+====================
+
+**Added:**
+
+* Native ``linux_riscv64`` builds can now be rendered on GitHub Actions using
+  the usual interface (``provider: {linux_riscv64: X}`` where ``X`` is
+  ``github_actions``, ``default`` or ``native``) in ``conda-forge.yml``. Jobs run
+  on RISC-V hardware (``ubuntu-24.04-riscv``) provided by the RISE RISC-V
+  runners GitHub App. (#2686)
+
+**Changed:**
+
+* Requesting ``provider: {<platform>: native}`` for a platform without a native
+  CI provider now raises an error instead of being silently ignored. (#2686)
+* Builds of `win-arm64` will now use native toolchains. (#2680)
+
+**Authors:**
+
+* H. Vetinari
+* pre-commit-ci[bot]
+* dependabot[bot]
+* velonica0
+
+
+
+v2026.9.19
+====================
+
+**Added:**
+
+* Added a ``trusted_publishers`` key to ``conda-forge.yml``, listing the CI jobs
+  allowed to ask conda-forge to update a feedstock's version. A job presents the
+  identity token its provider issued it rather than holding a secret. GitHub
+  Actions and GitLab CI/CD are supported, including self-managed GitLab.
+
+**Changed:**
+
+* Lint for missing ``stdlib("c")`` when ``compiler("ocaml")`` is used (#2690)
+* The SPDX license and exception identifiers used to validate the ``about/license``
+  field are now read from the ``spdx-license-list-data`` conda package instead of
+  a vendored, manually-synced copy, so the list stays current automatically.
+
+**Removed:**
+
+* Removed the vendored ``licenses.txt``/``license_exceptions.txt`` files and the
+  ``conda_smithy.linter.update_licenses_list`` sync script.
+
+**Fixed:**
+
+* Synced the SPDX license list, which had picked up ``BSD-Source-alt-GPL``
+  upstream and was failing ``test_license_files_up_to_date``.
+
+**Authors:**
+
+* Isuru Fernando
+* Chris Burr
+* Memento "RC" Mori
+
+
+
+v2026.9.10
+====================
+
+**Fixed:**
+
+* Fixed issue where testing recipe parsing w/ the bot infrastructure no longer worked. (#2676)
+
+**Authors:**
+
+* Matthew R. Becker
+* H. Vetinari
+
+
+
+v2026.9.1
+====================
+
+**Added:**
+
+* Add `UnsupportedSchemaVersion`, `InvalidLicenseFamily`, `SectionHasInvalidType` as `LinterMessage`, which were previously strings. (#2651)
+
+**Changed:**
+
+* ``R1-004`` and ``R1-005`` accept more values for a "latest" ``python_version``. (#2645)
+* Artifacts on GitHub Actions are no longer packed into a second zip archive. (#2365)
+* Build and environment artifacts are now uploaded in ``.tar.zst`` format. (#2365)
+* The naming for artifacts from successful and failed builds is more consistent. (#2365)
+* Build artifacts and the work directory are now archived separately when ``store_build_artifacts`` is enabled. (#2365)
+* Partially created build artifacts are uploaded, with an explicit ``-broken`` suffix, for example when some files can't be read. (#2365)
+* The linter now distinguishes between single-output and multi-output v1 recipes when reporting unknown keys. (#2650)
+* Synced the bundled SPDX license list with upstream, adding
+  ``BSD-Source-Code-no-disclaimer`` and ``FDK-MPEG-H``.
+
+**Fixed:**
+
+* Linter rule R-052, ``RedundantPythonMin``, will not choke on Jinja redefinitions. (#2662)
+* Pass ``--target-platform`` to ``rattler-build`` in ``Pixi.toml`` tasks. (#2663)
+* Fix building locally on Windows fails to activate the base environment. (#2668 via #2667)
+* The ``hint_abi3_missing_abi3audit`` hint no longer fires when the
+  ``abi3audit`` test is nested inside an ``if``/``then`` block, such as a test
+  guarded by ``if: is_abi3``. The hint is also skipped for ``noarch: generic``
+  outputs, which ship no extension module for ``abi3audit`` to check.
+* The exclude patterns for artifact uploads no longer accidentally exclude files from work trees. (#2365)
+* Build artifacts and environments are now correctly split when using rattler-build. (#2365)
+* Build artifact creation no longer fails if one of the archives would end up empty, for example when the workflow failed on artifact validation. (#2365)
+* The ``pin_subpackage``/``pin_compatible`` lint now recovers the pinned package
+  name correctly when that name is built from a variant variable. Such names
+  cannot be resolved at lint time, and truncating the resulting template at its
+  first space made valid v1 recipes lint, and reported other pins under a
+  truncated name.
+* The linter no longer crashes on unexpected sections. (#2650)
+* The top-level ``tests`` keys are permitted in multi-output v1 recipes. (#2650)
+* Fix the default ``build_workspace_dir`` and ``tools_install_dir`` values for cross Unix-Windows builds, by basing them on the build platform rather than the target platform. (#2658)
+
+**Authors:**
+
+* Jaime Rodríguez-Guerra
+* Michał Górny
+* H. Vetinari
+* Nicholas Bollweg
+* Peter Williams
+* killua156
+* Bas Zalmstra
+* Dan Yeaw
+* Sophia Castellarin
+
+
+
+v2026.8.9
+====================
+
+**Fixed:**
+
+* Fixed v1 recipe linting for conditional ``build.noarch`` values such as ``${{ "python" if use_noarch }}``. (#2425)
+* Restore missing executable bit on some artifact creation scripts (#2647)
+
+**Authors:**
+
+* H. Vetinari
+* Benjamin Bertrand
+
+
+
+v2026.8.5
+====================
+
+**Added:**
+
+* New hint: abi3 (Python version-independent) recipes that do not run ``abi3audit`` in their tests are now hinted to add it, so that accidental use of non-abi3 CPython API is caught at build time rather than at runtime on a later Python. Applies to both ``meta.yaml`` and ``recipe.yaml`` recipes. (#2640)
+* New hint: abi3 (Python version-independent) v1 recipes that still carry the manual ``ignore_run_exports: {from_package: [cross-python_${{ target_platform }}]}`` workaround are now hinted to remove it, since recent rattler-build strips the ``cross-python`` ``python`` run-export automatically for abi3 recipes (prefix-dev/rattler-build#2252). (#2630)
+* New hint ``R1-005``: Python version-independent v1 recipes (e.g. ``abi3``, via ``build.python.version_independent``) whose Python test only runs against a single Python version are now hinted to test against both ``${{ python_min }}.*`` and ``"*"`` (the latest supported Python), unless the ``run`` requirements cap the Python upper bound. (#2580)
+* A check for a recipe's ``extra.feedstock-name`` not matching the feedstock repository name. (#2607)
+* New hint ``R1-004``: ``noarch: python`` v1 recipes whose Python test only runs against a single Python version are now hinted to test against both ``${{ python_min }}.*`` and ``"*"`` (the latest supported Python), unless the ``run`` requirements cap the Python upper bound. (#2580)
+* New hint ``R1-006``: v1 (rattler-build) recipes that define ``SP_DIR`` themselves (e.g. ``export SP_DIR=$(python -c "import site; ...")``) are hinted to remove it. This was a workaround for ``$SP_DIR`` previously being undefined in rattler-build, which now provides it. (#2619)
+* Debug tasks for rattler-build in Pixi-enabled feedstocks. (#2598)
+* New hint ``R-052``: recipes that redefine ``python_min`` (via ``context`` in v1 recipes or ``{% set %}`` in v0 recipes) to the same value as (or a lower value than) conda-forge's global pinning default are hinted to remove the redundant override. The global default is fetched from the pinning feedstock with the same cached, fail-quiet pattern used for ``hints.toml``. (#2581)
+* Lints for incorrect values in ``workflow_settings``. (#2603)
+
+**Changed:**
+
+* Generated feedstock READMEs now group conda, mamba, and pixi install commands
+  and package search instructions into foldable sections. (#2592)
+* Github Actions is now the default platform for Windows builds. (#2601)
+* Github Actions is now the default platform for native Linux ARM builds. (#2601)
+* Widen ``py-rattler`` version constraints to ``>=0.22,<0.26.0a0``. (#2610, #2635)
+* Update ``provider`` schema documentation to reflect latest defaults. (#2612)
+* ``rattler-build`` and ``conda-build`` are now called explicit build platforms (via ``--build-platform`` and ``CONDA_SUBDIR``, respectively). (#2622)
+* On Windows ARM machines, ``pixi`` will always provision ``win-64`` tooling while the ``win-arm64`` platform is being bootstrapped. (#2622)
+* When ``yum_requirements`` is in use on AlmaLinux 10 and above, install the ``devel`` repository where some packages that used to be available by default are now located. (#2626)
+* Sync'ed linter licenses/exceptions lists with latest SPDX sources and add a test to keep them up-to-date. (#2628)
+* Use ``GITHUB_REF_NAME`` for simpler GHA upload branch checks. (#2632)
+* Bump ``actions/checkout`` action to 7.0.1. (#2637)
+* Update the PyPI URL lint to suggest switching to the canonical ``files.pythonhosted.org`` domain rather than ``pypi.org``. (#2604)
+* Non-build ``pixi.toml`` tasks now rely on ``pixi exec`` instead of a workspace environment. (#2598)
+* The tooling environment in Pixi-enabled feedstocks is ``build`` now. ``default`` is empty. (#2598, #2644)
+* Updated the testing CI configuration and dependencies to match that of the feedstock. (#2588)
+* Added a pin on ``rattler-build`` to the minor version to help avoid breakages. (#2588)
+
+**Deprecated:**
+
+* CI integrations for Appveyor, CircleCI, Cirrus Runners, Drone, Travis, and Woodpecker are now considered deprecated. All functions and functionality regarding these obsolete CI providers (see below) will be removed in 26.10. (#2627 via #2633)
+
+    * ``conda_smithy.anaconda_token_rotation.rotate_token_in_azure()``
+    * ``conda_smithy.anaconda_token_rotation.rotate_token_in_circle()``
+    * ``conda_smithy.anaconda_token_rotation.rotate_token_in_circle()``
+    * ``conda_smithy.anaconda_token_rotation.rotate_token_in_drone()``
+    * ``conda_smithy.ci_register.add_project_to_appveyor()``
+    * ``conda_smithy.ci_register.add_project_to_azure()``
+    * ``conda_smithy.ci_register.add_project_to_drone()``
+    * ``conda_smithy.ci_register.add_project_to_travis()``
+    * ``conda_smithy.ci_register.add_token_to_circle()``
+    * ``conda_smithy.ci_register.add_token_to_drone()``
+    * ``conda_smithy.ci_register.add_token_to_travis()``
+    * ``conda_smithy.ci_register.appveyor_configure()``
+    * ``conda_smithy.ci_register.appveyor_encrypt_binstar_token()``
+    * ``conda_smithy.ci_register.disable_cirrus_runners_app()``
+    * ``conda_smithy.ci_register.drone_sync()``
+    * ``conda_smithy.ci_register.enable_cirrus_runners_app()``
+    * ``conda_smithy.ci_register.regenerate_drone_webhooks()``
+    * ``conda_smithy.ci_register.travis_cleanup()``
+    * ``conda_smithy.ci_register.travis_configure()``
+    * ``conda_smithy.ci_register.travis_encrypt_binstar_token()``
+    * ``conda_smithy.ci_register.travis_get_repo_info()``
+    * ``conda_smithy.ci_register.travis_headers()``
+    * ``conda_smithy.ci_register.travis_repo_writable()``
+    * ``conda_smithy.ci_register.travis_token_update_conda_forge_config()``
+    * ``conda_smithy.ci_register.travis_wait_until_synced()``
+    * ``conda_smithy.configure_feedstock.render_appveyor()``
+    * ``conda_smithy.configure_feedstock.render_circle()``
+    * ``conda_smithy.configure_feedstock.render_drone()``
+    * ``conda_smithy.configure_feedstock.render_travis()``
+    * ``conda_smithy.configure_feedstock.render_woodpecker()``
+    * ``conda_smithy.feedstock_tokens.add_feedstock_token_to_circle()``
+    * ``conda_smithy.feedstock_tokens.add_feedstock_token_to_drone()``
+    * ``conda_smithy.feedstock_tokens.add_feedstock_token_to_travis()``
+    * Some entries in ``conda_smithy.schema.CIservices`` are now part of ``.DeprecatedCIservices``
+* ``conda_smithy.linter.messages.recipe.UsePyPIOrg`` is now deprecated and will be removed in 2026.10. Use ``LegacyPyPIURL`` instead. (#2604)
+* ``conda_smithy.linter.hints.hint_sources_should_not_mention_pypi_io_but_pypi_org()`` is now deprecated and will be removed in 2026.10. Use ``hint_legacy_pypi_url()`` instead. (#2604)
+* ``conda_smithy.configure_feedstock.get_common_scripts()`` is now deprecated and will be removed in 2026.10. Raise an issue if you need this function. (#2623)
+* ``conda_smithy.linter.utils.load_linter_toml_metdata()`` and ``load_linter_toml_metdata_internal()`` are now deprecated and will be removed in 2026.10. Use the correctly spelled ``load_linter_toml_metadata()`` instead. (#2581)
+
+**Removed:**
+
+* Raising exceptions while rerendering for incorrect values in ``workflow_settings``. (#2603)
+
+**Fixed:**
+
+* Fixed several small typing issues reported by Pyrefly. (#2593)
+* Fixed ``run_conda_forge_specific`` failing when linter metadata omits the
+  ``hints`` table. (#2611)
+* Avoid mis-identifying ambient folders as recipe directories. (#2595)
+* Added missing parenthesis in Azure's ``ARTIFACT_STAGING_DIR`` definition. (#2624)
+* Fixed spurious executable bits on non-exectuable files (#2623).
+* Use the feedstock name instead of ``meta.name`` to register feedstocks where the package name is dependent on a variant. (#2600)
+* Corrected the deprecated ``free_disk_space`` hint to distinguish its values
+  from the supported ``workflow_settings.free_disk_space`` values. (#2625)
+* Fixed the v1 recipe ``stdlib`` lint not firing when ``${{ compiler(...) }}`` used double quotes instead of single quotes. (#2572)
+* Fixed testing bugs where paths to files in the package were computed assuming a development
+  installation layout. (#2588)
+
+**Authors:**
+
+* Jaime Rodríguez-Guerra
+* H. Vetinari
+* Michał Górny
+* Uwe L. Korn
+* pre-commit-ci[bot]
+* John Kirkham
+* Pavel Zwerschke
+* Chris Burr
+* dependabot[bot]
+* killua156
+* pb01ka
+* Ben Williams
+* Scott Wang
+
+
+
+v2026.6.14
+====================
+
+**Added:**
+
+* ``workflow_settings.pagefile_size`` to set page file (swap file) size consistently across CI providers, on Linux and Windows. (#2562)
+* ``workflow_settings.free_disk_space`` to control freeing disk space consistently across CI providers. (#2568)
+* ``workflow_settings.resize_partitions`` to control resizing partitions across CI providers. (#2584)
+* Add support for Depot.dev Github Actions runners via ``--with-depot`` and ``--without-depot`` CLI flags. (#2573)
+* The linter will now complain if both `meta.yaml` as well as `recipe.yaml` are found in the recipe folder (#2583)
+* ``python build-locally.py --debug`` now works for ``rattler-build`` (v1
+  ``recipe.yaml``) feedstocks. The Linux/Docker (``build_steps.sh``) and macOS
+  (``run_osx_build.sh``) build scripts now invoke ``rattler-build debug setup``
+  followed by ``rattler-build debug shell`` instead of printing
+  "rattler-build currently doesn't support debug mode". This restores the
+  interactive local-debugging workflow (the equivalent of ``conda debug``) that
+  classic ``conda-build`` recipes already had. Requires ``rattler-build >=0.41``.
+  (#2566)
+* Set ``RATTLER_BUILD_ENABLE_GITHUB_INTEGRATION: true`` and ``RATTLER_BUILD_COLOR: always``
+  environment variables in the generated GitHub Actions CI. For Linux builds, the
+  ``$GITHUB_STEP_SUMMARY`` file is mounted into the build container so that
+  rattler-build's GitHub integration can write its summary.
+
+**Changed:**
+
+* Freeing disk space now also works on Windows. (#2568)
+* Environment variables in various templates have been put in alphabetical order (#2570, #2585)
+* Split GitHub Actions setup into separate steps to ease reading output. (#2579)
+* The recipe-maintainer existence lint no longer treats a transient GitHub
+  failure (rate limit, server error, or network error) as "maintainer does not
+  exist". Such checks are now retried and, if still inconclusive, the lint fails
+  with a message (``CF-008``) asking for the linter to be re-run, instead of
+  producing a false-positive "does not exist" lint. (#2575)
+
+**Deprecated:**
+
+* ``azure.settings_linux.swapfile_size`` and ``azure.settings_win.variables.SET_PAGEFILE`` are deprecated in favor of ``workflow_settings.pagefile_size``. (#2562)
+* ``github_actions.resize_win_partitions`` was deprecated in favor of ``workflow_settings.resize_partitions``. (#2584)
+
+**Fixed:**
+
+* Swap file creation now works correctly on Namespace GHA runners. (#2577)
+* Fixed false-positive ``Recipe maintainer "..." does not exist`` lints caused
+  by unauthenticated GitHub rate limiting during linting. (#2575)
+
+**Authors:**
+
+* Jaime Rodríguez-Guerra
+* H. Vetinari
+* Michał Górny
+* pre-commit-ci[bot]
+* Mark Harfouche
+* Chris Burr
+* dependabot[bot]
+* Pavel Zwerschke
+
+
+
+v2026.5.29
+====================
+
+**Changed:**
+
+* Github Actions runner images for macOS and Windows now match Azure Pipelines defaults (15 and 2022, respectively). (#2564)
+
+**Fixed:**
+
+* Make sure writable location checks are compatible with older macOS versions. (#2549)
+* Fixed computation of path to linter messages json file so tests run OK in recipe. (#2560)
+* Updated reference to bot documentation JSON blob. (#)
+
+**Authors:**
+
+* Matthew R. Becker
+* Jaime Rodríguez-Guerra
+* Monson Shao
+
+
+
+v3.62.0
+====================
+
+**Added:**
+
+* Add ``workflow_settings.tools_install_dir`` and
+  ``workflow_settings.build_workspace_dir`` settings to ``conda-forge.yml`` that
+  provide per-platform and per-provider ability to override the paths used by
+  workflows. (#2529) (#2538)
+* Hint when dependency specifiers override pins (#2546, #2553)
+* Badges for workflows using GitHub Actions are now included in ``README.md``. (#2547)
+* Add ``docker.run_args`` to pass additional arguments to ``docker run`` on all CI providers. (#2551)
+* Hint about deprecated variables in ``azure.settings_*.variables``. (#2556)
+* Introduce deprecation machinery for the upcoming CalVer switch. (#2541)
+
+**Changed:**
+
+* Refactor linter messages as self-documenting dataclasses with automated JSON outputs. (#2478, #2548)
+* Optimized the code to avoid unnecessary loading ``conda-forge.yml`` multiple times. (#2555)
+* Update ``remote_ci_setup`` to use ``conda-build`` version ``26.3`` or newer. (#2558)
+* IMPORTANT: This will be the last release of the ``3.x`` series.
+  In the next release, we will switch from Semver to CalVer, following a ``YYYY.MM.DD`` scheme.
+  The first CalVer will be identical to the last SemVer release, except for the introduction
+  of a formal 60-day deprecation policy. (#2541)
+
+**Fixed:**
+
+* Deprecated schema fields that aren't top-level are now correctly reported as hints. (#2540)
+* Azure badges for configs that are not run on Azure are no longer included in ``README.md``. (#2547)
+* Fixed import of deprecated function ``ns_cfg`` from ``conda-build``. (#2559)
+
+**Authors:**
+
+* Matthew R. Becker
+* Jaime Rodríguez-Guerra
+* Michał Górny
+* pre-commit-ci[bot]
+* John Kirkham
+
+
+
+v3.61.2
+====================
+
+**Fixed:**
+
+* Add ``.recipe_maintainers.json`` file to the ignore in the ``.gitignore``. (#2533)
+* fix: check teams found by slug and default to a search if we do not find them (#2535)
+
+**Authors:**
+
+* Matthew R. Becker
+
+
+
+v3.61.1
+====================
+
+**Fixed:**
+
+* Always remove maintainers that do not match even if we can detect a user rename. (#2531)
+
+**Authors:**
+
+* Matthew R. Becker
+
+
+
+v3.61.0
+====================
+
+**Added:**
+
+* Add a new top-level ``workflow_settings`` configuration key for
+  ``conda-forge.yml`` that provides more fine-grained configuration for
+  workflows. Initially, it can be used to control ``store_build_artifacts``. (#2500)
+
+**Changed:**
+
+* Update Python project configuration to follow packaging and setuptools updates. (#2521)
+* Bump minimum Python version to 3.11. (#2523)
+* Update templates to use ``CONDA_BLD_PATH`` for build directory consistently. (#2528)
+* Bumped the minimum ``rattler-build-conda-compat`` version to ``1.4.12`` for ``is_staging_output`` support. (#2524)
+
+**Fixed:**
+
+* Fixed the v1 recipe linter hinting about missing tests for staging outputs, which cannot declare tests. (#2524)
+
+**Security:**
+
+* Fixed a security issue where usernames relinquished by one person, and then picked up by another
+  would cause the other person to get write access to feedstocks.
+
+**Authors:**
+
+* Matthew R. Becker
+* Michał Górny
+* Niklas Mertsch
+* Christoph Deil
+* Hofer-Julian
+
+
+
+v3.60.0
+====================
+
+**Added:**
+
+* CI registration now supports Blacksmith.sh and Namespace.so Github Actions runners. (#2514)
+
+**Removed:**
+
+* CI registration support for Cirrus Runners has been removed since the service will shut down in June. (#2514)
+
+**Fixed:**
+
+* Fixed duplicate log entries. (#2516)
+
+**Authors:**
+
+* Matthew R. Becker
+* Jaime Rodríguez-Guerra
+
+
+
+v3.59.1
+====================
+
+**Fixed:**
+
+* Fixed a bug where logging did not work with the ``conda smithy`` CLI entrypoint. (#2512)
+
+**Authors:**
+
+* Matthew R. Becker
+* pre-commit-ci[bot]
+
+
+
+v3.59.0
+====================
+
+**Added:**
+
+* Register ``conda-smithy`` as a conda subcommand via conda's plugin system. (#2506)
+
+**Fixed:**
+
+* Fix inverted logic in Cirrus Runners registration. (#2508)
+
+**Authors:**
+
+* Isuru Fernando
+* Matthew R. Becker
+* Jaime Rodríguez-Guerra
+* H. Vetinari
+* nichmor
+* Wolf Vollprecht
+* Uwe L. Korn
+* pre-commit-ci[bot]
+* Filipe Fernandes
+* Min RK
+* Michał Górny
+* John Kirkham
+* Amit Kumar
+* Marcel Bargull
+* Hadrien Mary
+* Mark Harfouche
+* Bastian Zimmermann
+* Leo Fang
+* Ryan Volz
+* Johnny Willemsen
+* Chris Burr
+* Nicholas Bollweg
+* Yannik Tausch
+* Daniel Bast
+* Daniel Ching
+* dependabot[bot]
+* Billy K. Poon
+* vinicius douglas cerutti
+* Tim Snyder
+* Mike Henry
+* Bela Stoyan
+* Aman Srivastava
+* Jan Lehnarsdt
+* Peter Williams
+* Pavel Zwerschke
+* John Blischak
+* Matthias Diener
+* Antonio S. Cofiño
+* Marius van Niekerk
+* Philippe Blain
+* Ben Mares
+* Mervin Fansler
+* David Hirschfeld
+* Finn Womack
+* M Bussonnier
+* Duncan Macleod
+* Jannis Leidel
+* Matt Fisher
+* Hugo Slepicka
+* fhoehle
+* Matthew W. Thompson
+* Nehal J Wani
+* conda-forge-admin
+* Klaus Zimmermann
+* Dominic Davis-Foster
+* Anton Tetov
+* Brandon Maier
+* Ken Odegard
+* Guillaume Fraux
+* Lucas Colley
+* Jakov Smolić
+* Mike Taves
+* Benjamin Tovar
+* Sylvain Corlay
+* Brandon Andersen
+* Vincenzo Eduardo Padulano
+* Bas Zalmstra
+* Adam Ehlers Nyholm Thomsen
+* Ralf Gommers
+* Matt Chan
+* Will Shanks
+* Bas Nijholt
+* Nils Homer
+* Alfredo Luque
+* Philipp A.
+* Andreas Poehlmann
+* James Myatt
+* Dan Yeaw
+* Mikhail Ryazanov
+* Filippo Luca Ferretti
+
+
+
+v3.58.1
+====================
+
+**Fixed:**
+
+* Ensure ``github_actions_labels`` is always considered during rerenders without having to mention it in recipe files. (#2505)
+
+**Authors:**
+
+* Jaime Rodríguez-Guerra
+
+
+
+v3.58.0
+====================
+
+**Added:**
+
+* Add Podman support and SELinux volume handling to
+  ``run_docker_build.sh`` template, enabling local builds on
+  systems where Docker is unavailable. The container runtime can
+  now be overridden using the ``DOCKER_EXECUTABLE`` environment
+  variable for one-off builds without rerendering. (#2435)
+
+**Fixed:**
+
+* Fix ``KeyError`` seen on rerenders for feedstocks configured to use ``linux-ppc64le``. (#2501 via #2502)
+
+**Authors:**
+
+* Jaime Rodríguez-Guerra
+* Aman Srivastava
+
+
+
+v3.57.0
+====================
+
+**Added:**
+
+* Support enabling or disable the Cirrus Runners app from the CLI. (#2493)
+
+**Changed:**
+
+* Re-enable Github Actions as default provider for Linux. (#2495, #2498)
+* ``github_actions_labels`` field in ``conda_build_config.yaml`` can now mix Github-hosted and self-hosted runners. If absent, defaults to Github-hosted runners; this can be explicitly set with the ``default`` value too. (#2499)
+
+**Deprecated:**
+
+* ``github_actions.self_hosted`` configuration in ``conda-forge.yml`` doesn't have an effect anymore. Use ``github_actions_labels`` in ``conda_build_config.yaml`` to configure the ``runs-on`` field for each CI job. (#2499)
+
+**Fixed:**
+
+* Fix ``runs-on`` label for native Github-hosted ``win-arm64`` runners. (#2496)
+* Fix default ``MINIFORGE_HOME`` value for native Github-hosted ``win-arm64`` runners. (#2497)
+
+**Authors:**
+
+* Jaime Rodríguez-Guerra
+
+
+
+v3.56.3
+====================
+
+**Added:**
+
+* Add dummy ``.github/workflows/conda-build.yml`` workflow to ensure that Github Actions is enabled for feedstocks. (#2494)
+
+**Authors:**
+
+* Matthew R. Becker
+* Jaime Rodríguez-Guerra
+* Uwe L. Korn
+* dependabot[bot]
+
+
+
+v3.56.2
+====================
+
+**Changed:**
+
+* Put default CI provider back to Azure. (#2488)
+
+**Authors:**
+
+* Matthew R. Becker
+
+
+
+v3.56.1
+====================
+
+**Authors:**
+
+* Isuru Fernando
+
+
+
+v3.56.0
+====================
+
+**Added:**
+
+* Add "feedstock-name must not end with -feedstock" linter (#2470)
+* New linter that checks that no unquoted floating-point number is found in a recipe. (#2453)
+* New conda-forge-specific linter rule will raise an error if custom Github Actions workflows are added to a feedstock. (#2469)
+
+**Changed:**
+
+* Changed default provider to ``github_actions`` for all feedstocks. (#2478)
+* Improve path lengths calculation to avoid hitting max paths issues on windows (#2477).
+* The long-deprecated `MACOSX_DEPLOYMENT_TARGET` will not be taken into account anymore when rerendering a recipe (#2473).
+* The linter now raises an error if `MACOSX_DEPLOYMENT_TARGET` is found in recipe configuration files (#2473).
+* The linter will now also raise issues found in `conda_build_config.yaml` for v1 recipes (#2473).
+* The linter will now raise if two different recipe configuration files are found (#2473).
+* Issues related to `c_stdlib_version` / `MACOSX_SDK_VERSION` and `MACOSX_DEPLOYMENT_TARGET` have been
+  moved to the conda-forge-specific part of the linter (c.f. `conda smithy lint --conda-forge`) (#2473).
+* Set rattler cache to `RATTLER_CACHE_DIR="${FEEDSTOCK_ROOT}/build_artifacts/pkg_cache"`
+  so that it persists across builds. We already use this directory as the pkg_cache for
+  conda-build.
+
+**Fixed:**
+
+* Derive the rerendered feedstock name from recipe metadata instead of the local checkout directory basename, so worktrees and custom checkout paths do not render names like `worktree1-feedstock`.
+* Avoid creating variant paths that cannot be checkout out on a default windows machine (#2476).
+
+**Authors:**
+
+* Matthew R. Becker
+* Jaime Rodríguez-Guerra
+* H. Vetinari
+* pre-commit-ci[bot]
+* Michał Górny
+* Daniel Ching
+* Pavel Zwerschke
+* Filippo Luca Ferretti
+
+
+
+v3.55.1
+====================
+
+**Added:**
+
+* More debugging hints for when to set CONDA_SMITHY_LOGLEVEL (#2468)
+
+**Fixed:**
+
+* Fixed broken rerender in the presence of `CONDA_*` environment variables (#2467)
+* Don't rely on `%TEMP%` environment variable to be present on windows (#2468)
+
+**Authors:**
+
+* H. Vetinari
+
+
+
+v3.55.0
+====================
+
+**Added:**
+
+* Enable support for native Apple Silicon (``osx-arm64``) runners on Azure. (#2450)
+* Provide a hint and additional logging in case of failures within conda-build, such that
+  analysing intermediate variant configurations (e.g. after applying migrations) becomes
+  more discoverable and accessible without hacking on smithy's source code. (#2464)
+
+**Changed:**
+
+* Support ``py-rattler 0.22`` new ``sources`` API. (#2463)
+* Self-hosted runners in GHA are now using `actions/checkout@v6`. (#2462)
+
+**Removed:**
+
+* Removed "All rights reserved" notice in license files, as it is a historical leftover without relevance today. (#2466)
+
+**Fixed:**
+
+* Ensure that characters that aren't legal for filepaths are stripped from file names for variant configs. (#2465)
+* Fixed a bug where feedstock team updates did not work if feedstock repo did not get added to the team on the first try. (#2460)
+
+**Authors:**
+
+* Matthew R. Becker
+* Jaime Rodríguez-Guerra
+* H. Vetinari
+* pre-commit-ci[bot]
+* dependabot[bot]
+* Pavel Zwerschke
+
+
+
+v3.54.2
+====================
+
+**Added:**
+
+* Allow `alma10` as an image tag for `os_version` (#2441)
+
+**Changed:**
+
+* Use ``ubuntu-latest`` in Azure Pipelines skip-control job. (#2449)
+* Require ``conda-recipe-manager>=0.9``. This version rejects duplicate keys in ``recipe.yaml``. (#2452)
+* Optimized ``get_most_recent_version`` for faster rerenders by using sharded repodata instead of Anaconda.org API. (#2451)
+
+**Fixed:**
+
+* Fix configuration generation by respecting additive ``skip`` statements properly. (#1617 via #2434)
+* The linter no longer flags false positives for valid templating starting partway through the `version` field of v1 recipes
+* Add ``hatchling`` bootstrap exception to python build backend hint (#2444)
+
+**Authors:**
+
+* Isuru Fernando
+* Jaime Rodríguez-Guerra
+* H. Vetinari
+* pre-commit-ci[bot]
+* Nicholas Bollweg
+* Lucas Colley
+
+
+
+v3.54.1
+====================
+
+**Fixed:**
+
+* Binary files do not have encodings. (#2440)
+
+**Authors:**
+
+* Matthew R. Becker
+* H. Vetinari
+
+
+
+v3.54.0
+====================
+
+**Changed:**
+
+* When running `operation: key_add` migrations, consider whether the variant being added exists already based on the full set of values in the `zip_keys:` involving `primary_key:`, not just based on the value of `primary_key:` itself. (#2438)
+* macOS CI setup now sets ``OSX_SDK_DIR`` to a dedicated directory where SDKs can be downloaded without altering the system (see https://github.com/conda-forge/conda-forge-ci-setup-feedstock/issues/409).
+
+**Fixed:**
+
+* Version-independent python packages will not be flagged for unconstrained python requirements. (#2433)
+
+**Authors:**
+
+* H. Vetinari
+* pre-commit-ci[bot]
+* Michał Górny
+* Nicholas Bollweg
+
+
+
+v3.53.3
+====================
+
+**Changed:**
+
+* Replace old ``{{ stdlib("c") }}`` meta issue links with doc links. ( #2429 )
+
+**Authors:**
+
+* John Kirkham
+
+
+
+v3.53.2
+====================
+
+**Added:**
+
+* Report new lint on empty ``conda_build_config.yaml`` file. (#2417, #2427)
+
+**Fixed:**
+
+* Fixed bug where linting failed on recipes with empty ``conda_build_config.yaml`` files. (#2417, #2427)
+* Fixed a bug where v1 recipes contained non-existing outputs in README (#2418)
+
+**Authors:**
+
+* Matthew R. Becker
+* H. Vetinari
+* Jakov Smolić
+
+
+
+v3.53.1
+====================
+
+**Added:**
+
+* Allow CDTs to be linted using conda-forge-pinning-feedstock linter_hints (#2419).
+
+**Fixed:**
+
+* Fixed a bug where string quoting information was not preserved when load/linting v1 recipes. (#2422)
+
+**Authors:**
+
+* Isuru Fernando
+* Matthew R. Becker
+
+
+
+v3.53.0
+====================
+
+**Added:**
+
+* ``github_actions.resize_win_partitions`` option to resize partitions
+  on Windows GHA runners to use the whole available disk space. (#2394)
+
+**Changed:**
+
+* The minimum ``pixi`` version has been raised to ``0.59.0``. (#2395)
+* In feedstocks with ``pixi`` integration, ``shellcheck`` will only be used if enabled in ``conda-forge.yml``. (#2395)
+* Use ``macos-15-intel`` runners in Github Actions workflows. (#2405)
+* Temporarily reverted ``actions/checkout`` to v4.x due to lack of NodeJS 24 on the conda-forge runners. (#2412)
+
+**Fixed:**
+
+* Fix ``pixi`` deprecation warning for `[project]` versus `[workspace]`. (#2395)
+* `free_disk_space = [apt]` now properly works on native linux-aarch64 runner
+  with GitHub Actions.
+* Fix `pixi.toml` deprecation warning. (#2409)
+* linter will ignore package versions that are jinja templated for v1 (#2402).
+
+**Authors:**
+
+* Isuru Fernando
+* Matthew R. Becker
+* Jaime Rodríguez-Guerra
+* pre-commit-ci[bot]
+* Michał Górny
+* Nicholas Bollweg
+* dependabot[bot]
+* Pavel Zwerschke
+* Guillaume Fraux
+
+
+
+v3.52.3
+====================
+
+**Changed:**
+
+* Feedstocks will use pixi installed from the docker image.
+
+**Removed:**
+
+* Remove cdt_name, cdt_arch, BUILD from being saved in every feedstock
+
+**Fixed:**
+
+* Fixed bug where variants loaded via ``parse_recipe_config_file`` had non-standard Python strings
+  that did not serialize correctly when passed through ``yaml.dump``. (#)
+
+**Authors:**
+
+* Isuru Fernando
+* Matthew R. Becker
+* Mikhail Ryazanov
+
+
+
+v3.52.2
+====================
+
+**Fixed:**
+
+* Avoid spuriously adding values for missing ``zip_keys`` for migrations using ``additional_zip_keys``.
+* Excluded `go-licenses` from the `go-licenses` lint
+
+**Authors:**
+
+* H. Vetinari
+* Nicholas Bollweg
+* dependabot[bot]
+
+
+
+v3.52.1
+====================
+
+**Changed:**
+
+* Try harder to set up swap file, and fail early if this does not succeed. (#2384)
+* Switched to `macOS-15` images for osx jobs by default, due to impending removal of `macOS-13`.
+
+**Fixed:**
+
+* Fixed issue where ``rattler-build-conda-compat`` makes global modifications to YAML
+  parsing causing the linter for ``conda-forge.yml`` files to fail. (#2387)
+* Fixed wrong lower bound on ``rattler-build-conda-compat``, increasing it to ``1.4.5``. (#358)
+* Allow conda-smithy to run in an unactivated environment. (#2381)
+
+**Authors:**
+
+* Isuru Fernando
+* Matthew R. Becker
+* H. Vetinari
+* pre-commit-ci[bot]
+
+
+
+v3.52.0
+====================
+
+**Added:**
+
+* Reformat commit messages in rerenders to show rattler-build and rattler-build-conda-compat versions. (#2359)
+* In feedstocks with Pixi integrations, ``pixi run lint`` will include ``shellcheck`` lints if enabled in ``conda-forge.yml``. (#2360)
+* Added hint to flag `bld.bat` files when using rattler-build (recipe v1). rattler-build uses `build.bat` instead of `bld.bat` for Windows builds (#2371).
+
+**Changed:**
+
+* Avoid using only timestamps to determine whether migrations should be applied. The logic for ``use_local`` and ``migration_number`` remains unchanged, but migrations now also require the name of the migrator file to match, avoiding spurious matches on timestamps between different migrations (#2374).
+
+**Fixed:**
+
+* Remove slashes from variant file names which caused problems due to being mis-handled as folders. Also remove commas, which can be similarly misinterpreted (#2366).
+
+**Authors:**
+
+* Jaime Rodríguez-Guerra
+* H. Vetinari
+* pre-commit-ci[bot]
+* Chris Burr
+
+
+
+v3.51.1
+====================
+
+**Changed:**
+
+* ``pixi.toml`` files generated in feedstocks by setting ``conda_install_tool: pixi`` are now recognised by GitHub as generated.
+
+**Fixed:**
+
+* Fix artefact generation on windows failing spuriously due to enabling logging (#2351).
+* Fix merging of variants for migrators using both `primary_key:` and `ordering:`.
+
+**Authors:**
+
+* H. Vetinari
+* pre-commit-ci[bot]
+* Lucas Colley
+
+
+
+v3.51.0
+====================
+
+**Fixed:**
+
+* Bug preventing rerender of v1 recipes with migrators that add zip keys
+* Fixed artefact creation scripts for windows when using `provider: github_actions` (#2345).
+* Avoid running artefact generation scripts (on GHA) for cancelled jobs.
+* Ensure trailing newline in rendered template files.
+
+**Authors:**
+
+* H. Vetinari
+* Min RK
+* dependabot[bot]
+
+
+
+v3.50.1
+====================
+
+**Fixed:**
+
+* Rust license lint will no longer raise on ``cargo-bundle-licenses`` itself.
+* Fix merging of variants in the presence of non-None ordering (#2335)
+* Avoid problems with too-long paths on windows by lowering the threshold at which we replace variant filenames with hashes (#2233).
+
+**Authors:**
+
+* H. Vetinari
+* Uwe L. Korn
+* pre-commit-ci[bot]
+
+
+
+v3.50.0
+====================
+
+**Changed:**
+
+* When using GitHub Actions as a CI provider to build linux-aarch64; and using
+  the GitHub hosted runners, CI will now use the native ARM64 runners
+  (`ubuntu-24.04-arm`) instead of emulation.
+* A v1 recipe ``tests`` item with a matrix-style ``python_version`` will not be
+  flagged for CFEP-25 syntax as long it contains `at least` a
+  ``${{ python_min }}.*`` item. Feedstocks may use this syntax to verify the
+  package will at least solve, install, import, and ``pip_check`` on both the
+  current CFEP-25 minimum and a later python.
+
+**Fixed:**
+
+* Run post-link scripts on Windows in order to fix a m2-git SSL issue.
+
+**Authors:**
+
+* Wolf Vollprecht
+* pre-commit-ci[bot]
+* Nicholas Bollweg
+* Guillaume Fraux
+
+
+
+v3.48.1
+====================
+
+**Fixed:**
+
+* Dumping false into .ci_support is fixed now.
+
+**Authors:**
+
+* Isuru Fernando
+* pre-commit-ci[bot]
+
+
+
+v3.48.0
+====================
+
+**Added:**
+
+* Add ``uv-build`` to the list of valid Python build backends. (#2303)
+* Added a lint for ``is_abi3`` being handled as a boolean value and not a string. (#2312)
+* Allow skipping the ``lint_stdlib`` check
+
+**Changed:**
+
+* Booleans are dumped as true/false instead of 'true'/'false' in .ci_support files
+* Only show stdlib lint for go-cgo compilers, not go-nocgo
+
+**Fixed:**
+
+* Use ``powershell`` instead of ``certutil``to avoid virus scanners blocking downloads (#2299)
+
+**Authors:**
+
+* Isuru Fernando
+* Matthew R. Becker
+* H. Vetinari
+* Uwe L. Korn
+* James Myatt
+* Dan Yeaw
+
+
+
+v3.47.2
+====================
+
+**Added:**
+
+* Added info-level logging statement printing which variables are used to distribute CI jobs. (#2300)
+* Include Windows pagefile example (#2295)
+
+**Fixed:**
+
+* Fixed unstable rerenders in an edge case by using the intersection of top-leve loop vars over all outputs. (#2300)
+* Removed extraneous print statement in rendering, turning it into a debug-level log statement. (#2300)
+* Fixed linter false-positive for malformed specs on jinja2 ``pin_compatible`` and ``pin_subpackage`` statements. (#2301)
+* Fixed hint for ``noarch: python`` min version pins for the ``tests`` section for v1 recipes. (#2302)
+* Escape underscore in README output shields.io badges (#2298)
+
+**Authors:**
+
+* Matthew R. Becker
+* pre-commit-ci[bot]
+* John Kirkham
+* dependabot[bot]
+* Andreas Poehlmann
+
+
+
+v3.47.1
+====================
+
+**Added:**
+
+* Added linguist hooks for template files. (#2278)
+* Pixi tasks have descriptions now. (#2280)
+* ``pixi run lint`` will now run conda-forge specific logic too. (#2280)
+* ``build-locally.py`` can now run Windows builds. (#2280)
+* ``build-locally.py`` interactive choices can be filtered with a glob via ``--filter``. (#2280)
+* Added ``ubi8`` to list of ``os_version``s linted on. (#2283)
+
+**Changed:**
+
+* Use a platform-specific name for Pixi-provisioned environments when run in a Docker container
+  to avoid cross-operating-system ``default`` environment clobbering. (#2279)
+* In V1 recipes, the hint for ``python_min`` usage in the host and test.requires section now uses ``python {{ python_min }}.*`` for compatibility with the latest versions of rattler-build used in conda-forge feedstocks. (#2281)
+* Reduce false positives for space-separated ``MatchSpec`` syntax hints. (#2272 via #2282)
+* Apply owner-only (``chmod 600``) permissions to token files written in ``~/.conda-smithy/`` (e.g. Travis CI token, feedstock tokens).
+* Refuse to read ``~/.conda-smithy/*.token`` files if they have incorrect permissions. Users must apply ``chmod 600``.
+* Use ``PKCS1_OAEP`` to encrypt payloads for Travis.
+
+**Fixed:**
+
+* Allow current directory to have whitespace in its path. (#2276)
+* Fixed error in the JSON schema, no longer combining "$ref" and "properties" to support validation in all cases. (#2285)
+* Fixed issue with bot schema description not showing by moving it to the bot repo. (#2288)
+* Updated schema with pydantic 2.11 (#2289)
+
+**Authors:**
+
+* Matthew R. Becker
+* Jaime Rodríguez-Guerra
+* H. Vetinari
+* Min RK
+* Yannik Tausch
+* Alfredo Luque
+* Philipp A.
+
+
+
+v3.47.0
+====================
+
+**Added:**
+
+* Print line number of selector for noarch recipes that contain runtime dependencies. (#2269)
+* Added a hint for feedstocks using obsolete ``os_version``. (#2270)
+
+**Changed:**
+
+* Moved the bot schema to the bot code base. (#2260)
+
+**Fixed:**
+
+* Added ``.*`` to space-separated spec hint to help avoid hash mismatch errors. (#2264)
+* Lint error in v1 recipes when `run_exports` is a dict
+
+**Authors:**
+
+* Isuru Fernando
+* Matthew R. Becker
+* pre-commit-ci[bot]
+* Min RK
+* Michał Górny
+* dependabot[bot]
+* Nils Homer
+
+
+
+v3.46.1
+====================
+
+**Changed:**
+
+* Ensure newline at the end of ``pixi.toml``. (#2256)
+* Use double quotes in ``platforms`` list in ``pixi.toml`` (like in the rest of the file). (#2256)
+
+**Fixed:**
+
+* Fixed bug in hinting for space-separated specs in recipes with outputs. (#2258)
+
+**Authors:**
+
+* Matthew R. Becker
+* Bas Nijholt
+
+
+
+v3.46.0
+====================
+
+**Added:**
+
+* Allow ``={{ python_min }}`` and ``=={{ python_min }}`` in linter for ``noarch: python`` recipes. (#2167)
+* Linter: Report hint if some of the requirements in a ``meta.yaml`` recipe are not using space-separated ``MatchSpec`` syntax. (#2232)
+* Added documentation for new bot option ``update_static_libs``. (#2253)
+
+**Changed:**
+
+* Changed the ``noarch: python`` lint text to match the new syntax. (#2241)
+* Add pixi environments to .gitignore.
+* ``conda-smithy lint`` now can be run with the feedstock directory instead of
+  the recipe subdirectory. (#2250)
+
+**Fixed:**
+
+* Fixed a false positive when a v1 recipe name refers to a variable from ``conda_build_config.yaml`` (#2248).
+* rattler-build expects ``--test skip`` to skip tests instead of ``--no-test``. (#2254)
+* Ensure generated ``pixi.toml`` is deterministic. (#2255)
+
+**Authors:**
+
+* Matthew R. Becker
+* Jaime Rodríguez-Guerra
+* H. Vetinari
+* pre-commit-ci[bot]
+* Michał Górny
+* Chris Burr
+* dependabot[bot]
+* Pavel Zwerschke
+
+
+
 v3.45.4
 ====================
 

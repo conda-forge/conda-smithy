@@ -1,17 +1,24 @@
+from __future__ import annotations
+
 import itertools
 import logging
 import os
 import re
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Generator, Mapping, Sequence
 from typing import Any, Literal, Optional
+from urllib.parse import urlsplit
 
 from conda.models.version import VersionOrder
 from rattler_build_conda_compat.jinja.jinja import render_recipe_with_context
 from rattler_build_conda_compat.loader import parse_recipe_config_file
 from ruamel.yaml import CommentedSeq
 
+from conda_smithy.deprecations import deprecated
+from conda_smithy.feedstock_io import get_repo
 from conda_smithy.linter import conda_recipe_v1_linter
+from conda_smithy.linter import messages as msg
+from conda_smithy.linter.messages.base import LinterMessage
 from conda_smithy.linter.utils import (
     EXPECTED_SECTION_ORDER,
     FIELDS,
@@ -19,48 +26,47 @@ from conda_smithy.linter.utils import (
     REQUIREMENTS_ORDER,
     TEST_FILES,
     TEST_KEYS,
-    _lint_package_version,
-    _lint_recipe_name,
+    _get_section,
+    _lint_package_version_str,
+    _lint_recipe_name_str,
+    _wrap_hint,
+    _wrap_lint,
     flatten_v1_if_else,
-    get_section,
+    get_version_independent,
     is_selector_line,
     jinja_lines,
     selector_lines,
 )
-from conda_smithy.utils import get_yaml
+from conda_smithy.utils import (
+    ensure_standard_strings,
+    filter_conditional_values,
+    get_yaml,
+)
 
 logger = logging.getLogger(__name__)
 
 
-def lint_section_order(
+def _lint_section_order(
     major_sections: list[str],
-    lints: list[str],
     recipe_version: int = 0,
-):
+) -> Generator[LinterMessage]:
     if recipe_version == 0:
         order = EXPECTED_SECTION_ORDER
     else:
         if "outputs" in major_sections:
-            order = (
-                conda_recipe_v1_linter.EXPECTED_MULTIPLE_OUTPUT_SECTION_ORDER
-            )
+            order = conda_recipe_v1_linter.EXPECTED_MULTIPLE_OUTPUT_SECTION_ORDER
         else:
             order = conda_recipe_v1_linter.EXPECTED_SINGLE_OUTPUT_SECTION_ORDER
-    section_order_sorted = sorted(major_sections, key=order.index)
+    known_sections = [x for x in major_sections if x in order]
+    section_order_sorted = sorted(known_sections, key=order.index)
 
-    if major_sections != section_order_sorted:
-        section_order_sorted_str = map(
-            lambda s: f"'{s}'", section_order_sorted
-        )
-        section_order_sorted_str = ", ".join(section_order_sorted_str)
-        section_order_sorted_str = "[" + section_order_sorted_str + "]"
-        lints.append(
-            "The top level meta keys are in an unexpected order. "
-            f"Expecting {section_order_sorted_str}."
-        )
+    if known_sections != section_order_sorted:
+        yield msg.r.SectionOrder(order=section_order_sorted)
 
 
-def lint_about_contents(about_section, lints, recipe_version: int = 0):
+def _lint_about_contents(
+    about_section, recipe_version: int = 0
+) -> Generator[LinterMessage]:
     expected_section = [
         "homepage" if recipe_version == 1 else "home",
         "license",
@@ -69,40 +75,42 @@ def lint_about_contents(about_section, lints, recipe_version: int = 0):
     for about_item in expected_section:
         # if the section doesn't exist, or is just empty, lint it.
         if not about_section.get(about_item, ""):
-            lints.append(
-                f"The {about_item} item is expected in the about section."
-            )
+            yield msg.r.MissingAboutItem(item=about_item)
 
 
-def lint_recipe_maintainers(extra_section, lints):
+def _lint_feedstock_name_not_end_with_feedstock(
+    extra_section,
+) -> Generator[LinterMessage]:
+    feedstock_name = extra_section.get("feedstock-name", "")
+    if feedstock_name and feedstock_name.endswith("-feedstock"):
+        yield msg.r.ExtraFeedstockNameSuffix()
+
+
+def _lint_recipe_maintainers(extra_section) -> Generator[LinterMessage]:
     if not extra_section.get("recipe-maintainers", []):
-        lints.append(
-            "The recipe could do with some maintainers listed in "
-            "the `extra/recipe-maintainers` section."
-        )
+        yield msg.r.NoMaintainers()
     if not (
         isinstance(extra_section.get("recipe-maintainers", []), Sequence)
         and not isinstance(extra_section.get("recipe-maintainers", []), str)
     ):
-        lints.append("Recipe maintainers should be a json list.")
+        yield msg.r.MaintainersMustBeList()
 
 
-def lint_recipe_have_tests(
+def _lint_recipe_have_tests(
     recipe_dir: str,
     test_section: list[dict[str, Any]],
     outputs_section: list[dict[str, Any]],
-    lints: list[str],
-    hints: list[str],
     recipe_version: int = 0,
-):
+) -> Generator[LinterMessage]:
     if recipe_version == 1:
-        conda_recipe_v1_linter.lint_recipe_tests(
-            recipe_dir, test_section, outputs_section, lints, hints
+        yield from conda_recipe_v1_linter._lint_recipe_tests(
+            recipe_dir, test_section, outputs_section
         )
         return
 
+    section_lints = []
     if not any(key in TEST_KEYS for key in test_section):
-        a_test_file_exists = recipe_dir is not None and any(
+        a_test_file_exists = bool(recipe_dir) and any(
             os.path.exists(os.path.join(recipe_dir, test_file))
             for test_file in TEST_FILES
         )
@@ -111,30 +119,30 @@ def lint_recipe_have_tests(
             no_test_hints = []
             if outputs_section:
                 for out in outputs_section:
-                    test_out = get_section(out, "test", lints)
+                    test_out = _get_section(out, "test", section_lints)
                     if any(key in TEST_KEYS for key in test_out):
                         has_outputs_test = True
                     elif test_out.get("script", "").endswith((".bat", ".sh")):
                         has_outputs_test = True
                     else:
                         no_test_hints.append(
-                            "It looks like the '{}' output doesn't "
-                            "have any tests.".format(out.get("name", "???"))
+                            msg.r.RecommendedTests(output=out.get("name", "???"))
                         )
 
             if has_outputs_test:
-                hints.extend(no_test_hints)
+                yield from no_test_hints
             else:
-                lints.append("The recipe must have some tests.")
+                yield msg.r.RequiredTests()
+    yield from section_lints
 
 
-def lint_license_cannot_be_unknown(about_section, lints):
+def _lint_license_cannot_be_unknown(about_section) -> Generator[LinterMessage]:
     license = about_section.get("license", "").lower()
     if "unknown" == license.strip():
-        lints.append("The recipe license cannot be unknown.")
+        yield msg.r.UnknownLicense()
 
 
-def lint_selectors_should_be_in_tidy_form(recipe_fname, lints, hints):
+def _lint_selectors_should_be_in_tidy_form(recipe_fname) -> Generator[LinterMessage]:
     bad_selectors, bad_lines = [], []
     python_selectors_lint, py_selector_lines_lint = [], []
     python_selectors_hint, py_selector_lines_hint = [], []
@@ -143,7 +151,7 @@ def lint_selectors_should_be_in_tidy_form(recipe_fname, lints, hints):
     # Look out for py27, py35 selectors; we prefer py==35
     python_selectors_pat = re.compile(r".+#\s*\[.*?(py\d{2,3}).*\]")
     if os.path.exists(recipe_fname):
-        with open(recipe_fname) as fh:
+        with open(recipe_fname, encoding="utf-8") as fh:
             for selector_line, line_number in selector_lines(fh):
                 if not good_selectors_pat.match(selector_line):
                     bad_selectors.append(selector_line)
@@ -159,78 +167,50 @@ def lint_selectors_should_be_in_tidy_form(recipe_fname, lints, hints):
                             python_selectors_lint.append(selector_line)
                             py_selector_lines_lint.append(line_number)
     if bad_selectors:
-        lints.append(
-            "Selectors are suggested to take a "
-            "``<two spaces>#<one space>[<expression>]`` form."
-            f" See lines {bad_lines}"
-        )
+        yield msg.r.FormattedSelectors(lines=bad_lines)
     if python_selectors_hint:
-        hints.append(
-            "Old-style Python selectors (py27, py34, py35, py36) are "
-            "deprecated. Instead, consider using the int ``py``. For "
-            f"example: ``# [py>=36]``. See lines {py_selector_lines_hint}"
-        )
+        yield msg.r.OldPythonSelectorsHint(lines=py_selector_lines_hint)
     if python_selectors_lint:
-        lints.append(
-            "Old-style Python selectors (py27, py35, etc) are only available "
-            "for Python 2.7, 3.4, 3.5, and 3.6. Please use explicit comparisons "
-            "with the integer ``py``, e.g. ``# [py==37]`` or ``# [py>=37]``. "
-            f"See lines {py_selector_lines_lint}"
-        )
+        yield msg.r.OldPythonSelectorsLint(lines=py_selector_lines_lint)
 
 
-def lint_no_comment_selectors(recipe_fname, lints, hints):
+def _lint_no_comment_selectors(recipe_fname) -> Generator[LinterMessage]:
     bad_lines = []
     if os.path.exists(recipe_fname):
-        with open(recipe_fname) as fh:
-            for selector_line, line_number in selector_lines(
-                fh, only_in_comment=True
-            ):
+        with open(recipe_fname, encoding="utf-8") as fh:
+            for selector_line, line_number in selector_lines(fh, only_in_comment=True):
                 bad_lines.append(line_number)
     if bad_lines:
-        lints.append(
-            "Selectors in comment form no longer work in v1 recipes. Instead,"
-            f" if / then / else maps must be used. See lines {bad_lines}."
-        )
+        yield msg.r.NoCommentSelectors(lines=bad_lines)
 
 
-def lint_build_section_should_have_a_number(build_section, lints):
+def _lint_build_section_should_have_a_number(build_section) -> Generator[LinterMessage]:
     if build_section.get("number", None) is None:
-        lints.append("The recipe must have a `build/number` section.")
+        yield msg.r.BuildNumberMissing()
 
 
-def lint_build_section_should_be_before_run(requirements_section, lints):
-    seen_requirements = [
-        k for k in requirements_section if k in REQUIREMENTS_ORDER
-    ]
-    requirements_order_sorted = sorted(
-        seen_requirements, key=REQUIREMENTS_ORDER.index
-    )
+def _lint_build_section_should_be_before_run(
+    requirements_section,
+) -> Generator[LinterMessage]:
+    seen_requirements = [k for k in requirements_section if k in REQUIREMENTS_ORDER]
+    requirements_order_sorted = sorted(seen_requirements, key=REQUIREMENTS_ORDER.index)
     if seen_requirements != requirements_order_sorted:
-        lints.append(
-            "The `requirements/` sections should be defined "
-            "in the following order: "
-            + ", ".join(REQUIREMENTS_ORDER)
-            + "; instead saw: "
-            + ", ".join(seen_requirements)
-            + "."
+        yield (
+            msg.r.RequirementsOrder(expected=REQUIREMENTS_ORDER, seen=seen_requirements)
         )
 
 
-def lint_sources_should_have_hash(
-    sources_section: list[dict[str, Any]], lints: list[str]
-):
+def _lint_sources_should_have_hash(
+    sources_section: list[dict[str, Any]],
+) -> Generator[LinterMessage]:
     for source_section in sources_section:
         if "url" in source_section and not (
             {"sha1", "sha256", "md5"} & set(source_section.keys())
         ):
-            lints.append(
-                "When defining a source/url please add a sha256, sha1 "
-                "or md5 checksum (sha256 preferably)."
-            )
+            yield msg.r.SourceHash()
 
 
-def lint_license_should_not_have_license(about_section, lints):
+def _lint_license_should_not_have_license(about_section) -> Generator[LinterMessage]:
     license = about_section.get("license", "").lower()
     if (
         "license" in license.lower()
@@ -238,212 +218,225 @@ def lint_license_should_not_have_license(about_section, lints):
         and "licenseref" not in license.lower()
         and "-license" not in license.lower()
     ):
-        lints.append(
-            "The recipe `license` should not include the word " '"License".'
-        )
+        yield msg.r.LicenseFieldMentionsLicense()
 
 
-def lint_should_be_empty_line(meta_fname, lints):
+def _lint_should_be_empty_line(meta_fname) -> Generator[LinterMessage]:
     if os.path.exists(meta_fname):
-        with open(meta_fname) as f:
+        with open(meta_fname, encoding="utf-8") as f:
             lines = f.read().split("\n")
         # Count the number of empty lines from the end of the file
         empty_lines = itertools.takewhile(lambda x: x == "", reversed(lines))
         end_empty_lines_count = len(list(empty_lines))
         if end_empty_lines_count > 1:
-            lints.append(
-                f"There are {end_empty_lines_count - 1} too many lines.  "
-                "There should be one empty line at the end of the "
-                "file."
-            )
+            yield msg.r.TooManyEmptyLines(n_lines=end_empty_lines_count - 1)
         elif end_empty_lines_count < 1:
-            lints.append(
-                "There are too few lines.  There should be one empty "
-                "line at the end of the file."
-            )
+            yield msg.r.TooFewEmptyLines()
 
 
-def lint_license_family_should_be_valid(
+def _lint_license_family_should_be_valid(
     about_section: dict[str, Any],
     license: str,
     needed_families: list[str],
-    lints: list[str],
     recipe_version: int = 0,
-) -> None:
-    lint_msg = "license_file entry is missing, but is required."
+) -> Generator[LinterMessage]:
     license_file = about_section.get("license_file", None)
     if not license_file:
         if recipe_version == 1:
-            lints.append(lint_msg)
+            yield msg.r.LicenseFamily()
         else:
-            license_family = about_section.get(
-                "license_family", license
-            ).lower()
+            license_family = about_section.get("license_family", license).lower()
             if any(f for f in needed_families if f in license_family):
-                lints.append(lint_msg)
+                yield msg.r.LicenseFamily()
 
 
+@deprecated(
+    "2026.11",
+    "2027.2",
+    addendum="Please use 'conda_smithy.lint_recipe.lint_recipe' to get all the lints and hints for a recipe.",
+)
 def lint_recipe_name(
     package_section: dict[str, Any],
     lints: list[str],
-):
+) -> str:
     recipe_name = package_section.get("name", "").strip()
-    lint_msg = _lint_recipe_name(recipe_name)
-    if lint_msg:
-        lints.append(lint_msg)
+    lints.extend(
+        x.as_string() for x in _lint_recipe_name_str(recipe_name, recipe_version=0)
+    )
+    return recipe_name
 
 
-def lint_usage_of_legacy_patterns(requirements_section, lints):
+def _lint_usage_of_legacy_patterns(requirements_section) -> Generator[LinterMessage]:
     build_reqs = requirements_section.get("build", None)
     if build_reqs and ("numpy x.x" in build_reqs):
-        lints.append(
-            "Using pinned numpy packages is a deprecated pattern.  Consider "
-            "using the method outlined "
-            "[here](https://conda-forge.org/docs/maintainer/knowledge_base.html#linking-numpy)."
-        )
+        yield msg.r.PinnedNumpy()
 
 
-def lint_subheaders(major_sections, meta, lints):
+def _lint_subheaders(major_sections, meta) -> Generator[LinterMessage]:
+    section_lints = []
     for section in major_sections:
         expected_subsections = FIELDS.get(section, [])
         if not expected_subsections:
             continue
-        for subsection in get_section(meta, section, lints):
+        for subsection in _get_section(meta, section, section_lints):
             if (
                 section != "source"
                 and section != "outputs"
                 and subsection not in expected_subsections
             ):
-                lints.append(
-                    f"The {section} section contained an unexpected "
-                    f"subsection name. {subsection} is not a valid subsection"
-                    " name."
-                )
+                yield msg.r.UnexpectedSubsection(section=section, subsection=subsection)
             elif section == "source" or section == "outputs":
                 for source_subsection in subsection:
                     if source_subsection not in expected_subsections:
-                        lints.append(
-                            f"The {section} section contained an unexpected "
-                            f"subsection name. {source_subsection} is not a valid subsection"
-                            " name."
+                        yield msg.r.UnexpectedSubsection(
+                            section=section, subsection=source_subsection
                         )
+    yield from section_lints
 
 
-def lint_noarch(noarch_value: Optional[str], lints):
+def _lint_noarch(
+    noarch_value: Optional[str],
+    recipe_version: msg.r.RECIPE_VERSIONS,
+    meta: dict[str, Any],
+) -> Generator[LinterMessage]:
     if noarch_value is not None:
-        valid_noarch_values = ["python", "generic"]
-        if noarch_value not in valid_noarch_values:
-            valid_noarch_str = "`, `".join(valid_noarch_values)
-            lints.append(
-                f"Invalid `noarch` value `{noarch_value}`. Should be one of `{valid_noarch_str}`."
+        if not msg.r.NoarchValue.is_valid(
+            noarch_value,
+            recipe_version,
+            meta,
+        ):
+            yield (
+                msg.r.NoarchValue(
+                    given=noarch_value,
+                    recipe_version=recipe_version,
+                )
             )
 
 
-def lint_recipe_v1_noarch_and_runtime_dependencies(
+def _lint_recipe_v1_noarch_and_runtime_dependencies(
     noarch_value: Optional[Literal["python", "generic"]],
     raw_requirements_section: dict[str, Any],
     build_section: dict[str, Any],
     noarch_platforms: bool,
-    lints: list[str],
-) -> None:
-    if noarch_value:
-        conda_recipe_v1_linter.lint_usage_of_selectors_for_noarch(
+    meta: Optional[dict[str, Any]] = None,
+    conda_build_config_keys: Optional[set[str]] = None,
+) -> Generator[LinterMessage]:
+    # Only run this test if noarch_value is a literal
+    # Skip if it's a jinja conditional as it's expected to be not noarch depending on the context
+    if noarch_value in msg.r.NoarchValue.valid:
+        yield from conda_recipe_v1_linter._lint_usage_of_selectors_for_noarch(
             noarch_value,
             raw_requirements_section,
             build_section,
             noarch_platforms,
-            lints,
+            conda_build_config_keys,
         )
 
 
-def lint_noarch_and_runtime_dependencies(
-    noarch_value, meta_fname, forge_yaml, conda_build_config_keys, lints
-):
-    if noarch_value is not None and os.path.exists(meta_fname):
-        noarch_platforms = len(forge_yaml.get("noarch_platforms", [])) > 1
-        with open(meta_fname) as fh:
-            in_runreqs = False
-            for line in fh:
-                line_s = line.strip()
-                if line_s == "host:" or line_s == "run:":
-                    in_runreqs = True
-                    runreqs_spacing = line[: -len(line.lstrip())]
+def _lint_noarch_and_runtime_dependencies(
+    noarch_value, meta_fname, forge_yaml, conda_build_config_keys
+) -> Generator[LinterMessage]:
+    """Lints `noarch` recipes where the meta file exists.
+
+    `noarch` recipes may not have runtime dependencies.  They are checked
+    for skips with selectors, and for packages with selectors.
+    """
+    if noarch_value is None or not os.path.exists(meta_fname):
+        return
+    noarch_platforms = len(forge_yaml.get("noarch_platforms", [])) > 1
+    with open(meta_fname, encoding="utf-8") as fh:
+        runreqs_spacing = None
+        for line_number, line in enumerate(fh, 1):
+            line_s = line.strip()
+            if line_s == "host:" or line_s == "run:":
+                runreqs_spacing = line[: -len(line.lstrip())]
+                continue
+            if line_s.startswith("skip:") and is_selector_line(line):
+                yield (
+                    msg.r.NoarchSelectorsV0(
+                        noarch=noarch_value,
+                        line_number=line_number,
+                        line=line,
+                        skips=True,
+                    )
+                )
+                break
+            if runreqs_spacing is not None:
+                if runreqs_spacing == line[: -len(line.lstrip())]:
+                    runreqs_spacing = None
                     continue
-                if line_s.startswith("skip:") and is_selector_line(line):
-                    lints.append(
-                        "`noarch` packages can't have skips with selectors. If "
-                        "the selectors are necessary, please remove "
-                        f"`noarch: {noarch_value}`."
+                if is_selector_line(
+                    line,
+                    allow_platforms=noarch_platforms,
+                    allow_keys=conda_build_config_keys or set(),
+                ):
+                    yield (
+                        msg.r.NoarchSelectorsV0(
+                            noarch=noarch_value,
+                            line_number=line_number,
+                            line=line,
+                        )
                     )
                     break
-                if in_runreqs:
-                    if runreqs_spacing == line[: -len(line.lstrip())]:
-                        in_runreqs = False
-                        continue
-                    if is_selector_line(
-                        line,
-                        allow_platforms=noarch_platforms,
-                        allow_keys=conda_build_config_keys,
-                    ):
-                        lints.append(
-                            "`noarch` packages can't have selectors. If "
-                            "the selectors are necessary, please remove "
-                            f"`noarch: {noarch_value}`."
-                        )
-                        break
 
 
-def lint_package_version(package_section, lints):
+def _lint_package_version(package_section) -> Generator[LinterMessage]:
     version = package_section.get("version")
-    lint_msg = _lint_package_version(
-        str(version) if version is not None else None
-    )
-    if lint_msg:
-        lints.append(lint_msg)
+    yield from _lint_package_version_str(str(version) if version is not None else None)
 
 
-def lint_jinja_variables_definitions(meta_fname, lints):
+def _lint_jinja_variables_definitions(meta_fname) -> Generator[LinterMessage]:
     bad_jinja = []
     bad_lines = []
     # Good Jinja2 variable definitions look like "{% set .+ = .+ %}"
     good_jinja_pat = re.compile(r"\s*\{%\s(set)\s[^\s]+\s=\s[^\s]+\s%\}")
     if os.path.exists(meta_fname):
-        with open(meta_fname) as fh:
+        with open(meta_fname, encoding="utf-8") as fh:
             for jinja_line, line_number in jinja_lines(fh):
                 if not good_jinja_pat.match(jinja_line):
                     bad_jinja.append(jinja_line)
                     bad_lines.append(line_number)
         if bad_jinja:
-            lints.append(
-                "Jinja2 variable definitions are suggested to "
-                "take a ``{%<one space>set<one space>"
-                "<variable name><one space>=<one space>"
-                "<expression><one space>%}`` form. See lines "
-                f"{bad_lines}"
-            )
+            yield msg.r.JinjaDefinitions(lines=bad_lines)
 
 
-def lint_legacy_usage_of_compilers(build_reqs, lints):
+def _lint_legacy_usage_of_compilers(build_reqs) -> Generator[LinterMessage]:
     if build_reqs and ("toolchain" in build_reqs):
-        lints.append(
-            "Using toolchain directly in this manner is deprecated.  Consider "
-            "using the compilers outlined "
-            "[here](https://conda-forge.org/docs/maintainer/knowledge_base.html#compilers)."
-        )
+        yield msg.r.LegacyToolchain()
 
 
-def lint_single_space_in_pinned_requirements(
+def _lint_single_space_in_pinned_requirements(
     requirements_section,
-    lints,
     recipe_version: int = 0,
-):
+) -> Generator[LinterMessage]:
     for section, requirements in requirements_section.items():
-        if (
-            recipe_version == 1
-            and section == "ignore_run_exports"
-            and requirements
-        ):
-            requirements = requirements[0].get("from_package", [])
+        if recipe_version == 1 and section == "ignore_run_exports" and requirements:
+            # v1 ignore_run_exports is a dict, but
+            # rattler-build-conda-compat returns it inside a list
+            # instead of the dict itself
+            # check for this case to protect against rattler-build-conda-compat fixing the bug
+            if isinstance(requirements, list):
+                requirements = requirements[0]
+            requirements = requirements.get("from_package", [])
+        if recipe_version == 1 and section == "run_exports" and requirements:
+            # v1 run_exports may be a list of requirements
+            # or a dict of `weak:, strong:` etc. lists.
+            # The dict case may arrive as a length-1 list containing the dict
+            # this is a bug in rattler-build-conda-compat
+            # handle this case, but make sure it's not
+            # run_exports:
+            #   - if: something
+            #     then: ...
+            # which is _correctly_ a length-1 list containing a dict
+            if (
+                isinstance(requirements, list)
+                and len(requirements) == 1
+                and isinstance(requirements[0], dict)
+                and "if" not in requirements[0]
+            ):
+                requirements = requirements[0]
+            if isinstance(requirements, dict):
+                requirements = list(itertools.chain(*requirements.values()))
 
         # we can have `if` statements in the v1 requirements and we need to
         # flatten them
@@ -471,12 +464,8 @@ def lint_single_space_in_pinned_requirements(
                 ">=",
             ]:
                 # check for too many spaces
-                lints.append(
-                    (
-                        "``requirements: {section}: {requirement}`` should not "
-                        "contain a space between relational operator and the version, i.e. "
-                        "``{name} {pin}``"
-                    ).format(
+                yield (
+                    msg.r.RequirementJoinVersionOperator(
                         section=section,
                         requirement=requirement,
                         name=parts[0],
@@ -490,12 +479,8 @@ def lint_single_space_in_pinned_requirements(
             if bad_char_idx:
                 bad_char_idx.sort()
                 i = bad_char_idx[0][0]
-                lints.append(
-                    (
-                        "``requirements: {section}: {requirement}`` must "
-                        "contain a space between the name and the pin, i.e. "
-                        "``{name} {pin}``"
-                    ).format(
+                yield (
+                    msg.r.RequirementSeparateNameVersion(
                         section=section,
                         requirement=requirement,
                         name=parts[0][:i],
@@ -505,9 +490,13 @@ def lint_single_space_in_pinned_requirements(
                 continue
 
 
-def lint_non_noarch_builds(
-    requirements_section, outputs_section, noarch_value, lints, recipe_version
-):
+def _lint_non_noarch_builds(
+    requirements_section,
+    outputs_section,
+    build_section,
+    noarch_value,
+    recipe_version,
+) -> Generator[LinterMessage]:
     check_languages = ["python", "r-base"]
     host_reqs = requirements_section.get("host") or []
     run_reqs = requirements_section.get("run") or []
@@ -517,42 +506,34 @@ def lint_non_noarch_builds(
     for language in check_languages:
         if noarch_value is None and not outputs_section:
             filtered_host_reqs = [
-                req
-                for req in host_reqs
-                if req.partition(" ")[0] == str(language)
+                req for req in host_reqs if req.partition(" ")[0] == str(language)
             ]
             filtered_run_reqs = [
-                req
-                for req in run_reqs
-                if req.partition(" ")[0] == str(language)
+                req for req in run_reqs if req.partition(" ")[0] == str(language)
             ]
             if filtered_host_reqs and not filtered_run_reqs:
-                lints.append(
-                    f"If {str(language)} is a host requirement, it should be a run requirement."
-                )
+                yield msg.r.LanguageHostRun(language=language)
+            if get_version_independent(build_section, language, recipe_version):
+                continue
             for reqs in [filtered_host_reqs, filtered_run_reqs]:
                 if str(language) in reqs:
                     continue
                 for req in reqs:
                     constraint = req.split(" ", 1)[1]
-                    if constraint.startswith(">") or constraint.startswith(
-                        "<"
-                    ):
-                        lints.append(
-                            f"Non noarch packages should have {str(language)} requirement without any version constraints."
-                        )
+                    if constraint.startswith((">", "<")):
+                        yield msg.r.LanguageHostRunUnpinned(language=language)
 
 
-def lint_jinja_var_references(meta_fname, hints, recipe_version: int = 0):
+def _lint_jinja_var_references(
+    meta_fname, recipe_version: int = 0
+) -> Generator[LinterMessage]:
     bad_vars = []
     bad_lines = []
     jinja_pattern = (
-        JINJA_VAR_PAT
-        if recipe_version == 0
-        else conda_recipe_v1_linter.JINJA_VAR_PAT
+        JINJA_VAR_PAT if recipe_version == 0 else conda_recipe_v1_linter.JINJA_VAR_PAT
     )
     if os.path.exists(meta_fname):
-        with open(meta_fname) as fh:
+        with open(meta_fname, encoding="utf-8") as fh:
             for i, line in enumerate(fh.readlines()):
                 for m in jinja_pattern.finditer(line):
                     if m.group(1) is not None:
@@ -561,41 +542,41 @@ def lint_jinja_var_references(meta_fname, hints, recipe_version: int = 0):
                             bad_vars.append(m.group(1).strip())
                             bad_lines.append(i + 1)
         if bad_vars:
-            hint_message = (
-                "``{{<one space><variable name><one space>}}``"
-                if recipe_version == 0
-                else "``${{<one space><variable name><one space>}}``"
-            )
-            hints.append(
-                "Jinja2 variable references are suggested to "
-                f"take a {hint_message}"
-                f" form. See lines {bad_lines}."
+            yield (
+                msg.r.JinjaExpression(recipe_version=recipe_version, lines=bad_lines)
             )
 
 
-def lint_require_lower_bound_on_python_version(
-    run_reqs, outputs_section, noarch_value, lints
-):
+def _lint_require_lower_bound_on_python_version(
+    run_reqs, outputs_section, noarch_value
+) -> Generator[LinterMessage]:
     if noarch_value == "python" and not outputs_section:
         for req in run_reqs:
             if (req.strip().split()[0] == "python") and (req != "python"):
                 break
         else:
-            lints.append(
-                "noarch: python recipes are required to have a lower bound "
-                "on the python version. Typically this means putting "
-                "`python >=3.6` in **both** `host` and `run` but you should check "
-                "upstream for the package's Python compatibility."
-            )
+            yield msg.r.PythonLowerBound()
 
 
-def lint_pin_subpackages(
+def _pinned_name(pin: str, filter_pin: str) -> str:
+    """Recover the pinned package name from a rendered pin.
+
+    `pin_subpackage` and `pin_compatible` render to `"<filter_pin><name>"`, so
+    the name is the whole remainder. It cannot be recovered by splitting on
+    whitespace: a name built from a variant variable is still an unrendered
+    `${{ ... }}` template at lint time, and those contain spaces. Output names
+    in `subpackage_names` carry the same unresolved template, so the two still
+    compare equal.
+    """
+    return pin[len(filter_pin) :].strip()
+
+
+def _lint_pin_subpackages(
     meta,
     outputs_section,
     package_section,
-    lints,
     recipe_version: int = 0,
-):
+) -> Generator[LinterMessage]:
     if recipe_version == 1:
         meta = render_recipe_with_context(meta)
         # use the rendered versions here
@@ -613,44 +594,43 @@ def lint_pin_subpackages(
     if "name" in package_section:
         subpackage_names.append(package_section["name"])  # implicit
 
-    def check_pins(pinning_section):
+    def check_pins(pinning_section) -> Generator[LinterMessage]:
         if pinning_section is None:
             return
-        filter_pin = "compatible_pin "
         all_pins = flatten_v1_if_else(pinning_section)
+
+        filter_pin = "compatible_pin "
         for pin in (pin for pin in all_pins if pin.startswith(filter_pin)):
-            if pin.split()[1] in subpackage_names:
-                lints.append(
-                    "pin_subpackage should be used instead of"
-                    f" pin_compatible for `{pin.split()[1]}`"
-                    " because it is one of the known outputs of this recipe:"
-                    f" {subpackage_names}."
+            name = _pinned_name(pin, filter_pin)
+            if name in subpackage_names:
+                yield msg.r.PinSubpackagePinCompatible(
+                    in_use="pin_compatible",
+                    should_use="pin_subpackage",
+                    pin=name,
+                    subpackages=subpackage_names,
+                    is_output=True,
                 )
 
         filter_pin = "subpackage_pin "
         for pin in (pin for pin in all_pins if pin.startswith(filter_pin)):
-            if pin.split()[1] not in subpackage_names:
-                lints.append(
-                    "pin_compatible should be used instead of"
-                    f" pin_subpackage for `{pin.split()[1]}`"
-                    " because it is not a known output of this recipe:"
-                    f" {subpackage_names}."
+            name = _pinned_name(pin, filter_pin)
+            if name not in subpackage_names:
+                yield msg.r.PinSubpackagePinCompatible(
+                    in_use="pin_subpackage",
+                    should_use="pin_compatible",
+                    pin=name,
+                    subpackages=subpackage_names,
+                    is_output=False,
                 )
 
-    def check_pins_build_and_requirements(top_level):
+    def check_pins_build_and_requirements(top_level) -> Generator[LinterMessage]:
         if recipe_version == 0:
             if "build" in top_level and "run_exports" in top_level["build"]:
-                check_pins(top_level["build"]["run_exports"])
-            if (
-                "requirements" in top_level
-                and "run" in top_level["requirements"]
-            ):
-                check_pins(top_level["requirements"]["run"])
-            if (
-                "requirements" in top_level
-                and "host" in top_level["requirements"]
-            ):
-                check_pins(top_level["requirements"]["host"])
+                yield from check_pins(top_level["build"]["run_exports"])
+            if "requirements" in top_level and "run" in top_level["requirements"]:
+                yield from check_pins(top_level["requirements"]["run"])
+            if "requirements" in top_level and "host" in top_level["requirements"]:
+                yield from check_pins(top_level["requirements"]["host"])
         else:
             if (
                 "requirements" in top_level
@@ -660,17 +640,17 @@ def lint_pin_subpackages(
                 # the dictionary might have strong / weak / noarch etc. keys
                 if isinstance(run_export_section, dict):
                     for key in run_export_section:
-                        check_pins(run_export_section[key])
+                        yield from check_pins(run_export_section[key])
                 # or it can be just a list
                 else:
-                    check_pins(run_export_section)
+                    yield from check_pins(run_export_section)
 
-    check_pins_build_and_requirements(meta)
+    yield from check_pins_build_and_requirements(meta)
     for out in outputs_section:
-        check_pins_build_and_requirements(out)
+        yield from check_pins_build_and_requirements(out)
 
 
-def lint_check_usage_of_whls(meta_fname, noarch_value, lints, hints):
+def _lint_check_usage_of_whls(meta_fname, noarch_value) -> Generator[LinterMessage]:
     pure_python_wheel_urls = []
     compiled_wheel_urls = []
     # We could iterate on `sources_section`, but that might miss platform specific selector lines
@@ -678,44 +658,31 @@ def lint_check_usage_of_whls(meta_fname, noarch_value, lints, hints):
     pure_python_wheel_re = re.compile(r".*[:-]\s+(http.*-none-any\.whl)\s+.*")
     wheel_re = re.compile(r".*[:-]\s+(http.*\.whl)\s+.*")
     if os.path.exists(meta_fname):
-        with open(meta_fname) as f:
+        with open(meta_fname, encoding="utf-8") as f:
             for line in f:
                 if match := pure_python_wheel_re.search(line):
                     pure_python_wheel_urls.append(match.group(1))
                 elif match := wheel_re.search(line):
                     compiled_wheel_urls.append(match.group(1))
         if compiled_wheel_urls:
-            formatted_urls = ", ".join(
-                [f"`{url}`" for url in compiled_wheel_urls]
-            )
-            lints.append(
-                f"Detected compiled wheel(s) in source: {formatted_urls}. "
-                "This is disallowed. All packages should be built from source except in "
-                "rare and exceptional cases."
-            )
+            yield msg.r.CompiledWheelsNotAllowed(urls=compiled_wheel_urls)
         if pure_python_wheel_urls:
-            formatted_urls = ", ".join(
-                [f"`{url}`" for url in pure_python_wheel_urls]
-            )
             if noarch_value == "python":  # this is ok, just hint
-                hints.append(
-                    f"Detected pure Python wheel(s) in source: {formatted_urls}. "
-                    "This is generally ok for pure Python wheels and noarch=python "
-                    "packages but it's preferred to use a source distribution (sdist) if possible."
-                )
+                yield msg.r.PureWheelsNotAllowedNoarch(urls=pure_python_wheel_urls)
             else:
-                lints.append(
-                    f"Detected pure Python wheel(s) in source: {formatted_urls}. "
-                    "This is discouraged. Please consider using a source distribution (sdist) instead."
-                )
+                yield msg.r.PureWheelsNotAllowed(urls=pure_python_wheel_urls)
 
 
-def lint_rust_licenses_are_bundled(
+def _lint_rust_licenses_are_bundled(
+    recipe_name: str | None,
     build_reqs: Optional[list[str]],
-    lints: list[str],
     recipe_version: int = 0,
-):
+) -> Generator[LinterMessage]:
     if not build_reqs:
+        return
+
+    if recipe_name == "cargo-bundle-licenses":
+        # cargo-bundle-licenses itself bundles its own licenses
         return
 
     if recipe_version == 1:
@@ -724,17 +691,14 @@ def lint_rust_licenses_are_bundled(
         has_rust = "{{ compiler('rust') }}" in build_reqs
 
     if has_rust and "cargo-bundle-licenses" not in build_reqs:
-        lints.append(
-            "Rust packages must include the licenses of the Rust dependencies. "
-            "For more info, visit: https://conda-forge.org/docs/maintainer/adding_pkgs/#rust"
-        )
+        yield msg.r.RustLicenses()
 
 
-def lint_go_licenses_are_bundled(
+def _lint_go_licenses_are_bundled(
+    recipe_name: str,
     build_reqs: Optional[list[str]],
-    lints: list[str],
     recipe_version: int = 0,
-):
+) -> Generator[LinterMessage]:
     if not build_reqs:
         return
 
@@ -744,21 +708,123 @@ def lint_go_licenses_are_bundled(
         has_go = "{{ compiler('go') }}" in build_reqs
 
     if has_go:
-        if "go-licenses" not in build_reqs:
-            lints.append(
-                "Go packages must include the licenses of the Go dependencies. "
-                "For more info, visit: https://conda-forge.org/docs/maintainer/adding_pkgs/#go"
+        if "go-licenses" not in [*build_reqs, recipe_name]:
+            yield msg.r.GoLicenses()
+
+
+def _lint_osx_pins(
+    recipe_dir, recipe_config_filename, recipe_version
+) -> Generator[LinterMessage]:
+    cbc_osx = {}
+    if recipe_dir is None or recipe_config_filename is None:
+        # nothing left to do
+        return
+
+    recipe_config_file = os.path.join(recipe_dir, recipe_config_filename)
+
+    if recipe_config_filename == "variants.yaml":
+        # definitely v1 recipe
+        platform_namespace = {
+            "unix": True,
+            "osx": True,
+            "linux": False,
+            "win": False,
+        }
+
+        if os.path.exists(recipe_config_file):
+            cbc_osx = parse_recipe_config_file(
+                recipe_config_file,
+                platform_namespace,
+                allow_missing_selector=True,
             )
+            cbc_osx = ensure_standard_strings(cbc_osx)
+    else:
+        # may be v0 or v1 recipe, but recipe config is conda_build_config.yaml
+        cbc_lines = []
+        if os.path.exists(recipe_config_file):
+            with open(recipe_config_file, encoding="utf-8") as fh:
+                cbc_lines = fh.readlines()
+
+        # filter on osx-relevant lines
+        pat = re.compile(
+            r"^([^:\#]*?)\s+\#\s\[.*(not\s(osx|unix)|(?<!not\s)(linux|win)).*\]\s*$"
+        )
+        # remove lines with selectors that don't apply to osx, i.e. if they contain
+        # "not osx", "not unix", "linux" or "win"; this also removes trailing newlines.
+        # the regex here doesn't handle `or`-conjunctions, but the important thing for
+        # having a valid yaml after filtering below is that we avoid filtering lines with
+        # a colon (`:`), meaning that all yaml keys "survive". As an example, keys like
+        # c_stdlib_version can have `or`'d selectors, even if all values are arch-specific.
+        cbc_lines_osx = [pat.sub("", x) for x in cbc_lines]
+        cbc_content_osx = "\n".join(cbc_lines_osx)
+        cbc_osx = get_yaml().load(cbc_content_osx) or {}
+
+    # filter None values out of cbc_osx dict, can appear for example with
+    # ```
+    # c_stdlib_version:  # [unix]
+    #   - 2.17           # [linux]
+    #   # note lack of osx
+    # ```
+    cbc_osx = dict(filter(lambda item: item[1] is not None, cbc_osx.items()))
+    if not cbc_osx:
+        # nothing left to do
+        return
+
+    if "MACOSX_DEPLOYMENT_TARGET" in cbc_osx:
+        yield msg.rv.MacosDeploymentTargetRename(recipe_config_file=recipe_config_file)
+
+    def sort_osx(versions):
+        # we need to have a known order for [x64, arm64]; in the absence of more
+        # complicated regex processing, we assume that if there are two versions
+        # being specified, the higher one is osx-arm64.
+        if len(versions) == 2:
+            if VersionOrder(str(versions[0])) > VersionOrder(str(versions[1])):
+                versions = versions[::-1]
+        return versions
+
+    baseline_version = ["11.0", "11.0"]
+    v_stdlib = sort_osx(cbc_osx.get("c_stdlib_version", baseline_version))
+    sdk = sort_osx(cbc_osx.get("MACOSX_SDK_VERSION", baseline_version))
+
+    if "c_stdlib_version" in cbc_osx.keys():
+        # only warn if version is below baseline
+        outdated_lint = msg.rv.MacosStdlibBelowPinning(baseline=baseline_version[0])
+        if len(v_stdlib) == len(baseline_version):
+            # if length matches, compare individually
+            for v_std, v_base in zip(v_stdlib, baseline_version):
+                if VersionOrder(str(v_std)) < VersionOrder(str(v_base)):
+                    yield outdated_lint
+                    break
+        elif len(v_stdlib) == 1:
+            # compare against first value (same baseline for x64/arm64)
+            if VersionOrder(str(v_stdlib[0])) < VersionOrder(str(baseline_version[0])):
+                yield outdated_lint
+
+    # warn if SDK is lower than v_stdlib
+    sdk_lint = msg.rv.MacosSdkBelowStdlib(baseline=baseline_version[0])
+    if len(sdk) == len(v_stdlib):
+        # if length matches, compare individually
+        for v_sdk, v_std in zip(sdk, v_stdlib):
+            # versions with a single dot may have been read as floats
+            if VersionOrder(str(v_sdk)) < VersionOrder(str(v_std)):
+                yield sdk_lint
+                break
+    elif len(sdk) == 1:
+        # if length doesn't match, only warn if a single SDK version
+        # is lower than _all_ merged deployment targets
+        if all(
+            VersionOrder(str(sdk[0])) < VersionOrder(str(v_std)) for v_std in v_stdlib
+        ):
+            yield sdk_lint
 
 
-def lint_stdlib(
+def _lint_stdlib(
     meta,
     requirements_section,
-    conda_build_config_filename,
-    lints,
-    hints,
+    recipe_dir,
+    recipe_config_filename,
     recipe_version: int = 0,
-):
+) -> Generator[LinterMessage]:
     global_build_reqs = requirements_section.get("build") or []
     global_run_reqs = requirements_section.get("run") or []
     if recipe_version == 1:
@@ -766,25 +832,17 @@ def lint_stdlib(
     else:
         global_constraints = requirements_section.get("run_constrained") or []
 
-    if recipe_version == 1:
-        jinja_stdlib_c = '`${{ stdlib("c") }}`'
-    else:
-        jinja_stdlib_c = '`{{ stdlib("c") }}`'
-
-    stdlib_lint = (
-        "This recipe is using a compiler, which now requires adding a build "
-        f"dependence on {jinja_stdlib_c} as well. Note that this rule applies to "
-        "each output of the recipe using a compiler. For further details, please "
-        "see https://github.com/conda-forge/conda-forge.github.io/issues/2102."
-    )
     if recipe_version == 0:
         pat_compiler_stub = re.compile(
-            "(m2w64_)?(c|cxx|fortran|rust)_compiler_stub"
+            "(m2w64_)?(c|cxx|fortran|rust|go-cgo|ocaml)_compiler_stub"
         )
     else:
-        pat_compiler_stub = re.compile(r"^\${{ compiler\(")
+        pat_compiler_stub = re.compile(
+            r"^\${{ compiler\(['\"](m2w64_)?(c|cxx|fortran|rust|go-cgo|ocaml)"
+        )
 
-    outputs = get_section(meta, "outputs", lints, recipe_version)
+    lints = []
+    outputs = _get_section(meta, "outputs", lints, recipe_version)
     output_reqs = [x.get("requirements", {}) for x in outputs]
 
     # deal with cb2 recipes (no build/host/run distinction)
@@ -798,13 +856,9 @@ def lint_stdlib(
     output_build_reqs = [x.get("build", []) or [] for x in output_reqs]
     output_run_reqs = [x.get("run", []) or [] for x in output_reqs]
     if recipe_version == 1:
-        output_contraints = [
-            x.get("run_constraints", []) or [] for x in output_reqs
-        ]
+        output_contraints = [x.get("run_constraints", []) or [] for x in output_reqs]
     else:
-        output_contraints = [
-            x.get("run_constrained", []) or [] for x in output_reqs
-        ]
+        output_contraints = [x.get("run_constrained", []) or [] for x in output_reqs]
 
     # aggregate as necessary
     all_build_reqs = [global_build_reqs] + output_build_reqs
@@ -834,201 +888,83 @@ def lint_stdlib(
             if recipe_version == 0
             else r"\$\{\{ stdlib\(['\"](m2w64_)?c['\"]\)"
         )
-        if has_compiler and not any(
-            re.search(stdlib_regex, x) for x in build_reqs
-        ):
-            if stdlib_lint not in lints:
-                lints.append(stdlib_lint)
+        if has_compiler and not any(re.search(stdlib_regex, x) for x in build_reqs):
+            msg.r.StdlibJinja(recipe_version=recipe_version).append_if_absent(
+                lints, as_string=False
+            )
 
-    sysroot_lint = (
-        "You're setting a requirement on sysroot_linux-<arch> directly; this should "
-        f"now be done by adding a build dependence on {jinja_stdlib_c}, and "
-        "overriding `c_stdlib_version` in `recipe/conda_build_config.yaml` for the "
-        "respective platform as necessary. For further details, please see "
-        "https://github.com/conda-forge/conda-forge.github.io/issues/2102."
-    )
     pat_sysroot = re.compile(r"sysroot_linux.*")
     if any(pat_sysroot.match(req) for req in all_build_reqs_flat):
-        if sysroot_lint not in lints:
-            lints.append(sysroot_lint)
-
-    osx_lint = (
-        "You're setting a constraint on the `__osx` virtual package directly; this "
-        f"should now be done by adding a build dependence on {jinja_stdlib_c}, "
-        "and overriding `c_stdlib_version` in `recipe/conda_build_config.yaml` for "
-        "the respective platform as necessary. For further details, please see "
-        "https://github.com/conda-forge/conda-forge.github.io/issues/2102."
-    )
+        msg.r.StdlibSysroot(recipe_version=recipe_version).append_if_absent(
+            lints, as_string=False
+        )
 
     to_check = all_run_reqs_flat + all_contraints_flat
     if any(req.startswith("__osx >") for req in to_check):
-        if osx_lint not in lints:
-            lints.append(osx_lint)
-
-    # stdlib issues in CBC ( conda-build-config )
-    cbc_osx = {}
-
-    if recipe_version == 1:
-        platform_namespace = {
-            "unix": True,
-            "osx": True,
-            "linux": False,
-            "win": False,
-        }
-
-        if conda_build_config_filename and os.path.exists(
-            conda_build_config_filename
-        ):
-            cbc_osx = parse_recipe_config_file(
-                conda_build_config_filename,
-                platform_namespace,
-                allow_missing_selector=True,
-            )
-    else:
-        cbc_lines = []
-        if conda_build_config_filename:
-            with open(conda_build_config_filename) as fh:
-                cbc_lines = fh.readlines()
-
-        # filter on osx-relevant lines
-        pat = re.compile(
-            r"^([^:\#]*?)\s+\#\s\[.*(not\s(osx|unix)|(?<!not\s)(linux|win)).*\]\s*$"
+        msg.r.StdlibMacos(recipe_version=recipe_version).append_if_absent(
+            lints, as_string=False
         )
-        # remove lines with selectors that don't apply to osx, i.e. if they contain
-        # "not osx", "not unix", "linux" or "win"; this also removes trailing newlines.
-        # the regex here doesn't handle `or`-conjunctions, but the important thing for
-        # having a valid yaml after filtering below is that we avoid filtering lines with
-        # a colon (`:`), meaning that all yaml keys "survive". As an example, keys like
-        # c_stdlib_version can have `or`'d selectors, even if all values are arch-specific.
-        cbc_lines_osx = [pat.sub("", x) for x in cbc_lines]
-        cbc_content_osx = "\n".join(cbc_lines_osx)
-        cbc_osx = get_yaml().load(cbc_content_osx) or {}
-        # filter None values out of cbc_osx dict, can appear for example with
-        # ```
-        # c_stdlib_version:  # [unix]
-        #   - 2.17           # [linux]
-        #   # note lack of osx
-        # ```
 
-    cbc_osx = dict(filter(lambda item: item[1] is not None, cbc_osx.items()))
+    yield from lints
 
-    def sort_osx(versions):
-        # we need to have a known order for [x64, arm64]; in the absence of more
-        # complicated regex processing, we assume that if there are two versions
-        # being specified, the higher one is osx-arm64.
-        if len(versions) == 2:
-            if VersionOrder(str(versions[0])) > VersionOrder(str(versions[1])):
-                versions = versions[::-1]
-        return versions
 
-    baseline_version = ["10.13", "11.0"]
-    v_stdlib = sort_osx(cbc_osx.get("c_stdlib_version", baseline_version))
-    macdt = sort_osx(cbc_osx.get("MACOSX_DEPLOYMENT_TARGET", baseline_version))
-    sdk = sort_osx(cbc_osx.get("MACOSX_SDK_VERSION", baseline_version))
+def _lint_v1_malformed_sections(meta: dict[str, Any]) -> Generator[LinterMessage]:
+    """Report v1 sections the linter had to skip because of their shape.
 
-    if {"MACOSX_DEPLOYMENT_TARGET", "c_stdlib_version"} <= set(cbc_osx.keys()):
-        # both specified, check that they match
-        if len(v_stdlib) != len(macdt):
-            # if lengths aren't matching, assume it's a legal combination
-            # where one key is specified for less arches than the other and
-            # let the rerender deal with the details
-            pass
+    The guards in `flatten_v1_if_else` and `get_all_test_requirements` stop these
+    from raising, which would otherwise lose every other lint for the recipe. This
+    reports what was skipped so the author still learns what is wrong, since
+    rattler-build will not read those sections either.
+    """
+    tests = meta.get("tests")
+    if tests is not None:
+        if not isinstance(tests, list):
+            yield msg.r.MalformedSectionV1(
+                section="tests",
+                detail="expected a list of test elements",
+            )
         else:
-            mismatch_lint = (
-                "Conflicting specification for minimum macOS deployment target!\n"
-                "If your conda_build_config.yaml sets `MACOSX_DEPLOYMENT_TARGET`, "
-                "please change the name of that key to `c_stdlib_version`!\n"
-                "Continuing with `max(c_stdlib_version, MACOSX_DEPLOYMENT_TARGET)`."
-            )
-            merged_dt = []
-            for v_std, v_mdt in zip(v_stdlib, macdt):
-                # versions with a single dot may have been read as floats
-                v_std, v_mdt = str(v_std), str(v_mdt)
-                if VersionOrder(v_std) != VersionOrder(v_mdt):
-                    if mismatch_lint not in lints:
-                        lints.append(mismatch_lint)
-                merged_dt.append(
-                    v_mdt
-                    if VersionOrder(v_std) < VersionOrder(v_mdt)
-                    else v_std
-                )
-            cbc_osx["merged"] = merged_dt
-    elif "MACOSX_DEPLOYMENT_TARGET" in cbc_osx.keys():
-        cbc_osx["merged"] = macdt
-        # only MACOSX_DEPLOYMENT_TARGET, should be renamed
-        deprecated_dt = (
-            "In your conda_build_config.yaml, please change the name of "
-            "`MACOSX_DEPLOYMENT_TARGET`, to `c_stdlib_version`!"
-        )
-        if deprecated_dt not in hints:
-            lints.append(deprecated_dt)
-    elif "c_stdlib_version" in cbc_osx.keys():
-        cbc_osx["merged"] = v_stdlib
-        # only warn if version is below baseline
-        outdated_lint = (
-            "You are setting `c_stdlib_version` below the current global baseline "
-            "in conda-forge (10.13). If this is your intention, you also need to "
-            "override `MACOSX_DEPLOYMENT_TARGET` (with the same value) locally."
-        )
-        if len(v_stdlib) == len(macdt):
-            # if length matches, compare individually
-            for v_std, v_mdt in zip(v_stdlib, macdt):
-                if VersionOrder(str(v_std)) < VersionOrder(str(v_mdt)):
-                    if outdated_lint not in lints:
-                        lints.append(outdated_lint)
-        elif len(v_stdlib) == 1:
-            # if length doesn't match, only warn if a single stdlib version
-            # is lower than _all_ baseline deployment targets
-            if all(
-                VersionOrder(str(v_stdlib[0])) < VersionOrder(str(v_mdt))
-                for v_mdt in macdt
-            ):
-                if outdated_lint not in lints:
-                    lints.append(outdated_lint)
+            for element in tests:
+                if not isinstance(element, Mapping):
+                    yield msg.r.MalformedSectionV1(
+                        section="tests",
+                        detail=f"`{element}` is not a test element mapping",
+                    )
+                    break
 
-    # warn if SDK is lower than merged v_stdlib/macdt
-    merged_dt = cbc_osx.get("merged", baseline_version)
-    sdk_lint = (
-        "You are setting `MACOSX_SDK_VERSION` below `c_stdlib_version`, "
-        "in conda_build_config.yaml which is not possible! Please ensure "
-        "`MACOSX_SDK_VERSION` is at least `c_stdlib_version` "
-        "(you can leave it out if it is equal).\n"
-        "If you are not setting `c_stdlib_version` yourself, this means "
-        "you are requesting a version below the current global baseline in "
-        "conda-forge (10.13). If this is the intention, you also need to "
-        "override `c_stdlib_version` and `MACOSX_DEPLOYMENT_TARGET` locally."
-    )
-    if len(sdk) == len(merged_dt):
-        # if length matches, compare individually
-        for v_sdk, v_mdt in zip(sdk, merged_dt):
-            # versions with a single dot may have been read as floats
-            v_sdk, v_mdt = str(v_sdk), str(v_mdt)
-            if VersionOrder(v_sdk) < VersionOrder(v_mdt):
-                if sdk_lint not in lints:
-                    lints.append(sdk_lint)
-    elif len(sdk) == 1:
-        # if length doesn't match, only warn if a single SDK version
-        # is lower than _all_ merged deployment targets
-        if all(
-            VersionOrder(str(sdk[0])) < VersionOrder(str(v_mdt))
-            for v_mdt in merged_dt
-        ):
-            if sdk_lint not in lints:
-                lints.append(sdk_lint)
+    requirements = meta.get("requirements")
+    if isinstance(requirements, Mapping):
+        for name, entries in requirements.items():
+            if not isinstance(entries, list):
+                continue
+            for entry in entries:
+                if not isinstance(entry, Mapping):
+                    continue
+                if "if" in entry and "then" not in entry:
+                    yield msg.r.MalformedSectionV1(
+                        section=f"requirements.{name}",
+                        detail="an `if` has no `then`",
+                    )
+                    break
+                if "if" not in entry:
+                    key = next(iter(entry), "?")
+                    yield msg.r.MalformedSectionV1(
+                        section=f"requirements.{name}",
+                        detail=f"`{key}` is a mapping but not an `if`/`then` conditional",
+                    )
+                    break
 
 
-def lint_recipe_is_parsable(
+def _lint_recipe_is_parsable(
     recipe_text: str,
-    lints: list[str],
-    hints: list[str],
     recipe_version: int = 0,
-):
+) -> Generator[LinterMessage]:
     parse_results = {}
 
     if recipe_version == 0:
         parse_name = "conda-forge-tick (the bot)"
         try:
-            from conda_forge_tick.recipe_parser import CondaMetaYAML
+            from conda_forge_feedstock_ops.recipe_parser import CondaMetaYAML
         except ImportError:
             parse_results[parse_name] = None
             pass
@@ -1054,7 +990,7 @@ def lint_recipe_is_parsable(
         else:
             with tempfile.TemporaryDirectory() as tmpdir:
                 recipe_file = os.path.join(tmpdir, "meta.yaml")
-                with open(recipe_file, "w") as f:
+                with open(recipe_file, "w", encoding="utf-8") as f:
                     f.write(recipe_text)
 
                 try:
@@ -1068,27 +1004,7 @@ def lint_recipe_is_parsable(
                     parse_results[parse_name] = False
                 else:
                     parse_results[parse_name] = True
-
-    parse_name = "conda-recipe-manager"
-    try:
-        from conda_recipe_manager.parser.recipe_parser import RecipeParser
-    except ImportError:
-        parse_results[parse_name] = None
-        pass
-    else:
-        try:
-            RecipeParser(recipe_text)
-        except Exception as e:
-            logger.warning(
-                "Error parsing recipe with conda-recipe-manager: %s",
-                repr(e),
-                exc_info=e,
-            )
-            parse_results[parse_name] = False
-        else:
-            parse_results[parse_name] = True
-
-    if recipe_version == 1:
+    elif recipe_version == 1:
         parse_name = "ruamel.yaml"
         try:
             get_yaml(allow_duplicate_keys=False).load(recipe_text)
@@ -1102,33 +1018,287 @@ def lint_recipe_is_parsable(
         else:
             parse_results[parse_name] = True
 
+    parse_name = "conda-recipe-manager"
+    try:
+        from conda_recipe_manager.parser.recipe_parser import RecipeParser
+    except ImportError:
+        parse_results[parse_name] = None
+    else:
+        try:
+            RecipeParser(recipe_text)
+        except Exception as e:
+            logger.warning(
+                "Error parsing recipe with conda-recipe-manager: %s",
+                repr(e),
+                exc_info=e,
+            )
+            parse_results[parse_name] = False
+        else:
+            parse_results[parse_name] = True
+
     if parse_results:
         if any(pv is not None for pv in parse_results.values()):
             if not any(parse_results.values()):
-                lints.append(
-                    "The recipe is not parsable by any of the known "
-                    f"recipe parsers ({sorted(parse_results.keys())}). Please "
-                    "check the logs for more information and ensure your "
-                    "recipe can be parsed."
-                )
+
+                yield msg.r.NotParsableLint(parsers=list(parse_results))
             for parser_name, pv in parse_results.items():
                 if pv is False:
-                    if parser_name == "conda-souschef (grayskull)":
-                        msg = (
-                            "This parser is not currently used by conda-forge, but may be in the future. "
-                            "We are collecting information to see which recipes are compatible with grayskull."
-                        )
-                    elif parser_name == "conda-recipe-manager":
-                        msg = (
-                            "The recipe can only be automatically migrated to the new v1 format "
-                            "if it is parseable by conda-recipe-manager."
-                        )
-                    else:
-                        msg = (
-                            "Your recipe  may not receive automatic updates and/or may not be compatible "
-                            "with conda-forge's infrastructure. Please check the logs for "
-                            "more information and ensure your recipe can be parsed."
-                        )
-                    hints.append(
-                        f"The recipe is not parsable by parser `{parser_name}`. {msg}"
+                    yield msg.r.NotParsableHint(parser=parser_name)
+
+
+IS_AB3_BOOL_RE = re.compile(r"is_abi3\s*(==|!=)\s*('|\")(true|false)('|\")")
+
+
+def _lint_recipe_is_abi3_bool(
+    recipe_text: str,
+) -> Generator[LinterMessage]:
+    if IS_AB3_BOOL_RE.search(recipe_text):
+        yield msg.r.PythonIsAbi3Bool()
+
+
+def _lint_floats_quoted(
+    meta: dict,
+    recipe_version: int,
+) -> Generator[LinterMessage]:
+    def process_recursively(key: str, value: Any) -> Generator[LinterMessage]:
+        if isinstance(value, dict):
+            for subkey, subvalue in value.items():
+                yield from process_recursively(f"{key}.{subkey}", subvalue)
+        elif isinstance(value, list):
+            for i, subvalue in enumerate(value):
+                yield from process_recursively(f"{key}[{i}]", subvalue)
+        elif isinstance(value, float):
+            yield msg.r.VersionParsedAsFloat(
+                key=key, value=value, recipe_version=recipe_version
+            )
+
+    for key, value in meta.items():
+        yield from process_recursively(key, value)
+
+
+def _lint_invalid_workflow_settings(
+    forge_config: dict,
+) -> Generator[LinterMessage]:
+    """Lint for invalid values in `workflow_settings`"""
+
+    workflow_settings = forge_config.get("workflow_settings", {})
+
+    # generic checks for conditions
+    for key, value in workflow_settings.items():
+        # normalize the values
+        value = filter_conditional_values(workflow_settings.get(key, []))
+
+        # (os, platform, provider)
+        covered_tuples = {}
+
+        for index, wf_setting in enumerate(value):
+            oses = wf_setting.os
+            platforms = wf_setting.platform
+            providers = wf_setting.provider
+
+            # we need to explode the lists and check every os/platform/provider combination separately
+            covered_keys = []
+            for os_val in oses or [""]:
+                for platform in platforms or [""]:
+                    for provider in providers or [""]:
+                        covered_keys.append((os_val, platform, provider))
+
+            # first, make a list of all the conditions that we have entries for
+            for covered_key in covered_keys:
+                covered_tuples.setdefault(covered_key, []).append((index, wf_setting))
+
+            # check for mismatched platform/os combinations
+            if platforms is not None and oses is not None:
+                oses_from_platforms = {x.split("_")[0] for x in platforms}
+                if oses_from_platforms != set(oses):
+                    yield msg.cf.WorkflowSettingsPlatformOsMismatch(
+                        setting=key,
+                        index=index,
+                        os=oses,
+                        platform=platforms,
                     )
+
+        # determine if any of the conditions actually overlap with any other
+        overlaps_found = []
+        for os_entry, platform, provider in covered_tuples:
+            # we're covering both direct overlap and superset
+            # (e.g. provider condition may overlap with os condition)
+            potential_overlap_keys = {
+                (a, b, c)
+                for a in (os_entry, "")
+                for b in (platform, "")
+                for c in (provider, "")
+            }
+
+            entries = sorted(
+                itertools.chain.from_iterable(
+                    covered_tuples.get(k, []) for k in potential_overlap_keys
+                )
+            )
+            # deduplicate since the same overlap can be found from different keys
+            if len(entries) > 1 and entries not in overlaps_found:
+                overlaps_found.append(entries)
+
+        for entries in overlaps_found:
+            yield msg.cf.WorkflowSettingsOverlappingEntries(
+                setting=key,
+                entries=entries,
+            )
+
+    # check for path variables without platform differentiation
+    for key in ("tools_install_dir", "build_workspace_dir"):
+        # normalize the values
+        value = filter_conditional_values(workflow_settings.get(key, []))
+        for index, wf_setting in enumerate(value):
+            os = wf_setting.applicable_os
+            unix = bool(os.intersection({"linux", "osx"}))
+            win = "win" in os
+            if unix and win:
+                yield msg.cf.WorkflowSettingsNonPlatformSpecificPath(
+                    setting=key,
+                    index=index,
+                    value=wf_setting.value,
+                    os=sorted(os),
+                )
+
+    # check for variables that are applicable only to a subset of workflows
+    applicable = {"resize_partitions": {"os": {"win"}, "provider": {"github_actions"}}}
+    for key, restrictions in applicable.items():
+        # normalize the values
+        value = filter_conditional_values(workflow_settings.get(key, []))
+        for index, wf_setting in enumerate(value):
+            mismatched = []
+            if (os_restriction := restrictions.get("os")) is not None:
+                os = wf_setting.applicable_os
+                if os != os_restriction:
+                    mismatched.append("os")
+            if (provider_restriction := restrictions.get("provider")) is not None:
+                if set(wf_setting.provider or []) != provider_restriction:
+                    mismatched.append("provider")
+            if mismatched:
+                yield msg.cf.WorkflowSettingsSpecificEntryTooLoose(
+                    setting=key,
+                    index=index,
+                    mismatched=mismatched,
+                    restrictions=restrictions,
+                )
+
+
+def _lint_feedstock_name(
+    meta,
+    feedstock_config,
+    recipe_version: int,
+    recipe_dir: str,
+) -> Generator[LinterMessage]:
+    """Lint that feedstock-name is specified when it doesn't match the recipe name"""
+
+    # v1 recipes use "recipe" or "package", v0 just "package"
+    recipe_section = (
+        meta["recipe"]
+        if recipe_version == 1 and "recipe" in meta
+        else meta.get("package", {})
+    )
+    recipe_name = recipe_section.get("name")
+    feedstock_name = meta.get("extra", {}).get("feedstock-name") or recipe_name
+    user_or_org = feedstock_config.get("github", {}).get("user_or_org", "conda-forge")
+
+    # If we have no feedstock_name (which falls back to recipe name) or no
+    # recipe dir, something is wrong. Return early not to raise exceptions.
+    if feedstock_name is None or recipe_dir is None:
+        return
+
+    repo = get_repo(recipe_dir)
+    # If we have no repo, we have nothing to check against.
+    if repo is None:
+        return
+
+    # Try upstream first, origin second, and skip check if neither is available.
+    available_remotes = list(repo.remotes.names())
+    if "upstream" in available_remotes:
+        remote = repo.remotes["upstream"]
+    elif "origin" in available_remotes:
+        remote = repo.remotes["origin"]
+    else:
+        return
+    if remote.url is None:
+        return
+
+    parsed_url = urlsplit(remote.url)
+    if not parsed_url.netloc:
+        # Maybe it's ssh-style netloc:path.
+        parsed_url = urlsplit(f"git+ssh://{remote.url.replace(':', '/')}")
+    feedstock_name_re = re.compile(rf"/{user_or_org}/([^/]+)-feedstock(?:\.git)?/?")
+    if (
+        parsed_url.hostname != "github.com"
+        or (match := feedstock_name_re.fullmatch(parsed_url.path)) is None
+    ):
+        return
+    expected_name = match.group(1)
+
+    if feedstock_name != expected_name:
+        yield msg.cf.MismatchedFeedstockName(
+            current=feedstock_name, expected=expected_name
+        )
+
+
+lint_section_order = _wrap_lint(_lint_section_order, args_after_lints_hints=1)
+lint_about_contents = _wrap_lint(_lint_about_contents, args_after_lints_hints=1)
+lint_feedstock_name_not_end_with_feedstock = _wrap_lint(
+    _lint_feedstock_name_not_end_with_feedstock
+)
+lint_recipe_maintainers = _wrap_lint(_lint_recipe_maintainers)
+lint_recipe_have_tests = _wrap_lint(
+    _lint_recipe_have_tests, hints=True, args_after_lints_hints=1
+)
+lint_license_cannot_be_unknown = _wrap_lint(_lint_license_cannot_be_unknown)
+lint_selectors_should_be_in_tidy_form = _wrap_lint(
+    _lint_selectors_should_be_in_tidy_form, hints=True
+)
+lint_no_comment_selectors = _wrap_lint(_lint_no_comment_selectors, hints=True)
+lint_build_section_should_have_a_number = _wrap_lint(
+    _lint_build_section_should_have_a_number
+)
+lint_build_section_should_be_before_run = _wrap_lint(
+    _lint_build_section_should_be_before_run
+)
+lint_sources_should_have_hash = _wrap_lint(_lint_sources_should_have_hash)
+lint_license_should_not_have_license = _wrap_lint(_lint_license_should_not_have_license)
+lint_should_be_empty_line = _wrap_lint(_lint_should_be_empty_line)
+lint_license_family_should_be_valid = _wrap_lint(
+    _lint_license_family_should_be_valid, args_after_lints_hints=1
+)
+lint_usage_of_legacy_patterns = _wrap_lint(_lint_usage_of_legacy_patterns)
+lint_subheaders = _wrap_lint(_lint_subheaders)
+lint_noarch = _wrap_lint(_lint_noarch, args_after_lints_hints=2)
+lint_recipe_v1_noarch_and_runtime_dependencies = _wrap_lint(
+    _lint_recipe_v1_noarch_and_runtime_dependencies, args_after_lints_hints=2
+)
+lint_noarch_and_runtime_dependencies = _wrap_lint(_lint_noarch_and_runtime_dependencies)
+lint_package_version = _wrap_lint(_lint_package_version)
+lint_jinja_variables_definitions = _wrap_lint(_lint_jinja_variables_definitions)
+lint_legacy_usage_of_compilers = _wrap_lint(_lint_legacy_usage_of_compilers)
+lint_single_space_in_pinned_requirements = _wrap_lint(
+    _lint_single_space_in_pinned_requirements, args_after_lints_hints=1
+)
+lint_non_noarch_builds = _wrap_lint(_lint_non_noarch_builds, args_after_lints_hints=1)
+lint_jinja_var_references = _wrap_hint(_lint_jinja_var_references, args_after_hints=1)
+lint_require_lower_bound_on_python_version = _wrap_lint(
+    _lint_require_lower_bound_on_python_version
+)
+lint_pin_subpackages = _wrap_lint(_lint_pin_subpackages, args_after_lints_hints=1)
+lint_check_usage_of_whls = _wrap_lint(_lint_check_usage_of_whls, hints=True)
+lint_rust_licenses_are_bundled = _wrap_lint(
+    _lint_rust_licenses_are_bundled, args_after_lints_hints=1
+)
+lint_go_licenses_are_bundled = _wrap_lint(
+    _lint_go_licenses_are_bundled, args_after_lints_hints=1
+)
+lint_osx_pins = _wrap_lint(_lint_osx_pins, args_after_lints_hints=1)
+lint_stdlib = _wrap_lint(_lint_stdlib, args_after_lints_hints=1)
+lint_recipe_is_parsable = _wrap_lint(
+    _lint_recipe_is_parsable, hints=True, args_after_lints_hints=1
+)
+lint_recipe_is_abi3_bool = _wrap_lint(_lint_recipe_is_abi3_bool)
+lint_floats_quoted = _wrap_lint(_lint_floats_quoted, args_after_lints_hints=1)
+lint_invalid_workflow_settings = _wrap_lint(_lint_invalid_workflow_settings)
+lint_feedstock_name = _wrap_lint(_lint_feedstock_name)

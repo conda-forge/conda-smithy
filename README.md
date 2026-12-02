@@ -7,10 +7,9 @@ Overview
 + Create a git repo with a conda recipe and the files to run conda builds via CI
   services.
 + Register the repo on github and push it.
-+ Connect the repo to the CI services travis-ci.com, appveyor.com, circleci.com, dev.azure.com
-  (For travis-ci.com, configure your org or user to enable the service for all repos)
++ Connect the repo to the CI services dev.azure.com
 
-[![tests](https://github.com/conda-forge/conda-smithy/workflows/tests/badge.svg)](https://github.com/conda-forge/conda-smithy/actions?query=workflow%3Atests)
+[![tests](https://github.com/conda-forge/conda-smithy/actions/workflows/tests.yml/badge.svg)](https://github.com/conda-forge/conda-smithy/actions/workflows/tests.yml)
 [![Coverage Status](https://coveralls.io/repos/github/conda-forge/conda-smithy/badge.svg?branch=main)](https://coveralls.io/github/conda-forge/conda-smithy?branch=main)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/ambv/black)
@@ -30,7 +29,7 @@ repo, and `python -m pip install .`.
 Setup
 -----
 
-You need a token from github, travis-ci.com, appveyor.com and circleci.com to try out
+You need a token from github to try out
 `conda-smithy`. The commands which need this will tell you where to get these tokens and where to
 place them. If you need help getting tokens please ask on the
 [conda-forge google group](https://groups.google.com/forum/?hl=en#!forum/conda-forge).
@@ -131,6 +130,17 @@ For example,
 $ rever 0.1.2
 ```
 
+Deprecation policy
+------------------
+
+`conda-smithy`'s API is defined as the collection of all reachable symbols whose fully qualified import
+path does not feature a leading underscore in any of its components. The API covers renames
+and, if callable, changes in signatures (argument and keyword argument names and types,
+plus the return types). The API also covers the command-line interface. Any other symbol may change
+at any time and has no guaranteed API.
+
+All API changes must undergo a 60-day deprecation period, must be clearly indicated via
+a `DeprecationWarning`, and must have a news entry in the ``Deprecated`` section.
 
 Conda-smithy in a nutshell
 --------------------------

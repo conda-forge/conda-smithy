@@ -34,8 +34,10 @@ from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import pygit2
-import requests
 import scrypt
+from conda_build.utils import create_file_with_permissions
+
+from conda_smithy.utils import file_permissions
 
 
 class FeedstockTokenError(Exception):
@@ -91,16 +93,18 @@ def generate_and_write_feedstock_token(user, project, provider=None):
             pth = feedstock_token_local_path(user, project, provider=provider)
             if os.path.exists(pth):
                 failed = True
-                err_msg = "Token for {}/{} on provider{} is already written locally!".format(
-                    user,
-                    project,
-                    "" if provider is None else " " + provider,
+                err_msg = (
+                    "Token for {}/{} on provider{} is already written locally!".format(
+                        user,
+                        project,
+                        "" if provider is None else " " + provider,
+                    )
                 )
                 raise FeedstockTokenError(err_msg)
 
             os.makedirs(os.path.dirname(pth), exist_ok=True)
 
-            with open(pth, "w") as fp:
+            with create_file_with_permissions(pth, 0o600) as fp:
                 fp.write(token)
         except Exception as e:
             if "DEBUG_FEEDSTOCK_TOKENS" in os.environ:
@@ -116,9 +120,7 @@ def generate_and_write_feedstock_token(user, project, provider=None):
                     "Generating the feedstock token for {}/{} on provider{} failed!"
                     " Try the command locally with DEBUG_FEEDSTOCK_TOKENS"
                     " defined in the environment to investigate!"
-                ).format(
-                    user, project, "" if provider is None else " " + provider
-                )
+                ).format(user, project, "" if provider is None else " " + provider)
             )
 
     return failed
@@ -136,12 +138,12 @@ def read_feedstock_token(user, project, provider=None):
     feedstock_token = None
 
     # read the token
-    user_token_pth = feedstock_token_local_path(
-        user, project, provider=provider
-    )
+    user_token_pth = feedstock_token_local_path(user, project, provider=provider)
 
     if not os.path.exists(user_token_pth):
         err_msg = f"No token found in '{user_token_pth}'"
+    elif file_permissions(user_token_pth) != "0o600":
+        err_msg = f"Incorrect permissions in '{user_token_pth}'. Must be 600."
     else:
         with open(user_token_pth) as fp:
             feedstock_token = fp.read().strip()
@@ -216,17 +218,13 @@ def feedstock_token_exists(user, project, token_repo, provider=None):
                     "Testing for the feedstock token for {}/{} on provider{} failed!"
                     " Try the command locally with DEBUG_FEEDSTOCK_TOKENS"
                     " defined in the environment to investigate!"
-                ).format(
-                    user, project, "" if provider is None else " " + provider
-                )
+                ).format(user, project, "" if provider is None else " " + provider)
             )
 
     return exists
 
 
-def is_valid_feedstock_token(
-    user, project, feedstock_token, token_repo, provider=None
-):
+def is_valid_feedstock_token(user, project, feedstock_token, token_repo, provider=None):
     """Test if the input feedstock_token is valid.
 
     All exceptions are swallowed and stdout/stderr from this function is
@@ -303,9 +301,7 @@ def is_valid_feedstock_token(
                     "Validating the feedstock token for {}/{} on provider{} failed!"
                     " Try the command locally with DEBUG_FEEDSTOCK_TOKENS"
                     " defined in the environment to investigate!"
-                ).format(
-                    user, project, "" if provider is None else " " + provider
-                )
+                ).format(user, project, "" if provider is None else " " + provider)
             )
 
     return valid
@@ -383,9 +379,7 @@ def register_feedstock_token(
             # clean out old tokens
             now = time.time()
             token_data["tokens"] = [
-                td
-                for td in token_data["tokens"]
-                if td.get("expires_at", now) >= now
+                td for td in token_data["tokens"] if td.get("expires_at", now) >= now
             ]
 
             if existing_tokens_time_to_expiration is not None:
@@ -393,9 +387,7 @@ def register_feedstock_token(
                 now_plus_expire = now + existing_tokens_time_to_expiration
 
                 for i in range(len(token_data["tokens"])):
-                    tokens_provider = token_data["tokens"][i].get(
-                        "provider", None
-                    )
+                    tokens_provider = token_data["tokens"][i].get("provider", None)
                     if (
                         # doesn't have an expiration time currently
                         "expires_at" not in token_data["tokens"][i]
@@ -426,9 +418,7 @@ def register_feedstock_token(
                 json.dump(token_data, fp)
 
             # push
-            index_path = (
-                Path(token_file).resolve().relative_to(tmpdir).as_posix()
-            )
+            index_path = Path(token_file).resolve().relative_to(tmpdir).as_posix()
             repo.index.add(index_path)
             repo.index.write()
             subprocess.run(
@@ -444,9 +434,7 @@ def register_feedstock_token(
                 cwd=tmpdir,
             )
 
-            subprocess.run(
-                ["git", "pull", "-q", "--rebase"], check=True, cwd=tmpdir
-            )
+            subprocess.run(["git", "pull", "-q", "--rebase"], check=True, cwd=tmpdir)
             subprocess.run(["git", "push", "-q"], check=True, cwd=tmpdir)
         except Exception as e:
             if "DEBUG_FEEDSTOCK_TOKENS" in os.environ:
@@ -462,9 +450,7 @@ def register_feedstock_token(
                     "Registering the feedstock token for {}/{} on provider{} failed!"
                     " Try the command locally with DEBUG_FEEDSTOCK_TOKENS"
                     " defined in the environment to investigate!"
-                ).format(
-                    user, project, "" if provider is None else " " + provider
-                )
+                ).format(user, project, "" if provider is None else " " + provider)
             )
 
     return failed
@@ -474,13 +460,9 @@ def register_feedstock_token_with_providers(
     user,
     project,
     *,
-    drone=True,
-    circle=True,
-    travis=True,
     azure=True,
     github_actions=True,
     clobber=True,
-    drone_endpoints=(),
     unique_token_per_provider=False,
 ):
     """Register the feedstock token with provider CI services.
@@ -497,9 +479,7 @@ def register_feedstock_token_with_providers(
     """
     # we are swallong all of the logs below, so we do a test import here
     # to generate the proper errors for missing tokens
-    from .ci_register import travis_endpoint  # noqa
     from .azure_ci_utils import default_config  # noqa
-    from conda_smithy.ci_register import drone_default_endpoint
 
     def _register_token(user, project, clobber, provider, func, args=None):
         args = args or tuple()
@@ -531,39 +511,9 @@ def register_feedstock_token_with_providers(
     # capture stdout, stderr and suppress all exceptions so we don't
     # spill tokens
     failed = False
-    drone_endpoints = drone_endpoints or [drone_default_endpoint]
 
     with _secure_io():
         try:
-            if circle:
-                _register_token(
-                    user,
-                    project,
-                    clobber,
-                    "circle",
-                    add_feedstock_token_to_circle,
-                )
-
-            if drone:
-                for drone_endpoint in drone_endpoints:
-                    _register_token(
-                        user,
-                        project,
-                        clobber,
-                        "drone",
-                        add_feedstock_token_to_drone,
-                        args=(drone_endpoint,),
-                    )
-
-            if travis:
-                _register_token(
-                    user,
-                    project,
-                    clobber,
-                    "travis",
-                    add_feedstock_token_to_travis,
-                )
-
             if azure:
                 _register_token(
                     user,
@@ -594,134 +544,6 @@ def register_feedstock_token_with_providers(
             " Try the command locally with DEBUG_FEEDSTOCK_TOKENS"
             " defined in the environment to investigate!"
         )
-
-
-def add_feedstock_token_to_circle(user, project, feedstock_token, clobber):
-    from conda_smithy.ci_register import circle_token
-
-    url_template = (
-        "https://circleci.com/api/v1.1/project/github/{user}/{project}/envvar{extra}?"
-        "circle-token={token}"
-    )
-
-    r = requests.get(
-        url_template.format(
-            token=circle_token, user=user, project=project, extra=""
-        )
-    )
-    if r.status_code != 200:
-        r.raise_for_status()
-
-    have_feedstock_token = False
-    for evar in r.json():
-        if evar["name"] == "FEEDSTOCK_TOKEN":
-            have_feedstock_token = True
-
-    if have_feedstock_token and clobber:
-        r = requests.delete(
-            url_template.format(
-                token=circle_token,
-                user=user,
-                project=project,
-                extra="/FEEDSTOCK_TOKEN",
-            )
-        )
-        if r.status_code != 200:
-            r.raise_for_status()
-
-    if not have_feedstock_token or (have_feedstock_token and clobber):
-        data = {"name": "FEEDSTOCK_TOKEN", "value": feedstock_token}
-        response = requests.post(
-            url_template.format(
-                token=circle_token, user=user, project=project, extra=""
-            ),
-            data,
-        )
-        if response.status_code != 201:
-            raise ValueError(response)
-
-
-def add_feedstock_token_to_drone(
-    user, project, feedstock_token, clobber, drone_endpoint
-):
-    from conda_smithy.ci_register import drone_session
-
-    session = drone_session(drone_endpoint)
-
-    r = session.get(f"/api/repos/{user}/{project}/secrets")
-    r.raise_for_status()
-    have_feedstock_token = False
-    for secret in r.json():
-        if "FEEDSTOCK_TOKEN" == secret["name"]:
-            have_feedstock_token = True
-
-    if have_feedstock_token and clobber:
-        r = session.patch(
-            f"/api/repos/{user}/{project}/secrets/FEEDSTOCK_TOKEN",
-            json={"data": feedstock_token, "pull_request": False},
-        )
-        r.raise_for_status()
-    elif not have_feedstock_token:
-        response = session.post(
-            f"/api/repos/{user}/{project}/secrets",
-            json={
-                "name": "FEEDSTOCK_TOKEN",
-                "data": feedstock_token,
-                "pull_request": False,
-            },
-        )
-        if response.status_code != 200:
-            response.raise_for_status()
-
-
-def add_feedstock_token_to_travis(user, project, feedstock_token, clobber):
-    """Add the FEEDSTOCK_TOKEN to travis."""
-    from conda_smithy.ci_register import (
-        travis_endpoint,
-        travis_get_repo_info,
-        travis_headers,
-    )
-
-    headers = travis_headers()
-
-    repo_info = travis_get_repo_info(user, project)
-    repo_id = repo_info["id"]
-
-    r = requests.get(
-        f"{travis_endpoint}/repo/{repo_id}/env_vars",
-        headers=headers,
-    )
-    if r.status_code != 200:
-        r.raise_for_status()
-
-    have_feedstock_token = False
-    ev_id = None
-    for ev in r.json()["env_vars"]:
-        if ev["name"] == "FEEDSTOCK_TOKEN":
-            have_feedstock_token = True
-            ev_id = ev["id"]
-
-    data = {
-        "env_var.name": "FEEDSTOCK_TOKEN",
-        "env_var.value": feedstock_token,
-        "env_var.public": "false",
-    }
-
-    if have_feedstock_token and clobber:
-        r = requests.patch(
-            f"{travis_endpoint}/repo/{repo_id}/env_var/{ev_id}",
-            headers=headers,
-            json=data,
-        )
-        r.raise_for_status()
-    elif not have_feedstock_token:
-        r = requests.post(
-            f"{travis_endpoint}/repo/{repo_id}/env_vars",
-            headers=headers,
-            json=data,
-        )
-        if r.status_code != 201:
-            r.raise_for_status()
 
 
 def add_feedstock_token_to_azure(user, project, feedstock_token, clobber):
@@ -781,9 +603,7 @@ def add_feedstock_token_to_azure(user, project, feedstock_token, clobber):
         )
 
 
-def add_feedstock_token_to_github_actions(
-    user, project, feedstock_token, clobber
-):
+def add_feedstock_token_to_github_actions(user, project, feedstock_token, clobber):
     from github import Github
 
     from conda_smithy.github import gh_token

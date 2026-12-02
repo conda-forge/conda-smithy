@@ -3,6 +3,7 @@ import collections
 import os
 import shutil
 import subprocess
+from pathlib import Path
 from textwrap import dedent
 
 import pytest
@@ -61,15 +62,11 @@ def test_init_with_custom_config(py_recipe):
     # expected args object has
 
     with open(os.path.join(recipe, "recipe", "conda-forge.yml"), "w") as fp:
-        fp.write(
-            dedent(
-                """\
+        fp.write(dedent("""\
             bot:
               automerge: true
               run_deps_from_wheel: true
-            """
-            )
-        )
+            """))
 
     args = InitArgs(
         recipe_directory=os.path.join(recipe, "recipe"),
@@ -79,9 +76,7 @@ def test_init_with_custom_config(py_recipe):
     init_obj(args)
     destination = os.path.join(recipe, "py-test-feedstock")
     assert os.path.isdir(destination)
-    data = yaml.safe_load(
-        open(os.path.join(destination, "conda-forge.yml")).read()
-    )
+    data = yaml.safe_load(open(os.path.join(destination, "conda-forge.yml")).read())
     assert data.get("bot") is not None
     assert data["bot"]["automerge"] is True
     assert data["bot"]["run_deps_from_wheel"] is True
@@ -93,9 +88,7 @@ def test_init_multiple_output_matrix(testing_workdir):
     init_obj = cli.Init(subparser)
     regen_obj = cli.Regenerate(subparser)
     recipe = os.path.join(_thisdir, "recipes", "multiple_outputs")
-    feedstock_dir = os.path.join(
-        testing_workdir, "multiple-outputs-test-feedstock"
-    )
+    feedstock_dir = os.path.join(testing_workdir, "multiple-outputs-test-feedstock")
     args = InitArgs(
         recipe_directory=recipe,
         feedstock_directory=feedstock_dir,
@@ -120,9 +113,7 @@ def test_init_multiple_output_matrix(testing_workdir):
     # though - loops within outputs are contained in those top-level configs.
     matrix_dir_len = len(os.listdir(matrix_dir))
     assert matrix_dir_len == 13
-    linux_libpng16 = os.path.join(
-        matrix_dir, "linux_64_libpng1.6libpq9.5.yaml"
-    )
+    linux_libpng16 = os.path.join(matrix_dir, "linux_64_libpng1.6libpq9.5.yaml")
     assert os.path.isfile(linux_libpng16)
     with open(linux_libpng16) as f:
         config = yaml.safe_load(f)
@@ -150,9 +141,7 @@ def test_render_readme_with_multiple_outputs(testing_workdir, dirname):
     regen_obj = cli.Regenerate(subparser)
     _thisdir = os.path.abspath(os.path.dirname(__file__))
     recipe = os.path.join(_thisdir, "recipes", dirname)
-    feedstock_dir = os.path.join(
-        testing_workdir, "multiple-outputs-test-feedstock"
-    )
+    feedstock_dir = os.path.join(testing_workdir, "multiple-outputs-test-feedstock")
     args = InitArgs(
         recipe_directory=recipe,
         feedstock_directory=feedstock_dir,
@@ -206,9 +195,7 @@ def test_init_cuda_docker_images(testing_workdir):
     init_obj = cli.Init(subparser)
     regen_obj = cli.Regenerate(subparser)
     recipe = os.path.join(_thisdir, "recipes", "cuda_docker_images")
-    feedstock_dir = os.path.join(
-        testing_workdir, "cuda_docker_images-feedstock"
-    )
+    feedstock_dir = os.path.join(testing_workdir, "cuda_docker_images-feedstock")
     args = InitArgs(
         recipe_directory=recipe,
         feedstock_directory=feedstock_dir,
@@ -235,9 +222,7 @@ def test_init_cuda_docker_images(testing_workdir):
     matrix_dir_len = len(os.listdir(matrix_dir))
     assert matrix_dir_len == 7  # 6 docker images plus the README
     for v in [None, "9.2", "10.0", "10.1", "10.2", "11.0"]:
-        fn = os.path.join(
-            matrix_dir, f"linux_64_cuda_compiler_version{v}.yaml"
-        )
+        fn = os.path.join(matrix_dir, f"linux_64_cuda_compiler_version{v}.yaml")
         assert os.path.isfile(fn)
         with open(fn) as fh:
             config = yaml.safe_load(fh)
@@ -248,10 +233,6 @@ def test_init_cuda_docker_images(testing_workdir):
         else:
             docker_image = f"condaforge/linux-anvil-cuda:{v}"
         assert config["docker_image"] == [docker_image]
-        if v == "11.0":
-            assert config["cdt_name"] == ["cos7"]
-        else:
-            assert config["cdt_name"] == ["cos6"]
 
 
 def test_init_multiple_docker_images(testing_workdir):
@@ -260,9 +241,7 @@ def test_init_multiple_docker_images(testing_workdir):
     init_obj = cli.Init(subparser)
     regen_obj = cli.Regenerate(subparser)
     recipe = os.path.join(_thisdir, "recipes", "multiple_docker_images")
-    feedstock_dir = os.path.join(
-        testing_workdir, "multiple_docker_images-feedstock"
-    )
+    feedstock_dir = os.path.join(testing_workdir, "multiple_docker_images-feedstock")
     args = InitArgs(
         recipe_directory=recipe,
         feedstock_directory=feedstock_dir,
@@ -293,7 +272,6 @@ def test_init_multiple_docker_images(testing_workdir):
     with open(fn) as fh:
         config = yaml.safe_load(fh)
     assert config["docker_image"] == ["pickme_a"]
-    assert config["cdt_name"] == ["pickme_1"]
 
 
 def test_regenerate(py_recipe, testing_workdir):
@@ -318,9 +296,7 @@ def test_regenerate(py_recipe, testing_workdir):
         feedstock_config=None,
         commit=False,
         no_check_uptodate=True,
-        exclusive_config_file=os.path.join(
-            recipe, "recipe", "short_config.yaml"
-        ),
+        exclusive_config_file=os.path.join(recipe, "recipe", "short_config.yaml"),
         check=False,
         temporary_directory=os.path.join(dest_dir, "temp"),
     )
@@ -337,9 +313,7 @@ def test_render_variant_mismatches(testing_workdir):
     regen_obj = cli.Regenerate(subparser)
     _thisdir = os.path.abspath(os.path.dirname(__file__))
     recipe = os.path.join(_thisdir, "recipes", "variant_mismatches")
-    feedstock_dir = os.path.join(
-        testing_workdir, "test-variant-mismatches-feedstock"
-    )
+    feedstock_dir = os.path.join(testing_workdir, "test-variant-mismatches-feedstock")
     args = InitArgs(
         recipe_directory=recipe,
         feedstock_directory=feedstock_dir,
@@ -370,3 +344,138 @@ def test_render_variant_mismatches(testing_workdir):
         with open(cfg) as f:
             data = yaml.safe_load(f)
         assert data["a"] == data["b"]
+
+
+def test_init_with_feedstock_name(go_compiler_recipe):
+    """
+    Regression test: When the package name depends on a variant but the recipe
+    has a feedstock-name in extra, the Init command should use the feedstock
+    name (not meta.name()) to create the feedstock directory.
+    """
+    parser = argparse.ArgumentParser()
+    subparser = parser.add_subparsers()
+    init_obj = cli.Init(subparser)
+
+    recipe = go_compiler_recipe.recipe
+    feedstock_dir_template = os.path.join(recipe, "{package.name}-feedstock")
+    args = InitArgs(
+        recipe_directory=os.path.join(recipe, "recipe"),
+        feedstock_directory=feedstock_dir_template,
+        temporary_directory=os.path.join(recipe, "temp"),
+    )
+    init_obj(args)
+
+    # The feedstock directory should use the feedstock-name from extra,
+    # not the package name (which depends on go_variant_str)
+    destination = os.path.join(recipe, "go-compiler-feedstock")
+    assert os.path.isdir(destination)
+
+
+def test_render_skipped_variants(testing_workdir):
+    """
+    Regression test for https://github.com/conda-forge/conda-smithy/issues/1617
+    """
+    parser = argparse.ArgumentParser()
+    subparser = parser.add_subparsers()
+    init_obj = cli.Init(subparser)
+    regen_obj = cli.Regenerate(subparser)
+    _thisdir = os.path.abspath(os.path.dirname(__file__))
+    recipe = os.path.join(_thisdir, "recipes", "skip_rerenders_ok")
+    feedstock_dir = os.path.join(testing_workdir, "test-skipped-variants-feedstock")
+    args = InitArgs(
+        recipe_directory=recipe,
+        feedstock_directory=feedstock_dir,
+        temporary_directory=os.path.join(recipe, "temp"),
+    )
+    init_obj(args)
+    args = RegenerateArgs(
+        feedstock_directory=feedstock_dir,
+        feedstock_config=None,
+        commit=False,
+        no_check_uptodate=True,
+        exclusive_config_file="recipe/conda_build_config.yaml",
+        check=False,
+        temporary_directory=os.path.join(recipe, "temp"),
+    )
+    regen_obj(args)
+
+    # We skip one config out of the 2x2 matrix, so we expect three configs
+    configs = list(Path(feedstock_dir, ".ci_support").glob("*.yaml"))
+    assert len(configs) == 3
+
+
+def test_render_readme_with_v1_recipe_name(testing_workdir):
+    parser = argparse.ArgumentParser()
+    subparser = parser.add_subparsers()
+    init_obj = cli.Init(subparser)
+    regen_obj = cli.Regenerate(subparser)
+    recipe = os.path.join(_thisdir, "recipes", "iregi")
+    feedstock_dir = os.path.join(testing_workdir, "iregi-feedstock")
+    args = InitArgs(
+        recipe_directory=recipe,
+        feedstock_directory=feedstock_dir,
+        temporary_directory=os.path.join(recipe, "temp"),
+    )
+    init_obj(args)
+
+    args = RegenerateArgs(
+        feedstock_directory=feedstock_dir,
+        feedstock_config=None,
+        commit=False,
+        no_check_uptodate=True,
+        exclusive_config_file="recipe/conda_build_config.yaml",
+        check=False,
+        temporary_directory=os.path.join(recipe, "temp"),
+    )
+    regen_obj(args)
+    readme_path = os.path.join(feedstock_dir, "README.md")
+    assert os.path.exists(readme_path)
+
+    with open(readme_path) as readme_file:
+        readme = readme_file.read()
+        assert "recipe-iregi--split-green" not in readme
+        assert "`iregi-split, iregi-static` can be installed" not in readme
+
+
+@pytest.mark.parametrize("recipe_name", ["v1-multiple", "v1-single"])
+def test_render_readme_with_v1_extras(testing_workdir, recipe_name):
+    parser = argparse.ArgumentParser()
+    subparser = parser.add_subparsers()
+    init_obj = cli.Init(subparser)
+    regen_obj = cli.Regenerate(subparser)
+    _thisdir = os.path.abspath(os.path.dirname(__file__))
+    feedstock_dir = os.path.join(testing_workdir, "v1-extras-test-feedstock")
+    recipe_dir = os.path.join(testing_workdir, "recipe")
+    with open(os.path.join(_thisdir, f"recipes/extras/{recipe_name}.md")) as fh:
+        expect_readme = fh.read()
+    os.mkdir(recipe_dir)
+    cbc = os.path.join(recipe_dir, "conda_build_config.yaml")
+    with open(cbc, "w") as fh:
+        fh.write("{} # empty")
+    shutil.copy2(
+        os.path.join(_thisdir, f"recipes/extras/{recipe_name}.yaml"),
+        os.path.join(
+            recipe_dir, "recipe.yaml" if recipe_name.startswith("v1") else "meta.yaml"
+        ),
+    )
+    args = InitArgs(
+        recipe_directory=recipe_dir,
+        feedstock_directory=feedstock_dir,
+        temporary_directory=os.path.join(recipe_dir, "temp"),
+    )
+    init_obj(args)
+    args = RegenerateArgs(
+        feedstock_directory=feedstock_dir,
+        feedstock_config=None,
+        commit=False,
+        no_check_uptodate=True,
+        check=False,
+        exclusive_config_file=cbc,
+        temporary_directory=os.path.join(testing_workdir, "temp"),
+    )
+    regen_obj(args)
+    readme_path = os.path.join(feedstock_dir, "README.md")
+    assert os.path.exists(readme_path)
+    with open(readme_path) as readme_file:
+        readme = readme_file.read()
+    assert expect_readme in readme

@@ -9,7 +9,10 @@ def get_repo(path, search_parent_directories=True):
     repo = None
     try:
         import pygit2
+    except ImportError:
+        return None
 
+    try:
         if search_parent_directories:
             path = pygit2.discover_repository(path)
         if path is not None:
@@ -19,8 +22,6 @@ def get_repo(path, search_parent_directories=True):
                 no_search = pygit2.GIT_REPOSITORY_OPEN_NO_SEARCH
 
             repo = pygit2.Repository(path, no_search)
-    except ImportError:
-        pass
     except pygit2.GitError:
         pass
 
@@ -28,10 +29,9 @@ def get_repo(path, search_parent_directories=True):
 
 
 def get_repo_root(path):
-    try:
-        return get_repo(path).workdir.rstrip(os.path.sep)
-    except AttributeError:
+    if (repo := get_repo(path)) is None:
         return None
+    return repo.workdir.rstrip(os.path.sep)
 
 
 def set_exe_file(filename, set_exe=True):
@@ -39,9 +39,7 @@ def set_exe_file(filename, set_exe=True):
 
     repo = get_repo(filename)
     if repo:
-        index_path = (
-            Path(filename).resolve().relative_to(repo.workdir).as_posix()
-        )
+        index_path = Path(filename).resolve().relative_to(repo.workdir).as_posix()
         index_entry = repo.index[index_path]
         if set_exe:
             index_entry.mode |= all_execute_permissions
@@ -69,9 +67,7 @@ def write_file(filename):
 
     repo = get_repo(filename)
     if repo:
-        index_path = (
-            Path(filename).resolve().relative_to(repo.workdir).as_posix()
-        )
+        index_path = Path(filename).resolve().relative_to(repo.workdir).as_posix()
         repo.index.add(index_path)
         repo.index.write()
 
@@ -87,9 +83,7 @@ def remove_file_or_dir(filename):
 
     repo = get_repo(filename)
     if repo:
-        index_path = (
-            Path(filename).resolve().relative_to(repo.workdir).as_posix()
-        )
+        index_path = Path(filename).resolve().relative_to(repo.workdir).as_posix()
         repo.index.remove_all([f"{index_path}/**"])
         repo.index.write()
     shutil.rmtree(filename)
@@ -101,9 +95,7 @@ def remove_file(filename):
     repo = get_repo(filename)
     if repo:
         try:
-            index_path = (
-                Path(filename).resolve().relative_to(repo.workdir).as_posix()
-            )
+            index_path = Path(filename).resolve().relative_to(repo.workdir).as_posix()
             repo.index.remove(index_path)
             repo.index.write()
         except OSError:  # this is specifically "file not in index"
@@ -122,7 +114,12 @@ def copy_file(src, dst):
     getting CRLF characters added on Windows.
 
     If the file fails to be decoded with utf-8, we revert to a regular copy.
+
+    Parent directories will be created for `dst`.
     """
+    parent = os.path.dirname(dst)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     try:
         with open(src, encoding="utf-8") as fh_src:
             with open(dst, "w", encoding="utf-8", newline="\n") as fh_dst:

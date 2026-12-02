@@ -2,11 +2,22 @@
 # update the conda-forge.yml and/or the recipe/meta.yaml.
 # -*- mode: yaml -*-
 
-{%- set platformset = [] %}
+{%- set vars = namespace(store_build_artifacts=False, free_disk_space=False, create_pagefile_linux=False, create_pagefile_win=False) %}
 {%- for data in configs %}
-  {%- set pfarchless = data.build_platform.split('-')[0] %}
-  {%- if pfarchless not in platformset %}
-    {%- do platformset.append(pfarchless) %}
+  {%- if data.store_build_artifacts %}
+    {%- set vars.store_build_artifacts = True %}
+  {%- endif %}
+  {%- if data.free_disk_space != "skip" %}
+    {%- set vars.free_disk_space = True %}
+  {%- endif %}
+  {%- if data.gha_os == "ubuntu" and data.pagefile_size > 0 %}
+    {%- set vars.create_pagefile_linux = True %}
+  {%- endif %}
+  {%- if data.gha_os == "windows" and data.pagefile_size > 0 %}
+    {%- set vars.create_pagefile_win = True %}
+  {%- endif %}
+  {%- if data.gha_os == "windows" and data.resize_partitions %}
+    {%- set vars.resize_win_partitions = True %}
   {%- endif %}
 {%- endfor %}
 
@@ -42,114 +53,138 @@ jobs:
         include:
         {%- for data in configs %}
           - CONFIG: {{ data.config_name }}
-        {%- if github_actions.store_build_artifacts %}
-            SHORT_CONFIG: {{ data.short_config_name }}
+        {%- if data.store_build_artifacts %}
+            CONFIG_SHORT: {{ data.config_name_short }}
         {%- endif %}
-            UPLOAD_PACKAGES: {{ data.upload }}
-            os: {{ data.gha_os }}
-            runs_on: {{ data.gha_runs_on }}
         {%- if data.build_platform.startswith("linux") %}
             DOCKER_IMAGE: {{ data.config["docker_image"][-1] }}
-          {%- if data.gha_with_gpu %}
-            CONDA_FORGE_DOCKER_RUN_ARGS: "--gpus all"
-          {%- endif %}
         {%- endif %}
+            STORE_BUILD_ARTIFACTS: {{ data.store_build_artifacts is true }}
+            UPLOAD_PACKAGES: {{ data.upload }}
+        {%- if data.build_platform.startswith("win") %}
+            build_platform: {{ data.build_platform }}
+        {%- endif %}
+            build_workspace_dir: {{ data.build_workspace_dir }}
+            docker_run_args: {{ data.docker_run_args }}
+            free_disk_space: {{ data.free_disk_space }}
+            os: {{ data.gha_os }}
+            pagefile_size: {{ data.pagefile_size }}
+            resize_partitions: {{ data.resize_partitions }}
+            runs_on: {{ data.gha_runs_on }}
+            tools_install_dir: {{ data.tools_install_dir }}
         {%- endfor %}
     steps:
-{%- if github_actions.free_disk_space %}
-
-    - name: Manage disk space
-      if: matrix.os == 'ubuntu'
-      run: |
-{%- if (github_actions.free_disk_space == true) or ('cache' in github_actions.free_disk_space) %}
-        sudo mkdir -p /opt/empty_dir || true
-        for d in \
-                 /opt/ghc \
-                 /opt/hostedtoolcache \
-                 /usr/lib/jvm \
-                 /usr/local/.ghcup \
-                 /usr/local/lib/android \
-                 /usr/local/share/powershell \
-                 /usr/share/dotnet \
-                 /usr/share/swift \
-                 ; do
-          sudo rsync --stats -a --delete /opt/empty_dir/ $d || true
-        done
-{%- endif %}
-{%- if (github_actions.free_disk_space == true) or ('apt' in github_actions.free_disk_space) %}
-        sudo apt-get purge -y -f firefox \
-                                 google-chrome-stable \
-                                 microsoft-edge-stable
-        sudo apt-get autoremove -y >& /dev/null
-        sudo apt-get autoclean -y >& /dev/null
-{%- endif %}
-{%- if (github_actions.free_disk_space is iterable) and ('docker' in github_actions.free_disk_space) %}
-        sudo docker image prune --all --force
-{%- endif %}
-        df -h
-{%- endif %}
 
     - name: Checkout code
-      uses: actions/checkout@0ad4b8fadaa221de15dcec353f45205ec38ea70b # v4.1.4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 {%- if clone_depth is not none %}
       with:
         fetch-depth: {{ clone_depth }}
 {%- endif %}
+{%- if vars.free_disk_space %}
+
+    - name: Manage disk space
+      env:
+        FREE_DISK_SPACE: {% raw %}${{ matrix.free_disk_space }}{% endraw %}
+        OS: {% raw %}${{ matrix.os }}{% endraw %}
+      shell: bash
+      run: |
+        .scripts/free_disk_space.sh "${FREE_DISK_SPACE}"
+{%- endif %}
+{%- if vars.create_pagefile_linux %}
+
+    - name: Configure page file on Linux
+      if: matrix.os == 'ubuntu' && matrix.pagefile_size > 0
+      shell: bash
+      env:
+        PAGEFILE_SIZE: {% raw %}${{ matrix.pagefile_size }}{% endraw %}
+        GHA_RUNS_ON: {% raw %}${{ join(matrix.runs_on, ' ') }}{% endraw %}
+      run: |
+        .scripts/create_pagefile.sh "${PAGEFILE_SIZE}"
+
+{%- endif %}
+{%- if vars.create_pagefile_win %}
+    - name: Configure page file on Windows
+      if: matrix.os == 'windows' && matrix.pagefile_size > 0
+      shell: cmd
+      env:
+        CONDA_BLD_PATH: {% raw %}${{ matrix.build_workspace_dir }}{% endraw %}
+        PAGEFILE_SIZE: {% raw %}${{ matrix.pagefile_size }}{% endraw %}
+      run: |
+        call ".scripts\create_pagefile.bat" %PAGEFILE_SIZE%
+
+{%- endif %}
+    - name: Configure binfmt_misc
+      if: matrix.os == 'ubuntu'
+      shell: bash
+      run: |
+        if [[ "$(uname -m)" == "x86_64" ]]; then
+          docker run --rm --privileged multiarch/qemu-user-static:register --reset --credential yes
+        elif [[ "$(uname -m)" == "aarch64" ]]; then
+          docker run --rm --privileged --entrypoint /opt/docker/bin/register-binfmt {% raw %}${{ matrix.DOCKER_IMAGE }}{% endraw %} aarch64
+        fi
 
     - name: Build on Linux
+      id: build-linux
       if: matrix.os == 'ubuntu'
       env:
-        CONFIG: {% raw %}${{ matrix.CONFIG }}{% endraw %}
-        UPLOAD_PACKAGES: {% raw %}${{ matrix.UPLOAD_PACKAGES }}{% endraw %}
-        DOCKER_IMAGE: {% raw %}${{ matrix.DOCKER_IMAGE }}{% endraw %}
         CI: github_actions
+        CONDA_BLD_PATH: {% raw %}${{ matrix.build_workspace_dir }}{% endraw %}
+        CONDA_FORGE_DOCKER_RUN_ARGS: {% raw %}${{ matrix.docker_run_args }}{% endraw %}
+        CONFIG: {% raw %}${{ matrix.CONFIG }}{% endraw %}
+        MINIFORGE_HOME: {% raw %}${{ matrix.tools_install_dir }}{% endraw %}
+        DOCKER_IMAGE: {% raw %}${{ matrix.DOCKER_IMAGE }}{% endraw %}
 {%- if upload_on_branch %}
         UPLOAD_ON_BRANCH: {{ upload_on_branch }}
 {%- endif %}
-{%- if docker.run_args is defined %}
-        CONDA_FORGE_DOCKER_RUN_ARGS: "{{ docker.run_args }} {% raw %}${{ matrix.CONDA_FORGE_DOCKER_RUN_ARGS }}{% endraw %}"
-{%- else %}
-        CONDA_FORGE_DOCKER_RUN_ARGS: "{% raw %}${{ matrix.CONDA_FORGE_DOCKER_RUN_ARGS }}{% endraw %}"
-{%- endif %}
+        UPLOAD_PACKAGES: {% raw %}${{ matrix.UPLOAD_PACKAGES }}{% endraw %}
+        RATTLER_BUILD_COLOR: always
+        RATTLER_BUILD_ENABLE_GITHUB_INTEGRATION: 'true'
 {%- for secret in secrets %}
         {{ secret }}: {% raw %}${{{% endraw %} secrets.{{ secret }} {% raw %}}}{% endraw %}
 {%- endfor %}
       shell: bash
       run: |
-        echo "::group::Configure binfmt_misc"
-        docker run --rm --privileged multiarch/qemu-user-static:register --reset --credential yes
+        export CONDA_BLD_PATH="${CONDA_BLD_PATH/#~/${HOME}}"
+        export FEEDSTOCK_NAME="$(basename $GITHUB_REPOSITORY)"
+        export GIT_BRANCH="${GITHUB_REF_NAME}"
+        export MINIFORGE_HOME="${MINIFORGE_HOME/#~/${HOME}}"
         export flow_run_id="github_$GITHUB_RUN_ID"
         export remote_url="https://github.com/$GITHUB_REPOSITORY"
         export sha="$GITHUB_SHA"
-        export FEEDSTOCK_NAME="$(basename $GITHUB_REPOSITORY)"
-        export GIT_BRANCH="$(basename $GITHUB_REF)"
         if [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then
           export IS_PR_BUILD="True"
         else
           export IS_PR_BUILD="False"
         fi
-        echo "::endgroup::"
         ./.scripts/run_docker_build.sh
 
     - name: Build on macOS
+      id: build-macos
       if: matrix.os == 'macos'
       env:
-        CONFIG: {% raw %}${{ matrix.CONFIG }}{% endraw %}
-        UPLOAD_PACKAGES: {% raw %}${{ matrix.UPLOAD_PACKAGES }}{% endraw %}
         CI: github_actions
+        CONDA_BLD_PATH: {% raw %}${{ matrix.build_workspace_dir }}{% endraw %}
+        CONFIG: {% raw %}${{ matrix.CONFIG }}{% endraw %}
+        MINIFORGE_HOME: {% raw %}${{ matrix.tools_install_dir }}{% endraw %}
 {%- if upload_on_branch %}
         UPLOAD_ON_BRANCH: {{ upload_on_branch }}
 {%- endif %}
+        UPLOAD_PACKAGES: {% raw %}${{ matrix.UPLOAD_PACKAGES }}{% endraw %}
+        RATTLER_BUILD_COLOR: always
+        RATTLER_BUILD_ENABLE_GITHUB_INTEGRATION: 'true'
 {%- for secret in secrets %}
         {{ secret }}: {% raw %}${{{% endraw %} secrets.{{ secret }} {% raw %}}}{% endraw %}
 {%- endfor %}
       shell: bash
       run: |
+        export CONDA_BLD_PATH="${CONDA_BLD_PATH/#~/${HOME}}"
+        export FEEDSTOCK_NAME="$(basename $GITHUB_REPOSITORY)"
+        export GIT_BRANCH="${GITHUB_REF_NAME}"
+        export MINIFORGE_HOME="${MINIFORGE_HOME/#~/${HOME}}"
         export flow_run_id="github_$GITHUB_RUN_ID"
         export remote_url="https://github.com/$GITHUB_REPOSITORY"
         export sha="$GITHUB_SHA"
-        export FEEDSTOCK_NAME="$(basename $GITHUB_REPOSITORY)"
-        export GIT_BRANCH="$(basename $GITHUB_REF)"
         if [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then
           export IS_PR_BUILD="True"
         else
@@ -163,8 +198,37 @@ jobs:
       run: |
         choco install {{ choco_pkg }} -fdv -y --debug
 {% endfor %}
+{%- if vars.resize_win_partitions %}
+
+    # https://github.com/aktech/cirun-azure-resize-disk
+    - name: Resize all partitions to maximum
+      if: matrix.os == 'windows' && matrix.resize_partitions
+      shell: pwsh
+      run: |
+        Write-Output "=== RESIZING PARTITIONS ==="
+        $disks = Get-Disk | Where-Object PartitionStyle -ne 'RAW'
+
+        foreach ($disk in $disks) {
+            $partitions = Get-Partition -DiskNumber $disk.Number
+            foreach ($partition in $partitions) {
+                try {
+                    $size = Get-PartitionSupportedSize -DiskNumber $disk.Number -PartitionNumber $partition.PartitionNumber
+                    if ($partition.Size -lt $size.SizeMax) {
+                        Write-Output "Resizing Disk $($disk.Number) Partition $($partition.PartitionNumber) from $($partition.Size) to $($size.SizeMax)"
+                        Resize-Partition -DiskNumber $disk.Number -PartitionNumber $partition.PartitionNumber -Size $size.SizeMax -Verbose
+                    } else {
+                        Write-Output "Disk $($disk.Number) Partition $($partition.PartitionNumber) already at max size ($($partition.Size))"
+                    }
+                } catch {
+                    Write-Warning "Failed resizing Disk $($disk.Number) Partition $($partition.PartitionNumber): $_"
+                }
+            }
+        }
+{%- endif %}
 
     - name: Build on windows
+      id: build-windows
+      if: matrix.os == 'windows'
       shell: cmd
       run: |
         set "flow_run_id=github_%GITHUB_RUN_ID%"
@@ -172,70 +236,111 @@ jobs:
         set "sha=%GITHUB_SHA%"
         call ".scripts\run_win_build.bat"
       env:
-        MINIFORGE_HOME: D:\Miniforge
-        PYTHONUNBUFFERED: 1
-        CONFIG: {% raw %}${{ matrix.CONFIG }}{% endraw %}
+        {#- BUILD_PLATFORM needed to distinguish emulated/native builds #}
+        BUILD_PLATFORM: {% raw %}${{ matrix.build_platform }}{% endraw %}
         CI: github_actions
-        UPLOAD_PACKAGES: {% raw %}${{ matrix.UPLOAD_PACKAGES }}{% endraw %}
+        CONDA_BLD_PATH: {% raw %}${{ matrix.build_workspace_dir }}{% endraw %}
+        CONFIG: {% raw %}${{ matrix.CONFIG }}{% endraw %}
+        MINIFORGE_HOME: {% raw %}${{ matrix.tools_install_dir }}{% endraw %}
+        PYTHONUNBUFFERED: 1
 {%- if upload_on_branch %}
         UPLOAD_ON_BRANCH: {{ upload_on_branch }}
 {%- endif %}
+        UPLOAD_PACKAGES: {% raw %}${{ matrix.UPLOAD_PACKAGES }}{% endraw %}
+        RATTLER_BUILD_COLOR: always
+        RATTLER_BUILD_ENABLE_GITHUB_INTEGRATION: 'true'
 {%- for secret in secrets %}
         {{ secret }}: {% raw %}${{{% endraw %} secrets.{{ secret }} {% raw %}}}{% endraw %}
 {%- endfor %}
-      if: matrix.os == 'windows'
+{%- if vars.store_build_artifacts %}
 
-{%- if github_actions.store_build_artifacts %}
+    - name: Determine build outcome
+      # this is to merge the status of the linux/osx/win builds into
+      # something we can easily reuse during artefact generation
+      id: determine-status
+      if: {% raw %}${{ always() }}{% endraw %}
+      shell: bash
+      env:
+        OS: {% raw %}${{ matrix.os }}{% endraw %}
+      run: |
+        if [[ "$OS" == "ubuntu" ]]; then
+          STATUS={% raw %}${{ steps.build-linux.outcome }}{% endraw %}
+        elif [[ "$OS" == "macos" ]]; then
+          STATUS={% raw %}${{ steps.build-macos.outcome }}{% endraw %}
+        elif [[ "$OS" == "windows" ]]; then
+          STATUS={% raw %}${{ steps.build-windows.outcome }}{% endraw %}
+        fi
+        if [ -z "$STATUS" ]; then
+          # steps that never ran will have empty status
+          STATUS="cancelled"
+        fi
+        echo "status=$STATUS" >> $GITHUB_OUTPUT
+
     - name: Prepare conda build artifacts
+      continue-on-error: true
       id: prepare-artifacts
       shell: bash
-      if: {% raw %}${{ always() }}{% endraw %}
+      # we do not want to trigger artefact creation if the build was cancelled
+      if: {% raw %}${{ always() && steps.determine-status.outputs.status != 'cancelled' && matrix.STORE_BUILD_ARTIFACTS }}{% endraw %}
       env:
+        CI: github_actions
+        CONDA_BLD_PATH: {% raw %}${{ matrix.build_workspace_dir }}{% endraw %}
         CONFIG: {% raw %}${{ matrix.CONFIG }}{% endraw %}
-        SHORT_CONFIG: {% raw %}${{ matrix.SHORT_CONFIG }}{% endraw %}
+        CONFIG_SHORT: {% raw %}${{ matrix.CONFIG_SHORT }}{% endraw %}
+        JOB_STATUS: {% raw %}${{ steps.determine-status.outputs.status }}{% endraw %}
+        MINIFORGE_HOME: {% raw %}${{ matrix.tools_install_dir }}{% endraw %}
         OS: {% raw %}${{ matrix.os }}{% endraw %}
-        MINIFORGE_HOME_WIN: D:\Miniforge
       run: |
-        export CI=github_actions
-        export CI_RUN_ID=$GITHUB_RUN_ID
-        export FEEDSTOCK_NAME="$(basename $GITHUB_REPOSITORY)"
         export ARTIFACT_STAGING_DIR="$GITHUB_WORKSPACE"
-        if [ $OS == "macos" ]; then
-          export CONDA_BLD_DIR="${MINIFORGE_HOME:-${HOME}/miniforge3}/conda-bld"
-        elif [ $OS == "windows" ]; then
-          export CONDA_BLD_DIR="${MINIFORGE_HOME_WIN//\\//}/conda-bld"
-        else
-          export CONDA_BLD_DIR="build_artifacts"
-        fi
-        # Archive everything in CONDA_BLD_DIR except environments
-        # Archive the CONDA_BLD_DIR environments only when the job fails
+        export CI_RUN_ID=$GITHUB_RUN_ID
+        export CONDA_BLD_PATH="${CONDA_BLD_PATH/#~/${HOME}}"
+        export FEEDSTOCK_NAME="$(basename $GITHUB_REPOSITORY)"
+        export MINIFORGE_HOME="${MINIFORGE_HOME/#~/${HOME}}"
+        # Archive everything in CONDA_BLD_PATH except environments
+        # Archive the CONDA_BLD_PATH environments only when the job fails
         # Use different prefix for successful and failed build artifacts
         # so random failures don't prevent rebuilds from creating artifacts.
-        JOB_STATUS="{% raw %}${{ job.status }}{% endraw %}"
         if [ $JOB_STATUS == "failure" ]; then
-          export BLD_ARTIFACT_PREFIX="conda_artifacts"
+          export BLD_ARTIFACT_PREFIX="conda_pkgs_failed"
           export ENV_ARTIFACT_PREFIX="conda_envs"
+          export WRK_ARTIFACT_PREFIX="conda_work"
         else
           export BLD_ARTIFACT_PREFIX="conda_pkgs"
         fi
-        ./.scripts/create_conda_build_artifacts.sh
-      continue-on-error: true
+        if [ $OS == "windows" ]; then
+          pwsh -Command ". '.scripts/create_conda_build_artifacts.bat'"
+        else
+          ./.scripts/create_conda_build_artifacts.sh
+        fi
 
     - name: Store conda build artifacts
-      uses: actions/upload-artifact@6f51ac03b9356f520e9adb1b1b7802705f340c2b # v4.5.0
-      if: {% raw %}${{ always() && steps.prepare-artifacts.outcome == 'success' }}{% endraw %}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: {% raw %}${{ always() && steps.prepare-artifacts.outcome == 'success' && steps.prepare-artifacts.outputs.BLD_ARTIFACT_PATH != '' }}{% endraw %}
       with:
         name: {% raw %}${{ steps.prepare-artifacts.outputs.BLD_ARTIFACT_NAME }}{% endraw %}
         path: {% raw %}${{ steps.prepare-artifacts.outputs.BLD_ARTIFACT_PATH }}{% endraw %}
         retention-days: {{ github_actions.artifact_retention_days }}
+        archive: false
+      continue-on-error: true
+
+    - name: Store conda work directory artifacts
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: {% raw %}${{ always() && steps.prepare-artifacts.outcome == 'success' && steps.prepare-artifacts.outputs.WRK_ARTIFACT_PATH != '' }}{% endraw %}
+      with:
+        name: {% raw %}${{ steps.prepare-artifacts.outputs.WRK_ARTIFACT_NAME }}{% endraw %}
+        path: {% raw %}${{ steps.prepare-artifacts.outputs.WRK_ARTIFACT_PATH }}{% endraw %}
+        retention-days: {{ github_actions.artifact_retention_days }}
+        archive: false
       continue-on-error: true
 
     - name: Store conda build environment artifacts
-      uses: actions/upload-artifact@6f51ac03b9356f520e9adb1b1b7802705f340c2b # v4.5.0
-      if: {% raw %}${{ failure() && steps.prepare-artifacts.outcome == 'success' }}{% endraw %}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # only relevant if build failed, see above
+      if: {% raw %}${{ always() && steps.prepare-artifacts.outcome == 'success' && steps.prepare-artifacts.outputs.ENV_ARTIFACT_PATH != '' }}{% endraw %}
       with:
         name: {% raw %}${{ steps.prepare-artifacts.outputs.ENV_ARTIFACT_NAME }}{% endraw %}
         path: {% raw %}${{ steps.prepare-artifacts.outputs.ENV_ARTIFACT_PATH }}{% endraw %}
         retention-days: {{ github_actions.artifact_retention_days }}
+        archive: false
       continue-on-error: true
 {%- endif %}

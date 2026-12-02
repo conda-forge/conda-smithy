@@ -1,12 +1,15 @@
+from __future__ import annotations
+
 import copy
+import inspect
 import os
 import re
-import sys
 import time
-from collections.abc import Mapping, Sequence
-from functools import lru_cache
+import tomllib
+from collections.abc import Generator, Iterable, Mapping, Sequence
+from functools import lru_cache, wraps
 from glob import glob
-from typing import Optional, Union
+from typing import Any, Optional, Union
 
 import requests
 from conda.models.version import InvalidVersionSpec, VersionOrder
@@ -15,11 +18,12 @@ from conda_build.metadata import (
 )
 from rattler_build_conda_compat import loader as rattler_loader
 from rattler_build_conda_compat.recipe_sources import get_all_sources
+from requests.exceptions import Timeout
 
-if sys.version_info[:2] < (3, 11):
-    import tomli as tomllib
-else:
-    import tomllib
+from conda_smithy.deprecations import deprecated
+from conda_smithy.linter import messages as msg
+from conda_smithy.linter.messages.base import LinterMessage
+from conda_smithy.utils import get_yaml
 
 FIELDS = copy.deepcopy(_CONDA_BUILD_FIELDS)
 
@@ -71,32 +75,69 @@ VALID_PYTHON_BUILD_BACKENDS = [
     "maturin",
     "jupyter_packaging",
     "whey",
+    "uv-build",
+    "pbr",
 ]
 
 
-def get_section(parent, name, lints, recipe_version: int = 0):
+# TODO: Remove structured_lints arg here and below, once we have proper schema check in place.
+def _get_section(
+    parent: dict,
+    name: str,
+    structured_lints: list[LinterMessage],
+    recipe_version: int = 0,
+) -> dict:
     if recipe_version == 0:
-        return get_meta_section(parent, name, lints)
+        return _get_meta_section(parent, name, structured_lints)
     elif recipe_version == 1:
         return get_recipe_v1_section(parent, name)
     else:
         raise ValueError(f"Unknown recipe version: {recipe_version}")
 
 
-def get_meta_section(parent, name, lints):
+@deprecated(
+    "2026.11",
+    "2027.2",
+    addendum="Internal utility function.",
+)
+def get_section(parent, name, lints, recipe_version: int = 0) -> dict:
+    structured_lints = []
+    ret = _get_section(parent, name, structured_lints, recipe_version)
+    lints.extend(x.as_string() for x in structured_lints)
+    return ret
+
+
+def _get_meta_section(
+    parent: dict, name: str, structured_lints: list[LinterMessage]
+) -> dict:
     if name == "source":
-        return get_list_section(parent, name, lints, allow_single=True)
+        return _get_list_section(parent, name, structured_lints, allow_single=True)
     elif name == "outputs":
-        return get_list_section(parent, name, lints)
+        return _get_list_section(parent, name, structured_lints)
 
     section = parent.get(name, {})
     if not isinstance(section, Mapping):
-        lints.append(
-            f'The "{name}" section was expected to be a dictionary, but '
-            f"got a {type(section).__name__}."
+        structured_lints.append(
+            msg.r.SectionHasInvalidType(
+                name=name,
+                section_type=type(section).__name__,
+                allowed_types=["dictionary"],
+            )
         )
         section = {}
     return section
+
+
+@deprecated(
+    "2026.11",
+    "2027.2",
+    addendum="Internal utility function.",
+)
+def get_meta_section(parent, name, lints):
+    structured_lints = []
+    ret = _get_meta_section(parent, name, structured_lints)
+    lints.extend(x.as_string() for x in structured_lints)
+    return ret
 
 
 def get_recipe_v1_section(meta, name) -> Union[dict, list[dict]]:
@@ -111,21 +152,39 @@ def get_recipe_v1_section(meta, name) -> Union[dict, list[dict]]:
     return meta.get(name, {})
 
 
-def get_list_section(parent, name, lints, allow_single=False):
+def _get_list_section(
+    parent: dict,
+    name: str,
+    structured_lints: list[LinterMessage],
+    allow_single: bool = False,
+) -> list:
     section = parent.get(name, [])
     if allow_single and isinstance(section, Mapping):
         return [section]
     elif isinstance(section, Sequence) and not isinstance(section, str):
         return section
     else:
-        msg = 'The "{}" section was expected to be a {}list, but got a {}.{}.'.format(
-            name,
-            "dictionary or a " if allow_single else "",
-            type(section).__module__,
-            type(section).__name__,
+        section_type = f"{type(section).__module__}.{type(section).__name__}"
+        structured_lints.append(
+            msg.r.SectionHasInvalidType(
+                name=name,
+                section_type=section_type,
+                allowed_types=["dictionary", "list"] if allow_single else ["list"],
+            )
         )
-        lints.append(msg)
         return [{}]
+
+
+@deprecated(
+    "2026.11",
+    "2027.2",
+    addendum="Internal utility function.",
+)
+def get_list_section(parent, name, lints, allow_single=False):
+    structured_lints = []
+    ret = _get_list_section(parent, name, structured_lints, allow_single)
+    lints.extend(x.as_string() for x in structured_lints)
+    return ret
 
 
 def find_local_config_file(recipe_dir: str, filename: str) -> Optional[str]:
@@ -159,9 +218,7 @@ def is_selector_line(
     if m:
         if only_in_comment and not m.group(2):
             return False
-        nouns = {
-            w for w in m.group(3).split() if w not in ("not", "and", "or")
-        }
+        nouns = {w for w in m.group(3).split() if w not in ("not", "and", "or")}
         allowed_nouns = (
             {"win", "linux", "osx", "unix"} if allow_platforms else set()
         ) | allow_keys
@@ -195,86 +252,241 @@ def jinja_lines(lines):
             yield line, i
 
 
-def _lint_recipe_name(recipe_name: str) -> Optional[str]:
-    wrong_recipe_name = "Recipe name has invalid characters. only lowercase alpha, numeric, underscores, hyphens and dots allowed"
-
+def _lint_recipe_name_str(
+    recipe_name: str, recipe_version: int
+) -> Generator[LinterMessage]:
+    # Avoid false positives if the recipe is using variables
+    # from conda_build_config.yaml.
+    # https://github.com/conda-forge/conda-smithy/issues/2224
+    if recipe_version == 1 and "${{" in recipe_name:
+        return
     if re.match(r"^[a-z0-9_\-.]+$", recipe_name) is None:
-        return wrong_recipe_name
-
-    return None
+        yield msg.r.InvalidPackageName()
 
 
-def _lint_package_version(version: Optional[str]) -> Optional[str]:
-    no_package_version = "Package version is missing."
-    invalid_version = "Package version {ver} doesn't match conda spec: {err}"
-
+# TODO: when we remove deprecated lint functions, let's redo this into a single lint.
+def _lint_package_version_str(version: Optional[str]) -> Generator[LinterMessage]:
     if version is None:
-        return no_package_version
+        yield msg.r.MissingVersion()
 
     ver = str(version)
+
+    if "${{" in ver:
+        # version is templatised. skip the lint
+        return
+
     try:
         VersionOrder(ver)
     except InvalidVersionSpec as e:
-        return invalid_version.format(ver=ver, err=e)
+        yield msg.r.InvalidVersion(version=ver, error=str(e))
 
 
-def load_linter_toml_metdata():
-    # ensure we refresh the cache every hour
-    ttl = 3600
-    time_salt = int(time.time() / ttl)
-    return load_linter_toml_metdata_internal(time_salt)
+PINNING_FEEDSTOCK_RAW = (
+    "https://raw.githubusercontent.com/conda-forge/conda-forge-pinning-feedstock/main"
+)
 
 
-@lru_cache(maxsize=1)
-def load_linter_toml_metdata_internal(time_salt):
-    hints_toml_url = "https://raw.githubusercontent.com/conda-forge/conda-forge-pinning-feedstock/main/recipe/linter_hints/hints.toml"
-    hints_toml_req = requests.get(hints_toml_url)
-    if hints_toml_req.status_code != 200:
+# cache size should be >= number of urls in use; old epochs are never needed again
+@lru_cache(maxsize=5)
+def _try_fetch_url_content(url: str, epoch_hour: int) -> Optional[str]:
+    """private helper for _try_fetch_url_content_cached"""
+    try:
+        payload = requests.get(url, timeout=5)
+    except Timeout:
+        return None
+    if payload.status_code != 200:
         # too bad, but not important enough to throw an error;
         # linter will rerun on the next commit anyway
         return None
-    hints_toml_str = hints_toml_req.content.decode("utf-8")
+    return payload.content.decode("utf-8")
+
+
+def _try_fetch_url_content_cached(url: str) -> Optional[str]:
+    """self-limited to update only once per hour"""
+    epoch_hour = int(time.time() / 3600)  # time.time() is in seconds
+    return _try_fetch_url_content(url, epoch_hour)
+
+
+def load_linter_toml_metadata():
+    url = f"{PINNING_FEEDSTOCK_RAW}/recipe/linter_hints/hints.toml"
+    if (hints_toml_str := _try_fetch_url_content_cached(url)) is None:
+        return None
     return tomllib.loads(hints_toml_str)
+
+
+def get_global_pinning_python_min() -> Optional[str]:
+    """The default `python_min` from conda-forge's global pinning, as a
+    string, or None if it cannot be fetched."""
+    url = f"{PINNING_FEEDSTOCK_RAW}/recipe/conda_build_config.yaml"
+    if (pinning_yaml := _try_fetch_url_content_cached(url)) is None:
+        return None
+    python_min = get_yaml().load(pinning_yaml).get("python_min")
+    if isinstance(python_min, Sequence) and not isinstance(python_min, str):
+        # the first entry is the default; later entries are platform
+        # exceptions gated by selector comments (e.g. win-arm64)
+        python_min = python_min[0] if python_min else None
+    return str(python_min) if python_min is not None else None
 
 
 def flatten_v1_if_else(requirements: list[str | dict] | str) -> list[str]:
     flattened_requirements = []
     for req in requirements:
-        if isinstance(req, dict):
+        if isinstance(req, Mapping):
+            # A mapping that is not an `if`/`then` conditional, or one whose `then`
+            # is missing, is malformed. Skip it so the rest of the recipe still gets
+            # linted; raising here loses every other lint for the whole recipe.
+            if "then" not in req:
+                continue
+            then = req["then"]
             flattened_requirements.extend(
-                flatten_v1_if_else(req["then"])
-                if isinstance(req["then"], list)
-                else [req["then"]]
+                flatten_v1_if_else(then) if isinstance(then, list) else [then]
             )
+            otherwise = req.get("else", [])
             flattened_requirements.extend(
-                flatten_v1_if_else(req.get("else", []))
-                if isinstance(req.get("else", []), list)
-                else [req["else"]]
+                flatten_v1_if_else(otherwise)
+                if isinstance(otherwise, list)
+                else [otherwise]
             )
-        else:
+        elif req is not None:
+            # A conditional that resolves to nothing (an `if` with no `then`) is
+            # rendered as None. The declared return type is list[str], so drop it
+            # here rather than letting every consumer guard against None.
             flattened_requirements.append(req)
     return flattened_requirements
 
 
-def get_all_test_requirements(
-    meta: dict, lints: list[str], recipe_version: int
+def _get_all_test_requirements(
+    meta: dict, structured_lints: list[LinterMessage], recipe_version: int
 ) -> list[str]:
     if recipe_version == 1:
-        test_section = get_section(meta, "tests", lints, recipe_version)
+        test_section = _get_section(meta, "tests", structured_lints, recipe_version)
         test_reqs = []
         for test_element in test_section:
-            test_reqs += (test_element.get("requirements") or {}).get(
-                "run"
-            ) or []
+            # `tests` written as a mapping, or an entry written as a bare string,
+            # both iterate to something without `.get`. Skip rather than raise.
+            if not isinstance(test_element, Mapping):
+                continue
+            test_reqs += (test_element.get("requirements") or {}).get("run") or []
 
-            if "python" in test_element:
-                if test_element["python"].get("python_version") is not None:
-                    test_reqs.append(
-                        f"python {test_element['python']['python_version']}"
-                    )
+            python_element = test_element.get("python")
+            if isinstance(python_element, Mapping):
+                py_version = python_element.get("python_version")
+
+                if isinstance(py_version, str):
+                    py_version = [py_version]
+
+                if isinstance(py_version, list):
+                    test_reqs += [f"python {pv}" for pv in py_version]
                 else:
                     test_reqs.append("python")
     else:
-        test_section = get_section(meta, "test", lints, recipe_version)
+        test_section = _get_section(meta, "test", structured_lints, recipe_version)
         test_reqs = test_section.get("requires") or []
     return test_reqs
+
+
+@deprecated(
+    "2026.11",
+    "2027.2",
+    addendum="Internal utility function.",
+)
+def get_all_test_requirements(
+    meta: dict, lints: list[str], recipe_version: int
+) -> list[str]:
+    structured_lints = []
+    ret = _get_all_test_requirements(meta, structured_lints, recipe_version)
+    lints.extend(x.as_string() for x in structured_lints)
+    return ret
+
+
+def get_version_independent(
+    build_section: dict[str, Any], language: str, recipe_version: int
+) -> bool:
+    version_independent = False
+    if language == "python":
+        if recipe_version == 1:
+            version_independent = build_section.get(language, {}).get(
+                "version_independent", False
+            )
+        else:
+            version_independent = build_section.get(
+                f"{language}_version_independent", False
+            )
+    return version_independent
+
+
+def split_lints_hints(
+    lints_and_hints: Iterable[LinterMessage],
+) -> tuple[list[LinterMessage], list[LinterMessage]]:
+    """Split an iterable of ``LinterMessage``s into lists of lints and hints"""
+    lints = []
+    hints = []
+    for lint_or_hint in lints_and_hints:
+        if lint_or_hint.kind == "lint":
+            lints.append(lint_or_hint)
+        elif lint_or_hint.kind == "hint":
+            hints.append(lint_or_hint)
+        else:
+            assert False, f"{lint_or_hint} neither lint or hint"
+    return lints, hints
+
+
+def _wrap_lint(
+    func, *, lints: bool = True, hints: bool = False, args_after_lints_hints: int = 0
+):
+    @deprecated(
+        "2026.11",
+        "2027.2",
+        prefix=f"{func.__module__}.{func.__qualname__.lstrip('_')}",
+        addendum="Please use 'conda_smithy.lint_recipe.lint_recipe' to get all the lints and hints for a recipe.",
+    )
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        # Determine the position where "hints" used to be based on the total
+        # number of positional arguments.
+        wrapped_sig = inspect.signature(func)
+        params = list(wrapped_sig.parameters.values())
+        assert all(
+            param.kind in (param.POSITIONAL_ONLY, param.POSITIONAL_OR_KEYWORD)
+            for param in params
+        )
+        lints_pos = len(params) - args_after_lints_hints
+        if hints:
+            params.insert(
+                lints_pos,
+                inspect.Parameter(
+                    "hints",
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                    annotation=list[str],
+                ),
+            )
+        if lints:
+            params.insert(
+                lints_pos,
+                inspect.Parameter(
+                    "lints",
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                    annotation=list[str],
+                ),
+            )
+        legacy_sig = wrapped_sig.replace(parameters=params)
+        bound_args = legacy_sig.bind(*args, **kwargs)
+        if lints:
+            lints_list = bound_args.arguments.pop("lints")
+        if hints:
+            hints_list = bound_args.arguments.pop("hints")
+        lints_found, hints_found = split_lints_hints(
+            func(*bound_args.args, **bound_args.kwargs)
+        )
+        if lints:
+            lints_list.extend(x.as_string() for x in lints_found)
+        if hints:
+            hints_list.extend(x.as_string() for x in hints_found)
+
+    return wrapper
+
+
+def _wrap_hint(func, *, args_after_hints: int = 0):
+    return _wrap_lint(
+        func, lints=False, hints=True, args_after_lints_hints=args_after_hints
+    )

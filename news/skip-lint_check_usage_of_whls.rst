@@ -1,6 +1,6 @@
 **Added:**
 
-* Linter: Report hint if some of the requirements in a ``meta.yaml`` recipe are not using space-separated ``MatchSpec`` syntax. (#2232)
+* ``linter.skip`` now accepts ``lint_check_usage_of_whls`` to skip this check. (#2748)
 
 **Changed:**
 

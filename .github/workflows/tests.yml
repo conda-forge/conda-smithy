@@ -15,32 +15,50 @@ defaults:
 
 jobs:
   tests:
-    name: tests
+    name: ${{ matrix.name }}
     runs-on: "ubuntu-latest"
+    strategy:
+      matrix:
+        include:
+          - name: tests
+          # Preserve quotes to prevent shell interpretation
+          - name: tests with conda-forge-feedstock-ops
+            extra-deps: "'conda-forge-feedstock-ops>=0.20.2'"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      - name: Configure git user
+        run: |
+          git config --global user.email "smithy@smithy.smithy"
+          git config --global user.name "smithy"
+
       - name: Set up Conda env
-        uses: mamba-org/setup-micromamba@068f1ab4b37ed9b3d9f73da7db90a0cda0a48d29
+        uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
         with:
           environment-file: environment.yml
-          micromamba-version: 1.5.12-0
+          micromamba-version: 2.10.0-0
           cache-environment: true
           create-args: >-
-            python=3.11
             coverage
             coveralls
-            conda-recipe-manager>=0.4.1
-            conda-souschef
-            conda-forge-tick
 
       - name: install conda-smithy
         run: |
-          conda uninstall --force --yes conda-smithy
           python -m pip install -v --no-build-isolation -e .
-          git config --global user.email "smithy@smithy.smithy"
-          git config --global user.name "smithy"
+
+      - name: install additional dependencies
+        if: matrix.extra-deps
+        run: |
+          conda install --yes --quiet ${{ matrix.extra-deps }}
+
+      - name: report environment information
+        run: |
+          set -x
+          conda info
+          conda config --show-sources
+          conda list
 
       - name: test versions
         run: |
@@ -63,16 +81,35 @@ jobs:
           popd
           pip uninstall conda-smithy --yes
 
-          python -m pip install -v --no-build-isolation -e .
+          python -m pip install -v --no-build-isolation .
 
+      - name: test data and templates files in sdist
+        run: |
+          set -ex
+          rm -rf dist/*
+          python -m build --sdist --outdir dist/ .
+          mkdir sdist-content/
+          tar -xzf dist/*.tar.gz -C sdist-content/
+          test -f sdist-content/conda_smithy-*/conda_smithy/data/conda-forge.yml
+          test -f sdist-content/conda_smithy-*/conda_smithy/templates/github-actions.yml.tmpl
+          rm -r sdist-content/
+
+      # we remove the local package and set some env vars to emulate the smithy feedstock
+      # CI env in the hopes that we catch errors here.
       - name: run tests
         run: |
+          rm -rf conda_smithy
+          export CONDA_BUILD=1
+          export CONDA_BUILD_STATE=TEST
+          export RATTLER_BUILD_COLOR=always
+          export RATTLER_BUILD_ENABLE_GITHUB_INTEGRATION=true
           pytest tests --cov conda_smithy --cov-report lcov --cov-report term-missing
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: coveralls
-        uses: coverallsapp/github-action@master
+        uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329 # v2.3.8
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path-to-lcov: ./coverage.lcov
+          fail-on-error: false

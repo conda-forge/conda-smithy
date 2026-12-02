@@ -25,19 +25,45 @@ if "%MINIFORGE_HOME%"=="" set "MINIFORGE_HOME=%USERPROFILE%\Miniforge3"
 :: Remove trailing backslash, if present
 if "%MINIFORGE_HOME:~-1%"=="\" set "MINIFORGE_HOME=%MINIFORGE_HOME:~0,-1%"
 
+set FEEDSTOCK_ROOT=%cd%
+set RECIPE_ROOT=%FEEDSTOCK_ROOT%\{{ recipe_dir }}
+set CI_SUPPORT=%FEEDSTOCK_ROOT%\.ci_support
+set CONFIG_FILE=%CI_SUPPORT%\%CONFIG%.yaml
+
 {#- NOTE: We are NOT setting a default CONDA_BLD_PATH here; that's done in conda-forge-ci-setup #}
 
+set "MICROMAMBA_VERSION=2.10.0-0"
+set "MINIFORGE_VERSION=26.9.4-2"
+{#- PROCESSOR_ARCHITECTURE is set by the OS and either AMD64 or ARM64 #}
+{#- yet other conventions for micromamba and miniforge #}
+if "%PROCESSOR_ARCHITECTURE%"=="AMD64" (
+    set "short_arch=64"
+    set "full_arch=x86_64"
+    set "MICROMAMBA_SHA256=f8b4284bd4eb1134122eaf93b3ea6c7be567e596de5829e1a6f478e34e41974a"
+    set "MINIFORGE_SHA256=9d83983669bc5d3b5dd4c631454bf953c3caf4ac78b9c9ada9971e5b021d83c3"
+) else (
+    set "short_arch=arm64"
+    set "full_arch=arm64"
+    set "MICROMAMBA_SHA256=1fcb3463c684d02366a3d447c153d00922decb16999eef7fb4634d0942a9093e"
+    set "MINIFORGE_SHA256=4cbb52ff0239488723f5e7ed0f362d393fc471a733dcd5ee9b03c74f188010c4"
+)
+
 {%- if conda_install_tool == "micromamba" %}
+
 call :start_group "Provisioning base env with micromamba"
+
 set "MAMBA_ROOT_PREFIX=%MINIFORGE_HOME%-micromamba-%RANDOM%"
-set "MICROMAMBA_VERSION=1.5.10-0"
-set "MICROMAMBA_URL=https://github.com/mamba-org/micromamba-releases/releases/download/%MICROMAMBA_VERSION%/micromamba-win-64"
+set "MICROMAMBA_URL=https://github.com/mamba-org/micromamba-releases/releases/download/%MICROMAMBA_VERSION%/micromamba-win-%short_arch%"
 set "MICROMAMBA_TMPDIR=%TMP%\micromamba-%RANDOM%"
 set "MICROMAMBA_EXE=%MICROMAMBA_TMPDIR%\micromamba.exe"
 
-echo Downloading micromamba %MICROMAMBA_VERSION%
+echo Downloading micromamba %MICROMAMBA_VERSION% from %MICROMAMBA_URL%
 if not exist "%MICROMAMBA_TMPDIR%" mkdir "%MICROMAMBA_TMPDIR%"
-certutil -urlcache -split -f "%MICROMAMBA_URL%" "%MICROMAMBA_EXE%"
+call :download "%MICROMAMBA_URL%" "%MICROMAMBA_EXE%"
+if !errorlevel! neq 0 exit /b !errorlevel!
+
+if "%MICROMAMBA_SHA256%"=="" exit /b 1
+powershell -ExecutionPolicy Bypass -Command "$h = Get-FileHash '%MICROMAMBA_EXE%' -ErrorAction Stop; if ($h.Hash -ne $env:MICROMAMBA_SHA256) { Write-Error "SHA256 mismatch:`n  Expected: $env:MICROMAMBA_SHA256`n  Actual:   $($h.Hash)"; exit 1 }"
 if !errorlevel! neq 0 exit /b !errorlevel!
 
 echo Creating environment
@@ -48,16 +74,25 @@ call "%MICROMAMBA_EXE%" create --yes --root-prefix "%MAMBA_ROOT_PREFIX%" --prefi
     pip {{ conda_build_tool_deps }} {{ " ".join(remote_ci_setup) }}
 if !errorlevel! neq 0 exit /b !errorlevel!
 {#- set "CONDA_PKGS_DIRS=" #}
-echo Removing %MAMBA_ROOT_PREFIX%
+
+echo Cleaning up micromamba
 del /S /Q "%MAMBA_ROOT_PREFIX%" >nul
 del /S /Q "%MICROMAMBA_TMPDIR%" >nul
+
 call :end_group
+
 {%- elif conda_install_tool == "pixi" %}
+
 call :start_group "Provisioning base env with pixi"
+
 echo Installing pixi
-powershell -NoProfile -ExecutionPolicy unrestricted -Command "iwr -useb https://pixi.sh/install.ps1 | iex"
+set "PIXI_INSTALLER=%TMP%\pixi-install-%RANDOM%.ps1"
+call :download "https://pixi.sh/install.ps1" "%PIXI_INSTALLER%"
+if !errorlevel! neq 0 exit /b !errorlevel!
+powershell -NoProfile -ExecutionPolicy Bypass -File "%PIXI_INSTALLER%"
 if !errorlevel! neq 0 exit /b !errorlevel!
 set "PATH=%USERPROFILE%\.pixi\bin;%PATH%"
+
 echo Installing environment
 if "%PIXI_CACHE_DIR%"=="%MINIFORGE_HOME%" (
     mkdir "%MINIFORGE_HOME%"
@@ -66,40 +101,74 @@ if "%PIXI_CACHE_DIR%"=="%MINIFORGE_HOME%" (
 ) else (
     pushd "%REPO_ROOT%"
 )
+set PIXI_ENV=build
 move /y pixi.toml pixi.toml.bak
-set "arch=64"
-if "%PROCESSOR_ARCHITECTURE%"=="ARM64" set "arch=arm64"
-powershell -NoProfile -ExecutionPolicy unrestricted -Command "(Get-Content pixi.toml.bak -Encoding UTF8) -replace 'platforms = .*', 'platforms = [''win-%arch%'']' | Out-File pixi.toml -Encoding UTF8"
-pixi install
+powershell -NoProfile -ExecutionPolicy unrestricted -Command "(Get-Content pixi.toml.bak -Encoding UTF8) -replace 'platforms = .*', 'platforms = [''win-%short_arch%'']' | Out-File pixi.toml -Encoding UTF8"
+:: Git on Windows needs to run post link scripts to properly set up SSL certificates
+pixi config set --global run-post-link-scripts insecure
 if !errorlevel! neq 0 exit /b !errorlevel!
-pixi list
+pixi install --environment %PIXI_ENV%
 if !errorlevel! neq 0 exit /b !errorlevel!
+pixi list --environment %PIXI_ENV%
+if !errorlevel! neq 0 exit /b !errorlevel!
+
+echo Activating environment
 set "ACTIVATE_PIXI=%TMP%\pixi-activate-%RANDOM%.bat"
-pixi shell-hook > "%ACTIVATE_PIXI%"
+pixi shell-hook --environment %PIXI_ENV% > "%ACTIVATE_PIXI%"
 if !errorlevel! neq 0 exit /b !errorlevel!
 call "%ACTIVATE_PIXI%"
 if !errorlevel! neq 0 exit /b !errorlevel!
 move /y pixi.toml.bak pixi.toml
 popd
+
 call :end_group
+
 {%- else %}
+
 call :start_group "Installing a fresh version of Miniforge"
-set "MINIFORGE_URL=https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Windows-x86_64.exe"
-set "MINIFORGE_EXE=Miniforge3-Windows-x86_64.exe"
-echo Downloading Miniforge
-certutil -urlcache -split -f "%MINIFORGE_URL%" "%MINIFORGE_EXE%"
+
+set "MINIFORGE_URL=https://github.com/conda-forge/miniforge/releases/%MINIFORGE_VERSION%/download/Miniforge3-Windows-%full_arch%.exe"
+set "MINIFORGE_EXE=Miniforge3-Windows-%full_arch%.exe"
+
+echo Downloading Miniforge %MINIFORGE_VERSION% from %MINIFORGE_URL%
+call :download "%MINIFORGE_URL%" "%MINIFORGE_EXE%"
 if !errorlevel! neq 0 exit /b !errorlevel!
+
+if "%MINIFORGE_SHA256%"=="" exit /b 1
+powershell -ExecutionPolicy Bypass -Command "$h = Get-FileHash '%MINIFORGE_EXE%' -ErrorAction Stop; if ($h.Hash -ne $env:MINIFORGE_SHA256) { Write-Error "SHA256 mismatch:`n  Expected: $env:MINIFORGE_SHA256`n  Actual:   $($h.Hash)"; exit 1 }"
+if !errorlevel! neq 0 exit /b !errorlevel!
+
 echo Installing Miniforge
 start /wait "" %MINIFORGE_EXE% /InstallationType=JustMe /RegisterPython=0 /S /D=%MINIFORGE_HOME%
+
 call :end_group
+
 {%- endif %}
 
 call :start_group "Configuring conda"
 
+{%- if conda_build_tool == "mambabuild" %}
+{%- set BUILD_CMD="conda-mambabuild.exe" %}
+{%- set NO_TEST_FLAG="--no-test" %}
+{%- elif conda_build_tool == "conda-build+conda-libmamba-solver" %}
+{%- set BUILD_CMD="set CONDA_SOLVER=libmamba\nconda-build.exe" %}
+{%- set NO_TEST_FLAG="--no-test" %}
+{%- elif conda_build_tool == "conda-build+classic" %}
+{%- set BUILD_CMD="set CONDA_SOLVER=classic\nconda-build.exe" %}
+{%- set NO_TEST_FLAG="--no-test" %}
+{%- elif conda_build_tool == "rattler-build" %}
+{%- set BUILD_CMD="rattler-build.exe build" %}
+{%- set NO_TEST_FLAG="--test skip" %}
+{%- else %}
+{%- set BUILD_CMD="conda-build.exe" %}
+{%- set NO_TEST_FLAG="--no-test" %}
+{%- endif %}
+
 :: Activate the base conda environment
 {%- if conda_install_tool != "pixi" %}
 echo Activating environment
-call "%MINIFORGE_HOME%\Scripts\activate.bat"
+set "CONDA_EXE=%MINIFORGE_HOME%\Scripts\conda.exe"
+call "%MINIFORGE_HOME%\condabin\conda.bat" activate "%MINIFORGE_HOME%"
 {%- endif %}
 
 {%- if conda_solver %}
@@ -114,7 +183,8 @@ set "CONDA_LIBMAMBA_SOLVER_NO_CHANNELS_FROM_INSTALLED=1"
 {%- if conda_install_tool in ("conda", "mamba") %}
 :: Provision the necessary dependencies to build the recipe later
 echo Installing dependencies
-{{ conda_install_tool }}.exe install pip {{ conda_install_tool_deps }} {{ conda_build_tool_deps }} {{ " ".join(remote_ci_setup) }} -c conda-forge --strict-channel-priority --yes
+{{ conda_install_tool }}.exe install --update-specs --yes --quiet --channel conda-forge --strict-channel-priority ^
+    pip {{ conda_install_tool_deps }} {{ conda_build_tool_deps }} {{ " ".join(remote_ci_setup) }}
 if !errorlevel! neq 0 exit /b !errorlevel!
 {%- endif %}
 
@@ -122,35 +192,37 @@ if !errorlevel! neq 0 exit /b !errorlevel!
 echo Overriding conda-forge-ci-setup with local version
 conda.exe uninstall --quiet --yes --force {{ " ".join(remote_ci_setup) }}
 if !errorlevel! neq 0 exit /b !errorlevel!
-pip install --no-deps ".\{{ recipe_dir }}\."
+pip install --no-deps "%RECIPE_ROOT%"
 if !errorlevel! neq 0 exit /b !errorlevel!
 {%- endif %}
 
 :: Set basic configuration
 echo Setting up configuration
-setup_conda_rc .\ ".\{{ recipe_dir }}" .\.ci_support\%CONFIG%.yaml
+setup_conda_rc "%FEEDSTOCK_ROOT%" "%RECIPE_ROOT%" "%CONFIG_FILE%"
 if !errorlevel! neq 0 exit /b !errorlevel!
 
-{%- if build_setup %}
+{%- if build_setup -%}
 echo Running build setup
 {{ build_setup }}
 if !errorlevel! neq 0 exit /b !errorlevel!
 {%- endif %}
 
-if EXIST LICENSE.txt (
+call :end_group
+
+if EXIST %FEEDSTOCK_ROOT%\LICENSE.txt (
     echo Copying feedstock license
-    copy LICENSE.txt "{{ recipe_dir }}\\recipe-scripts-license.txt"
+    copy "%FEEDSTOCK_ROOT%\\LICENSE.txt" "%RECIPE_ROOT%\\recipe-scripts-license.txt"
 )
 
 {%- if test == "native" %}
 if NOT [%HOST_PLATFORM%] == [%BUILD_PLATFORM%] (
-    set "EXTRA_CB_OPTIONS=%EXTRA_CB_OPTIONS% --no-test"
+    set "EXTRA_CB_OPTIONS=%EXTRA_CB_OPTIONS% {{ NO_TEST_FLAG }}"
 )
 {%- endif %}
 {%- if test == "native_and_emulated" %}
 if NOT [%HOST_PLATFORM%] == [%BUILD_PLATFORM%] (
     if [%CROSSCOMPILING_EMULATOR%] == [] (
-        set "EXTRA_CB_OPTIONS=%EXTRA_CB_OPTIONS% --no-test"
+        set "EXTRA_CB_OPTIONS=%EXTRA_CB_OPTIONS% {{ NO_TEST_FLAG }}"
     )
 )
 {%- endif %}
@@ -163,34 +235,39 @@ if NOT [%flow_run_id%] == [] (
     {%- endif %}
 )
 
-call :end_group
-
 :: Build the recipe
 echo Building recipe
-{%- if conda_build_tool == "mambabuild" %}
-conda-mambabuild.exe "{{ recipe_dir }}" -m .ci_support\%CONFIG%.yaml --suppress-variables %EXTRA_CB_OPTIONS%
-{%- elif conda_build_tool == "conda-build+conda-libmamba-solver" %}
-set "CONDA_SOLVER=libmamba"
-conda-build.exe "{{ recipe_dir }}" -m .ci_support\%CONFIG%.yaml --suppress-variables %EXTRA_CB_OPTIONS%
-{%- elif conda_build_tool == "conda-build+classic" %}
-set "CONDA_SOLVER=classic"
-conda-build.exe "{{ recipe_dir }}" -m .ci_support\%CONFIG%.yaml --suppress-variables %EXTRA_CB_OPTIONS%
-{%- elif conda_build_tool == "conda-build" %}
-conda-build.exe "{{ recipe_dir }}" -m .ci_support\%CONFIG%.yaml --suppress-variables %EXTRA_CB_OPTIONS%
-{%- elif conda_build_tool == "rattler-build" %}
-rattler-build.exe build --recipe "{{ recipe_dir }}" -m .ci_support\%CONFIG%.yaml %EXTRA_CB_OPTIONS% --target-platform %HOST_PLATFORM%
+{%- if conda_build_tool != "rattler-build" %}
+
+{{ BUILD_CMD }} ^
+    "%RECIPE_ROOT%" ^
+    -m %CONFIG_FILE% ^
+    %EXTRA_CB_OPTIONS% ^
+    --suppress-variables
+
+{%- else %}
+
+{{ BUILD_CMD }} ^
+    --recipe "%RECIPE_ROOT%" ^
+    -m %CONFIG_FILE% ^
+    %EXTRA_CB_OPTIONS% ^
+    --target-platform %HOST_PLATFORM%
+
 {%- endif %}
+
 if !errorlevel! neq 0 exit /b !errorlevel!
 
 call :start_group "Inspecting artifacts"
+
 :: inspect_artifacts was only added in conda-forge-ci-setup 4.9.4
-WHERE inspect_artifacts >nul 2>nul && inspect_artifacts --recipe-dir ".\{{ recipe_dir }}" -m .ci_support\%CONFIG%.yaml || echo "inspect_artifacts needs conda-forge-ci-setup >=4.9.4"
+WHERE inspect_artifacts >nul 2>nul && inspect_artifacts --recipe-dir "%RECIPE_ROOT%" -m %CONFIG_FILE% || echo "inspect_artifacts needs conda-forge-ci-setup >=4.9.4"
+
 call :end_group
 
 :: Prepare some environment variables for the upload step
 if /i "%CI%" == "github_actions" (
     set "FEEDSTOCK_NAME=%GITHUB_REPOSITORY:*/=%"
-    set "GIT_BRANCH=%GITHUB_REF:refs/heads/=%"
+    set "GIT_BRANCH=%GITHUB_REF_NAME%"
     if /i "%GITHUB_EVENT_NAME%" == "pull_request" (
         set "IS_PR_BUILD=True"
     ) else (
@@ -213,7 +290,6 @@ set "UPLOAD_ON_BRANCH={{ upload_on_branch }}"
 :: Note, this needs GIT_BRANCH too
 {%- endif %}
 
-:: Validate
 {%- if conda_forge_output_validation %}
 call :start_group "Validating outputs"
 validate_recipe_outputs "%FEEDSTOCK_NAME%"
@@ -226,13 +302,19 @@ if /i "%UPLOAD_PACKAGES%" == "true" (
         call :start_group "Uploading packages"
         if not exist "%TEMP%\" md "%TEMP%"
         set "TMP=%TEMP%"
-        upload_package {% if conda_forge_output_validation %}--validate --feedstock-name="%FEEDSTOCK_NAME%"{% endif %}{% if private_upload %} --private{% endif %} .\ ".\{{ recipe_dir }}" .ci_support\%CONFIG%.yaml
+        upload_package {% if conda_forge_output_validation %}--validate --feedstock-name="%FEEDSTOCK_NAME%"{% endif %}{% if private_upload %} --private{% endif %} "%FEEDSTOCK_ROOT%" "%RECIPE_ROOT%" "%CONFIG_FILE%"
         if !errorlevel! neq 0 exit /b !errorlevel!
         call :end_group
     )
 )
 
 exit
+
+:: Download a URL (first argument) to a file (second argument), retrying transient failures
+
+:download
+powershell -NoProfile -ExecutionPolicy Bypass -Command "for ($i = 1; $i -le 5; $i++) { try { (New-Object Net.WebClient).DownloadFile('%~1', '%~2'); exit 0 } catch { Write-Host ('Download of %~1 failed (attempt ' + $i + '/5): ' + $_.Exception.Message); if ($i -lt 5) { Start-Sleep -Seconds 10 } } }; exit 1"
+exit /b %errorlevel%
 
 :: Logging subroutines
 

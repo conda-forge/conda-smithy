@@ -2,6 +2,20 @@
 # update the conda-forge.yml and/or the recipe/meta.yaml.
 # -*- mode: yaml -*-
 
+{%- set vars = namespace(store_build_artifacts=False, create_pagefile=False, free_disk_space=False) %}
+{%- for data in configs %}
+  {%- set os = data.build_platform.split('-')[0] %}
+  {%- if os == 'win' and data.store_build_artifacts %}
+    {%- set vars.store_build_artifacts = True %}
+  {%- endif %}
+  {%- if os == 'win' and data.pagefile_size != 0 %}
+    {%- set vars.create_pagefile = True %}
+  {%- endif %}
+  {%- if os == 'win' and data.free_disk_space != "skip" %}
+    {%- set vars.free_disk_space = True %}
+  {%- endif %}
+{%- endfor %}
+
 jobs:
 - job: win
   {{ azure_yaml|indent(2) }}
@@ -9,6 +23,13 @@ jobs:
 {%- if clone_depth is not none %}
     - checkout: self
       fetchDepth: {{ clone_depth }}
+{%- endif %}
+{%- if vars.free_disk_space %}
+    - bash: |
+        .scripts/free_disk_space.sh "$(free_disk_space)"
+      displayName: Manage disk space
+      env:
+        OS: windows
 {%- endif %}
 {%- for choco_pkg in choco %}
     - script: |
@@ -48,42 +69,54 @@ jobs:
         $process = Start-Process -FilePath cmd.exe -ArgumentList $Arguments -Wait -PassThru -WindowStyle Hidden
 {%- endif %}
 
+{%- if vars.create_pagefile %}
+    - script: |
+        call ".scripts\create_pagefile.bat" $(pagefile_size)
+      env:
+        CONDA_BLD_PATH: $(build_workspace_dir)
+      displayName: Create page file
+{%- endif %}
     - script: |
         call ".scripts\run_win_build.bat"
       displayName: Run Windows build
       env:
-        MINIFORGE_HOME: $(MINIFORGE_HOME)
-        CONDA_BLD_PATH: $(CONDA_BLD_PATH)
-        PYTHONUNBUFFERED: 1
-        CONFIG: $(CONFIG)
         CI: azure
-        flow_run_id: azure_$(Build.BuildNumber).$(System.JobAttempt)
-        remote_url: $(Build.Repository.Uri)
-        sha: $(Build.SourceVersion)
-        UPLOAD_PACKAGES: $(UPLOAD_PACKAGES)
-        UPLOAD_TEMP: $(UPLOAD_TEMP)
+        CONFIG: $(CONFIG)
+        CONDA_BLD_PATH: $(build_workspace_dir)
+        MINIFORGE_HOME: $(tools_install_dir)
+        PYTHONUNBUFFERED: 1
 {%- if upload_on_branch %}
         UPLOAD_ON_BRANCH: {{ upload_on_branch }}
 {%- endif %}
+        UPLOAD_PACKAGES: $(UPLOAD_PACKAGES)
+        UPLOAD_TEMP: $(UPLOAD_TEMP)
+        build_platform: $(build_platform)
+        flow_run_id: azure_$(Build.BuildNumber).$(System.JobAttempt)
+        remote_url: $(Build.Repository.Uri)
+        sha: $(Build.SourceVersion)
 {%- for secret in secrets %}
         {{ secret }}: $({{ secret }})
 {%- endfor %}
+{%- if vars.store_build_artifacts %}
 
-{%- if azure.store_build_artifacts %}
     - script: |
-        set MINIFORGE_HOME=$(MINIFORGE_HOME)
+        set ARTIFACT_STAGING_DIR=$(Build.ArtifactStagingDirectory)
+        set BLD_ARTIFACT_PREFIX=conda_pkgs
         set CI=azure
         set CI_RUN_ID=$(build.BuildNumber).$(system.JobAttempt)
+        set CONDA_BLD_PATH=$(build_workspace_dir)
         set FEEDSTOCK_NAME=$(build.Repository.Name)
-        set ARTIFACT_STAGING_DIR=$(Build.ArtifactStagingDirectory)
-        set CONDA_BLD_DIR=$(CONDA_BLD_PATH)
-        set BLD_ARTIFACT_PREFIX=conda_artifacts
+        rem strip '{org}/' from `{org}/{repo}` to get feedstock name
+        set FEEDSTOCK_NAME=%FEEDSTOCK_NAME:*/=%
+        set MINIFORGE_HOME=$(tools_install_dir)
         if "%AGENT_JOBSTATUS%" == "Failed" (
+            set BLD_ARTIFACT_PREFIX=conda_pkgs_failed
             set ENV_ARTIFACT_PREFIX=conda_envs
+            set WRK_ARTIFACT_PREFIX=conda_work
         )
         call ".scripts\create_conda_build_artifacts.bat"
       displayName: Prepare conda build artifacts
-      condition: succeededOrFailed()
+      condition: and(succeededOrFailed(), eq(variables.store_build_artifacts, true))
 
     - task: PublishPipelineArtifact@1
       displayName: Store conda build artifacts
@@ -91,6 +124,13 @@ jobs:
       inputs:
         targetPath: $(BLD_ARTIFACT_PATH)
         artifactName: $(BLD_ARTIFACT_NAME)
+
+    - task: PublishPipelineArtifact@1
+      displayName: Store conda work directoryartifacts
+      condition: not(eq(variables.WRK_ARTIFACT_PATH, ''))
+      inputs:
+        targetPath: $(WRK_ARTIFACT_PATH)
+        artifactName: $(WRK_ARTIFACT_NAME)
 
     - task: PublishPipelineArtifact@1
       displayName: Store conda build environment artifacts

@@ -6,7 +6,6 @@ from unittest import mock
 import pytest
 import scrypt
 
-from conda_smithy.ci_register import drone_default_endpoint
 from conda_smithy.feedstock_tokens import (
     FeedstockTokenError,
     feedstock_token_exists,
@@ -17,6 +16,7 @@ from conda_smithy.feedstock_tokens import (
     register_feedstock_token,
     register_feedstock_token_with_providers,
 )
+from conda_smithy.utils import file_permissions
 
 
 @pytest.mark.parametrize(
@@ -67,9 +67,7 @@ def test_feedstock_tokens_roundtrip(
     retval_time,
 ):
     gh_mock.return_value = "abc123"
-    tmp_mock.TemporaryDirectory.return_value.__enter__.return_value = str(
-        tmpdir
-    )
+    tmp_mock.TemporaryDirectory.return_value.__enter__.return_value = str(tmpdir)
 
     user = "foo"
     pth = feedstock_token_local_path(
@@ -131,15 +129,11 @@ def test_is_valid_feedstock_token_nofile(
     ci,
 ):
     gh_mock.return_value = "abc123"
-    tmp_mock.TemporaryDirectory.return_value.__enter__.return_value = str(
-        tmpdir
-    )
+    tmp_mock.TemporaryDirectory.return_value.__enter__.return_value = str(tmpdir)
 
     user = "conda-forge"
     feedstock_token = "akdjhfl"
-    retval = is_valid_feedstock_token(
-        user, project, feedstock_token, repo, provider=ci
-    )
+    retval = is_valid_feedstock_token(user, project, feedstock_token, repo, provider=ci)
     assert not retval
 
 
@@ -178,9 +172,7 @@ def test_is_valid_feedstock_token_badtoken(
     ci,
 ):
     gh_mock.return_value = "abc123"
-    tmp_mock.TemporaryDirectory.return_value.__enter__.return_value = str(
-        tmpdir
-    )
+    tmp_mock.TemporaryDirectory.return_value.__enter__.return_value = str(tmpdir)
 
     user = "conda-forge"
     feedstock_token = "akdjhfl"
@@ -195,9 +187,7 @@ def test_is_valid_feedstock_token_badtoken(
             td["expires_at"] = expires_at
         json.dump({"tokens": [td]}, fp)
 
-    retval = is_valid_feedstock_token(
-        user, project, feedstock_token, repo, provider=ci
-    )
+    retval = is_valid_feedstock_token(user, project, feedstock_token, repo, provider=ci)
     assert not retval
 
 
@@ -218,6 +208,7 @@ def test_generate_and_write_feedstock_token(ci):
 
         assert not os.path.exists(opth)
         assert os.path.exists(pth)
+        assert file_permissions(pth) == "0o600"
 
         if ci is not None:
             generate_and_write_feedstock_token(user, repo, provider=None)
@@ -248,9 +239,20 @@ def test_read_feedstock_token(ci):
     assert "No token found in" in err
     assert token is None
 
+    # bad permissions
+    try:
+        os.system("touch " + pth)
+        token, err = read_feedstock_token(user, repo, provider=ci)
+        assert "Incorrect permissions" in err
+        assert token is None
+    finally:
+        if os.path.exists(pth):
+            os.remove(pth)
+
     # empty
     try:
         os.system("touch " + pth)
+        os.system("chmod 600 " + pth)
         token, err = read_feedstock_token(user, repo, provider=ci)
         assert "Empty token found in" in err
         assert token is None
@@ -326,16 +328,12 @@ def test_feedstock_token_exists(
     retval_time,
 ):
     gh_mock.return_value = "abc123"
-    tmp_mock.TemporaryDirectory.return_value.__enter__.return_value = str(
-        tmpdir
-    )
+    tmp_mock.TemporaryDirectory.return_value.__enter__.return_value = str(tmpdir)
 
     user = "foo"
     os.makedirs(os.path.join(tmpdir, "tokens"), exist_ok=True)
     if file_exists:
-        with open(
-            os.path.join(tmpdir, "tokens", f"{project}.json"), "w"
-        ) as fp:
+        with open(os.path.join(tmpdir, "tokens", f"{project}.json"), "w") as fp:
             data = {"tokens": [{}]}
             if provider is not None:
                 data["tokens"][0]["provider"] = provider
@@ -366,9 +364,7 @@ def test_feedstock_token_raises(
     gh_mock, subprocess_mock, git_mock, tmp_mock, tmpdir, repo, project, ci
 ):
     gh_mock.return_value = "abc123"
-    tmp_mock.TemporaryDirectory.return_value.__enter__.return_value = str(
-        tmpdir
-    )
+    tmp_mock.TemporaryDirectory.return_value.__enter__.return_value = str(tmpdir)
 
     subprocess_mock.run.side_effect = ValueError("blarg")
     user = "foo"
@@ -409,9 +405,7 @@ def test_register_feedstock_token_works(
     ci,
 ):
     gh_mock.return_value = "abc123"
-    tmp_mock.TemporaryDirectory.return_value.__enter__.return_value = str(
-        tmpdir
-    )
+    tmp_mock.TemporaryDirectory.return_value.__enter__.return_value = str(tmpdir)
     secrets_mock.token_hex.return_value = "fgh"
     osuran_mock.return_value = b"\x80SA"
 
@@ -456,9 +450,7 @@ def test_register_feedstock_token_works(
     subprocess_mock.run.assert_any_call(
         ["git", "pull", "-q", "--rebase"], check=True, cwd=tmpdir
     )
-    subprocess_mock.run.assert_any_call(
-        ["git", "push", "-q"], check=True, cwd=tmpdir
-    )
+    subprocess_mock.run.assert_any_call(["git", "push", "-q"], check=True, cwd=tmpdir)
 
     salted_token = scrypt.hash("fgh", b"\x80SA", buflen=256)
     data = {
@@ -494,9 +486,7 @@ def test_register_feedstock_token_notoken(
     ci,
 ):
     gh_mock.return_value = "abc123"
-    tmp_mock.TemporaryDirectory.return_value.__enter__.return_value = str(
-        tmpdir
-    )
+    tmp_mock.TemporaryDirectory.return_value.__enter__.return_value = str(tmpdir)
     secrets_mock.token_hex.return_value = "fgh"
     osuran_mock.return_value = b"\x80SA"
 
@@ -551,9 +541,7 @@ def test_register_feedstock_token_append_expire(
     existing_tokens_time_to_expiration,
 ):
     gh_mock.return_value = "abc123"
-    tmp_mock.TemporaryDirectory.return_value.__enter__.return_value = str(
-        tmpdir
-    )
+    tmp_mock.TemporaryDirectory.return_value.__enter__.return_value = str(tmpdir)
     secrets_mock.token_hex.return_value = "fgh"
     osuran_mock.return_value = b"\x80SA"
 
@@ -617,9 +605,7 @@ def test_register_feedstock_token_append_expire(
     subprocess_mock.run.assert_any_call(
         ["git", "pull", "-q", "--rebase"], check=True, cwd=tmpdir
     )
-    subprocess_mock.run.assert_any_call(
-        ["git", "push", "-q"], check=True, cwd=tmpdir
-    )
+    subprocess_mock.run.assert_any_call(["git", "push", "-q"], check=True, cwd=tmpdir)
     salted_token = scrypt.hash("fgh", b"\x80SA", buflen=256)
     data = {
         "salt": b"\x80SA".hex(),
@@ -668,29 +654,15 @@ def test_register_feedstock_token_append_expire(
 
 
 @pytest.mark.parametrize("unique_token_per_provider", [False, True])
-@pytest.mark.parametrize("drone", [True, False])
-@pytest.mark.parametrize("circle", [True, False])
 @pytest.mark.parametrize("azure", [True, False])
-@pytest.mark.parametrize("travis", [True, False])
 @pytest.mark.parametrize("github_actions", [True, False])
 @pytest.mark.parametrize("clobber", [True, False])
-@mock.patch("conda_smithy.feedstock_tokens.add_feedstock_token_to_drone")
-@mock.patch("conda_smithy.feedstock_tokens.add_feedstock_token_to_circle")
-@mock.patch("conda_smithy.feedstock_tokens.add_feedstock_token_to_travis")
 @mock.patch("conda_smithy.feedstock_tokens.add_feedstock_token_to_azure")
-@mock.patch(
-    "conda_smithy.feedstock_tokens.add_feedstock_token_to_github_actions"
-)
+@mock.patch("conda_smithy.feedstock_tokens.add_feedstock_token_to_github_actions")
 def test_register_feedstock_token_with_providers(
     github_actions_mock,
     azure_mock,
-    travis_mock,
-    circle_mock,
-    drone_mock,
-    drone,
-    circle,
     azure,
-    travis,
     github_actions,
     clobber,
     unique_token_per_provider,
@@ -700,76 +672,21 @@ def test_register_feedstock_token_with_providers(
     providers = [
         None,
         "azure",
-        "travis",
-        "circle",
-        "drone",
         "github_actions",
     ]
 
     try:
         for provider in providers:
-            generate_and_write_feedstock_token(
-                user, project, provider=provider
-            )
+            generate_and_write_feedstock_token(user, project, provider=provider)
 
         register_feedstock_token_with_providers(
             user,
             project,
-            drone=drone,
-            circle=circle,
-            travis=travis,
             azure=azure,
             github_actions=github_actions,
             clobber=clobber,
-            drone_endpoints=[drone_default_endpoint],
             unique_token_per_provider=unique_token_per_provider,
         )
-
-        if drone:
-            if unique_token_per_provider:
-                feedstock_token, _ = read_feedstock_token(
-                    user, project, provider="drone"
-                )
-            else:
-                feedstock_token, _ = read_feedstock_token(user, project)
-
-            drone_mock.assert_called_once_with(
-                user,
-                project,
-                feedstock_token,
-                clobber,
-                drone_default_endpoint,
-            )
-        else:
-            drone_mock.assert_not_called()
-
-        if circle:
-            if unique_token_per_provider:
-                feedstock_token, _ = read_feedstock_token(
-                    user, project, provider="circle"
-                )
-            else:
-                feedstock_token, _ = read_feedstock_token(user, project)
-
-            circle_mock.assert_called_once_with(
-                user, project, feedstock_token, clobber
-            )
-        else:
-            circle_mock.assert_not_called()
-
-        if travis:
-            if unique_token_per_provider:
-                feedstock_token, _ = read_feedstock_token(
-                    user, project, provider="travis"
-                )
-            else:
-                feedstock_token, _ = read_feedstock_token(user, project)
-
-            travis_mock.assert_called_once_with(
-                user, project, feedstock_token, clobber
-            )
-        else:
-            travis_mock.assert_not_called()
 
         if azure:
             if unique_token_per_provider:
@@ -779,9 +696,7 @@ def test_register_feedstock_token_with_providers(
             else:
                 feedstock_token, _ = read_feedstock_token(user, project)
 
-            azure_mock.assert_called_once_with(
-                user, project, feedstock_token, clobber
-            )
+            azure_mock.assert_called_once_with(user, project, feedstock_token, clobber)
         else:
             azure_mock.assert_not_called()
 
@@ -806,29 +721,15 @@ def test_register_feedstock_token_with_providers(
 
 
 @pytest.mark.parametrize("unique_token_per_provider", [False, True])
-@pytest.mark.parametrize("drone", [True, False])
-@pytest.mark.parametrize("circle", [True, False])
 @pytest.mark.parametrize("azure", [True, False])
-@pytest.mark.parametrize("travis", [True, False])
 @pytest.mark.parametrize("github_actions", [True, False])
 @pytest.mark.parametrize("clobber", [True, False])
-@mock.patch("conda_smithy.feedstock_tokens.add_feedstock_token_to_drone")
-@mock.patch("conda_smithy.feedstock_tokens.add_feedstock_token_to_circle")
-@mock.patch("conda_smithy.feedstock_tokens.add_feedstock_token_to_travis")
 @mock.patch("conda_smithy.feedstock_tokens.add_feedstock_token_to_azure")
-@mock.patch(
-    "conda_smithy.feedstock_tokens.add_feedstock_token_to_github_actions"
-)
+@mock.patch("conda_smithy.feedstock_tokens.add_feedstock_token_to_github_actions")
 def test_register_feedstock_token_with_providers_notoken(
     github_actions_mock,
     azure_mock,
-    travis_mock,
-    circle_mock,
-    drone_mock,
-    drone,
-    circle,
     azure,
-    travis,
     github_actions,
     clobber,
     unique_token_per_provider,
@@ -836,14 +737,11 @@ def test_register_feedstock_token_with_providers_notoken(
     user = "foo"
     project = "bar"
 
-    if any([drone, circle, travis, azure, github_actions]):
+    if any([azure, github_actions]):
         with pytest.raises(FeedstockTokenError) as e:
             register_feedstock_token_with_providers(
                 user,
                 project,
-                drone=drone,
-                circle=circle,
-                travis=travis,
                 azure=azure,
                 github_actions=github_actions,
                 clobber=clobber,
@@ -852,30 +750,17 @@ def test_register_feedstock_token_with_providers_notoken(
 
         assert "No token" in str(e.value)
 
-    drone_mock.assert_not_called()
-    circle_mock.assert_not_called()
-    travis_mock.assert_not_called()
     azure_mock.assert_not_called()
     github_actions_mock.assert_not_called()
 
 
 @pytest.mark.parametrize("unique_token_per_provider", [False, True])
-@pytest.mark.parametrize(
-    "provider", ["drone", "circle", "travis", "azure", "github_actions"]
-)
-@mock.patch("conda_smithy.feedstock_tokens.add_feedstock_token_to_drone")
-@mock.patch("conda_smithy.feedstock_tokens.add_feedstock_token_to_circle")
-@mock.patch("conda_smithy.feedstock_tokens.add_feedstock_token_to_travis")
+@pytest.mark.parametrize("provider", ["azure", "github_actions"])
 @mock.patch("conda_smithy.feedstock_tokens.add_feedstock_token_to_azure")
-@mock.patch(
-    "conda_smithy.feedstock_tokens.add_feedstock_token_to_github_actions"
-)
+@mock.patch("conda_smithy.feedstock_tokens.add_feedstock_token_to_github_actions")
 def test_register_feedstock_token_with_providers_error(
     github_actions_mock,
     azure_mock,
-    travis_mock,
-    circle_mock,
-    drone_mock,
     provider,
     unique_token_per_provider,
 ):
@@ -884,18 +769,9 @@ def test_register_feedstock_token_with_providers_error(
     providers = [
         None,
         "azure",
-        "travis",
-        "circle",
-        "drone",
         "github_actions",
     ]
 
-    if provider == "drone":
-        drone_mock.side_effect = ValueError("blah")
-    if provider == "circle":
-        circle_mock.side_effect = ValueError("blah")
-    if provider == "travis":
-        travis_mock.side_effect = ValueError("blah")
     if provider == "azure":
         azure_mock.side_effect = ValueError("blah")
     if provider == "github_actions":
@@ -903,15 +779,12 @@ def test_register_feedstock_token_with_providers_error(
 
     try:
         for _provider in providers:
-            generate_and_write_feedstock_token(
-                user, project, provider=_provider
-            )
+            generate_and_write_feedstock_token(user, project, provider=_provider)
 
         with pytest.raises(FeedstockTokenError) as e:
             register_feedstock_token_with_providers(
                 user,
                 project,
-                drone_endpoints=[drone_default_endpoint],
                 unique_token_per_provider=unique_token_per_provider,
             )
 

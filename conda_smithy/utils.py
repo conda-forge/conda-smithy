@@ -1,3 +1,4 @@
+import dataclasses
 import datetime
 import json
 import os
@@ -6,9 +7,10 @@ import shutil
 import tempfile
 import time
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from contextlib import contextmanager
-from pathlib import Path
-from typing import Any, Union
+from pathlib import Path, PureWindowsPath
+from typing import Any, Optional, Union
 
 import jinja2
 import jinja2.sandbox
@@ -56,7 +58,7 @@ def _get_metadata_from_feedstock_dir(
 
 
 def get_feedstock_name_from_meta(
-    meta: Union[MetaData, RattlerBuildMetaData]
+    meta: Union[MetaData, RattlerBuildMetaData],
 ) -> str:
     """Get the feedstock name from a parsed meta.yaml or recipe.yaml."""
     if "feedstock-name" in meta.meta["extra"]:
@@ -77,7 +79,7 @@ def get_feedstock_about_from_meta(meta) -> dict:
         recipe_meta = os.path.join(
             meta.meta["extra"]["parent_recipe"]["path"], "meta.yaml"
         )
-        with open(recipe_meta) as fh:
+        with open(recipe_meta, encoding="utf-8") as fh:
             content = render_meta_yaml("".join(fh))
             meta = get_yaml().load(content)
         return dict(meta["about"])
@@ -86,7 +88,7 @@ def get_feedstock_about_from_meta(meta) -> dict:
         return dict(meta.meta["about"])
 
 
-def get_yaml(allow_duplicate_keys: bool = True):
+def get_yaml(allow_duplicate_keys: bool = True, preserve_quotes: bool = False):
     # define global yaml API
     # roundrip-loader and allowing duplicate keys
     # for handling # [filter] / # [not filter]
@@ -94,6 +96,7 @@ def get_yaml(allow_duplicate_keys: bool = True):
     # variable will make conda-smithy thread unsafe.
     yaml = ruamel.yaml.YAML(typ="rt")
     yaml.allow_duplicate_keys = allow_duplicate_keys
+    yaml.preserve_quotes = preserve_quotes
     return yaml
 
 
@@ -150,7 +153,7 @@ def render_meta_yaml(text):
             stdlib=lambda x: x + "_stdlib_stub",
             pin_subpackage=stub_subpackage_pin,
             pin_compatible=stub_compatible_pin,
-            cdt=lambda *args, **kwargs: "cdt_stub",
+            cdt=lambda x: x.replace("-", "_") + "_cdt_stub",
             load_file_regex=lambda *args, **kwargs: defaultdict(str),
             load_file_data=lambda *args, **kwargs: defaultdict(str),
             load_setup_py_data=lambda *args, **kwargs: defaultdict(str),
@@ -179,7 +182,7 @@ def update_conda_forge_config(forge_yaml):
     ...     cfg['foo'] = 'bar'
     """
     if os.path.exists(forge_yaml):
-        with open(forge_yaml) as fh:
+        with open(forge_yaml, encoding="utf-8") as fh:
             code = get_yaml().load(fh)
     else:
         code = {}
@@ -214,8 +217,201 @@ def _json_default(obj):
         return obj
 
 
+def file_permissions(path) -> str:
+    return oct(os.stat(path).st_mode & 0o777)
+
+
 class HashableDict(dict):
     """Hashable dict so it can be in sets"""
 
     def __hash__(self):
         return hash(json.dumps(self, sort_keys=True, default=_json_default))
+
+
+def ensure_standard_strings(cfg: Any) -> Any:
+    """Ensure an object composed of sequences, dicts, and values only has
+    Python `str` strings in it."""
+
+    if isinstance(cfg, str):
+        return str(cfg)
+    elif isinstance(cfg, Mapping):
+        for k in list(cfg.keys()):
+            v = cfg.pop(k)
+            k = ensure_standard_strings(k)
+            v = ensure_standard_strings(v)
+            cfg[k] = v
+        return cfg
+    elif isinstance(cfg, Sequence):
+        return type(cfg)([ensure_standard_strings(v) for v in cfg])
+    else:
+        return cfg
+
+
+@dataclasses.dataclass
+class ConditionalValue:
+    value: Any
+    os: Optional[list[str]] = None
+    platform: Optional[list[str]] = None
+    provider: Optional[list[str]] = None
+
+    @property
+    def applicable_os(self) -> set[str]:
+        """A set of OS-es that this can apply to, after os+platform filtering"""
+        os = set(self.os or ["linux", "osx", "win"])
+        if self.platform is not None:
+            os &= {x.split("_", 1)[0] for x in self.platform}
+        return os
+
+    def __str__(self) -> str:
+        return str({k: v for k, v in dataclasses.asdict(self).items() if v is not None})
+
+
+def filter_conditional_values(
+    value: Any,
+    os: Optional[str] = None,
+    platform: Optional[str] = None,
+    provider: Optional[str] = None,
+) -> list[ConditionalValue]:
+    """
+    Filter "conditional values" as found in `workflow_settings` by specified
+    criteria, and return a list normalized to `ConditionalValue` instances.
+
+    The `value` is the value corresponding to a `workflow_settings` key. It may
+    be:
+
+    - A list of "conditional value" dicts, such as the value of
+      `store_build_artifacts` in:
+
+      ```yaml
+      workflow_settings:
+        store_build_artifacts:
+          - provider: github_actions
+            value: true
+          - platform: [win_64, linux_64]  # matched as OR
+            value: true
+      ```
+
+      All items that matched the criteria will be returned, normalized to
+      `ConditionalValue` instances. Normally, you'd want to use the ultimate
+      value from the list. If no items matched, an empty list will be returned.
+
+    - A direct value, as from `store_build_artifacts: true`. In that case, a
+      list with a single `ConditionalValue` instance will be returned.
+
+    - A `None`, i.e. when there is no `store_build_artifacts` key. In that case,
+      an empty list will be returned.
+    """
+
+    # If None is passed, there is no value. Return an empty list.
+    if value is None:
+        return []
+
+    # If value is not a list, then a value has been assigned to the key
+    # directly. Wrap it in `ConditionalValue` and return as the only item.
+    if not isinstance(value, list):
+        return [ConditionalValue(value=value)]
+
+    # Otherwise, it's a list of "conditional values". Filter them using
+    # specified criteria.
+
+    criteria = {
+        "os": os,
+        "platform": platform.replace("-", "_") if platform else None,
+        "provider": provider,
+    }
+    ret = []
+    for value_item in value:
+        ret_item = {"value": value_item["value"]}
+        for criteria_key, needle in criteria.items():
+            if criteria_key in value_item:
+                haystack: Union[list[str], str] = value_item.get(criteria_key, [needle])
+                # Normalize the condition into a list.
+                if not isinstance(haystack, list):
+                    haystack = [haystack]
+                ret_item[criteria_key] = haystack
+                # Filter by it if requested.
+                if needle is not None and needle not in haystack:
+                    break
+        else:
+            ret.append(ConditionalValue(**ret_item))
+    return ret
+
+
+def get_workflow_settings(
+    workflow_settings: dict[str, Any], provider: str, platform: str
+) -> dict[str, Any]:
+    """
+    Process the `workflow_settings` dictionary, returning the keys and specific
+    values for given provider and platform.
+    """
+
+    assert "-" in platform
+
+    os = platform.split("-", 1)[0]
+    data = {}
+    for setting_key, setting_value in workflow_settings.items():
+        filtered = filter_conditional_values(
+            setting_value,
+            provider=provider,
+            platform=platform,
+            os=os,
+        )
+        data[setting_key] = filtered[-1].value if filtered else None
+
+    return data
+
+
+def fill_workflow_settings_defaults(
+    workflow_settings: dict[str, Any],
+    provider: str,
+    system: str,
+    build_platform: str,
+    win_default_drive: str,
+) -> None:
+    """
+    Fill the missing entries from `workflow_settings` with defaults for
+    the given provider-system combination.
+    """
+
+    assert len(win_default_drive) == 2
+    assert win_default_drive[1] == ":"
+
+    if workflow_settings.get("tools_install_dir") is None:
+        workflow_settings["tools_install_dir"] = (
+            rf"{win_default_drive}\Miniforge" if system == "win" else "~/miniforge3"
+        )
+    if workflow_settings.get("build_workspace_dir") is None:
+        tools_drive = (
+            PureWindowsPath(workflow_settings["tools_install_dir"]).drive
+            if system == "win"
+            else ""
+        )
+        workflow_settings["build_workspace_dir"] = {
+            "linux": "build_artifacts",
+            "osx": f"{workflow_settings['tools_install_dir']}/conda-bld",
+            # use C:\\bld\\ or D:\\bld\\ for backwards compatibility with conda-forge-ci-setup
+            # https://github.com/conda-forge/conda-forge-ci-setup-feedstock/blob/29b3d39d4c21cd96c6274231f295bacd5c860611/recipe/run_conda_forge_build_setup_win.bat#L32-L42
+            # TODO: switch to normalizing all paths once we're ready
+            "win": rf"{tools_drive}\\bld\\",
+        }[system]
+    # GitHub Actions defaults are handled directly in _github_actions_specific_setup()
+    if workflow_settings.get("vm_image") is None and provider == "azure":
+        azure_default_vms = {
+            "osx-64": "macOS-15",
+            "osx-arm64": "macOS-15-arm64",
+            "linux": "ubuntu-latest",
+            "win": "windows-2022",
+        }
+        workflow_settings["vm_image"] = azure_default_vms.get(
+            build_platform, azure_default_vms.get(system)
+        )
+        assert workflow_settings["vm_image"] is not None
+
+    simple_defaults = {
+        "pagefile_size": 0,
+        "free_disk_space": "skip",
+        "resize_partitions": False,
+    }
+    for k, v in simple_defaults.items():
+        if workflow_settings.get(k) is None:
+            workflow_settings[k] = v

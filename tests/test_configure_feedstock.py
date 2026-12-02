@@ -1,184 +1,79 @@
 import copy
+import io
+import itertools
 import logging
 import os
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import textwrap
+import tomllib
 from pathlib import Path
 
+import pygit2
 import pytest
 import yaml
 from conftest import ConfigYAML
+from rattler_build_conda_compat.loader import parse_recipe_config_file
 
+import conda_smithy
 from conda_smithy import configure_feedstock
-from conda_smithy.configure_feedstock import _read_forge_config
+from conda_smithy.configure_feedstock import (
+    ALL_EXECUTABLE_FILES,
+    ALL_SUPPORT_FILES,
+    DEFAULT_PROVIDER,
+    DEFAULT_PROVIDERS,
+    _read_forge_config,
+)
+from conda_smithy.feedstock_io import get_repo
+from conda_smithy.utils import ensure_standard_strings
 
 
-def test_noarch_skips_appveyor(noarch_recipe, jinja_env):
-    noarch_recipe.config["provider"]["win"] = "appveyor"
-    configure_feedstock.render_appveyor(
-        jinja_env=jinja_env,
-        forge_config=noarch_recipe.config,
-        forge_dir=noarch_recipe.recipe,
-    )
-    # this configuration should be skipped
-    assert not noarch_recipe.config["appveyor"]["enabled"]
-    assert not os.path.isdir(os.path.join(noarch_recipe.recipe, ".ci_support"))
-
-
-def test_noarch_skips_travis(noarch_recipe, jinja_env):
-    configure_feedstock.render_travis(
-        jinja_env=jinja_env,
-        forge_config=noarch_recipe.config,
-        forge_dir=noarch_recipe.recipe,
-    )
-    # this configuration should be skipped
-    assert not noarch_recipe.config["travis"]["enabled"]
-    assert not os.path.isdir(os.path.join(noarch_recipe.recipe, ".ci_support"))
-
-
-@pytest.mark.legacy_circle
-def test_noarch_runs_on_circle(noarch_recipe, jinja_env):
-    noarch_recipe.config["provider"]["linux"] = "circle"
-
-    configure_feedstock.render_circle(
-        jinja_env=jinja_env,
-        forge_config=noarch_recipe.config,
-        forge_dir=noarch_recipe.recipe,
-    )
-
-    # this configuration should be run
-    assert noarch_recipe.config["circle"]["enabled"]
-    matrix_dir = os.path.join(noarch_recipe.recipe, ".ci_support")
-    assert os.path.isdir(matrix_dir)
-    # single matrix entry - readme is generated later in main function
-    assert len(os.listdir(matrix_dir)) == 1
+def test_platforms_populated():
+    all_platforms = configure_feedstock.ALL_PLATFORMS
+    assert sorted(all_platforms) == sorted(configure_feedstock.FANCY_PLATFORM_NAMES)
+    assert sorted(all_platforms) == sorted(configure_feedstock.DEFAULT_PROVIDERS)
+    assert set(configure_feedstock.NATIVE_CI_PROVIDER).issubset(all_platforms)
+    assert set(configure_feedstock.DEFAULT_PLATFORMS).issubset(all_platforms)
 
 
 @pytest.mark.parametrize("recipe_dirname", ["recipe", "custom_recipe_dir"])
-def test_noarch_runs_on_azure(noarch_recipe, jinja_env):
-    configure_feedstock.render_azure(
+def test_noarch_runs_on_default(noarch_recipe, jinja_env):
+    """By default, noarch runs on the default provider for Linux x64"""
+    render_func = getattr(
+        configure_feedstock, f"render_{DEFAULT_PROVIDERS['linux_64']}"
+    )
+    render_func(
         jinja_env=jinja_env,
         forge_config=noarch_recipe.config,
         forge_dir=noarch_recipe.recipe,
     )
+
     # this configuration should be run
-    assert noarch_recipe.config["azure"]["enabled"]
+    assert noarch_recipe.config[DEFAULT_PROVIDERS["linux_64"]]["enabled"]
     matrix_dir = os.path.join(noarch_recipe.recipe, ".ci_support")
     assert os.path.isdir(matrix_dir)
     # single matrix entry - readme is generated later in main function
     assert len(os.listdir(matrix_dir)) == 1
 
 
-def test_r_skips_appveyor(r_recipe, jinja_env):
-    r_recipe.config["provider"]["win"] = "appveyor"
-    configure_feedstock.render_appveyor(
-        jinja_env=jinja_env,
-        forge_config=r_recipe.config,
-        forge_dir=r_recipe.recipe,
-    )
-    # this configuration should be skipped
-    assert not r_recipe.config["appveyor"]["enabled"]
-    assert not os.path.isdir(os.path.join(r_recipe.recipe, ".ci_support"))
-
-
-@pytest.mark.legacy_travis
-def test_r_matrix_travis(r_recipe, jinja_env):
-    r_recipe.config["provider"]["osx"] = "travis"
-
-    configure_feedstock.render_travis(
-        jinja_env=jinja_env,
-        forge_config=r_recipe.config,
-        forge_dir=r_recipe.recipe,
-    )
-    # this configuration should be run
-    assert r_recipe.config["travis"]["enabled"]
-    matrix_dir = os.path.join(r_recipe.recipe, ".ci_support")
-    assert os.path.isdir(matrix_dir)
-    # single matrix entry - readme is generated later in main function
-    assert len(os.listdir(matrix_dir)) == 2
-
-
-@pytest.mark.legacy_circle
-def test_r_matrix_on_circle(r_recipe, jinja_env):
-    r_recipe.config["provider"]["linux"] = "circle"
-
-    configure_feedstock.render_circle(
-        jinja_env=jinja_env,
-        forge_config=r_recipe.config,
-        forge_dir=r_recipe.recipe,
-    )
-    # this configuration should be run
-    assert r_recipe.config["circle"]["enabled"]
-    matrix_dir = os.path.join(r_recipe.recipe, ".ci_support")
-    assert os.path.isdir(matrix_dir)
-    # single matrix entry - readme is generated later in main function
-    assert len(os.listdir(matrix_dir)) == 2
-
-
-def test_r_matrix_azure(r_recipe, jinja_env):
-    configure_feedstock.render_azure(
-        jinja_env=jinja_env,
-        forge_config=r_recipe.config,
-        forge_dir=r_recipe.recipe,
-    )
-    # this configuration should be run
-    assert r_recipe.config["azure"]["enabled"]
+def test_r_matrix_default(r_recipe, jinja_env):
+    default_providers = sorted({prov for _, prov in DEFAULT_PROVIDERS.items()})
+    for provider in default_providers:
+        render_func = getattr(configure_feedstock, f"render_{provider}")
+        render_func(
+            jinja_env=jinja_env,
+            forge_config=r_recipe.config,
+            forge_dir=r_recipe.recipe,
+        )
+        # this configuration should be run
+        assert r_recipe.config[provider]["enabled"]
     matrix_dir = os.path.join(r_recipe.recipe, ".ci_support")
     assert os.path.isdir(matrix_dir)
     # single matrix entry - readme is generated later in main function
     assert len(os.listdir(matrix_dir)) == 4
-
-
-def test_py_matrix_appveyor(py_recipe, jinja_env):
-    py_recipe.config["provider"]["win"] = "appveyor"
-    configure_feedstock.render_appveyor(
-        jinja_env=jinja_env,
-        forge_config=py_recipe.config,
-        forge_dir=py_recipe.recipe,
-    )
-    # this configuration should be skipped
-    assert py_recipe.config["appveyor"]["enabled"]
-    matrix_dir = os.path.join(py_recipe.recipe, ".ci_support")
-    assert os.path.isdir(matrix_dir)
-    # 2 python versions. Recipe uses c_compiler, but this is a zipped key
-    #     and shouldn't add extra configurations
-    assert len(os.listdir(matrix_dir)) == 2
-
-
-@pytest.mark.legacy_travis
-def test_py_matrix_travis(py_recipe, jinja_env):
-    py_recipe.config["provider"]["osx"] = "travis"
-
-    configure_feedstock.render_travis(
-        jinja_env=jinja_env,
-        forge_config=py_recipe.config,
-        forge_dir=py_recipe.recipe,
-    )
-    # this configuration should be run
-    assert py_recipe.config["travis"]["enabled"]
-    matrix_dir = os.path.join(py_recipe.recipe, ".ci_support")
-    assert os.path.isdir(matrix_dir)
-    # two matrix enties - one per py ver
-    assert len(os.listdir(matrix_dir)) == 2
-
-
-@pytest.mark.legacy_circle
-def test_py_matrix_on_circle(py_recipe, jinja_env):
-    py_recipe.config["provider"]["linux"] = "circle"
-
-    configure_feedstock.render_circle(
-        jinja_env=jinja_env,
-        forge_config=py_recipe.config,
-        forge_dir=py_recipe.recipe,
-    )
-    # this configuration should be run
-    assert py_recipe.config["circle"]["enabled"]
-    matrix_dir = os.path.join(py_recipe.recipe, ".ci_support")
-    assert os.path.isdir(matrix_dir)
-    # single matrix entry - readme is generated later in main function
-    assert len(os.listdir(matrix_dir)) == 2
 
 
 def test_py_matrix_on_github(py_recipe, jinja_env):
@@ -194,15 +89,36 @@ def test_py_matrix_on_github(py_recipe, jinja_env):
     matrix_dir = os.path.join(py_recipe.recipe, ".ci_support")
     assert os.path.isdir(matrix_dir)
     # single matrix entry - readme is generated later in main function
-    assert len(os.listdir(matrix_dir)) == 2
+    assert len([fn for fn in os.listdir(matrix_dir) if fn.startswith("linux_64_")]) == 2
     assert os.path.exists(
-        os.path.join(
-            py_recipe.recipe, ".github", "workflows", "conda-build.yml"
-        )
+        os.path.join(py_recipe.recipe, ".github", "workflows", "conda-build.yml")
+    )
+
+
+def test_channel_sources_not_used_in_ci_support_filename(
+    recipe_migration_with_channel_sources, jinja_env
+):
+    recipe_migration_with_channel_sources.config["provider"]["linux"] = "github_actions"
+    configure_feedstock.render_github_actions(
+        jinja_env=jinja_env,
+        forge_config=recipe_migration_with_channel_sources.config,
+        forge_dir=recipe_migration_with_channel_sources.recipe,
+    )
+
+    matrix_dir = Path(recipe_migration_with_channel_sources.recipe, ".ci_support")
+    config_files = sorted(matrix_dir.glob("linux_64_*.yaml"))
+    assert config_files
+    assert all("channel_sources" not in path.name for path in config_files)
+    assert all(
+        yaml.safe_load(path.read_text())["channel_sources"]
+        == ["conda-forge", "conda-forge/label/python_rc"]
+        for path in config_files
     )
 
 
 def test_py_matrix_on_azure(py_recipe, jinja_env):
+    py_recipe.config["provider"]["linux"] = "azure"
+
     configure_feedstock.render_azure(
         jinja_env=jinja_env,
         forge_config=py_recipe.config,
@@ -213,10 +129,10 @@ def test_py_matrix_on_azure(py_recipe, jinja_env):
     matrix_dir = os.path.join(py_recipe.recipe, ".ci_support")
     assert os.path.isdir(matrix_dir)
     # single matrix entry - readme is generated later in main function
-    assert len(os.listdir(matrix_dir)) == 6
+    assert len([fn for fn in os.listdir(matrix_dir) if fn.startswith("linux_64_")]) == 2
 
 
-def test_stdlib_on_azure(stdlib_recipe, jinja_env, request):
+def test_stdlib_on_default(stdlib_recipe, jinja_env, request):
     conda_build_param = request.node.callspec.params["config_yaml"]
     if conda_build_param == "rattler-build":
         # stdlib is not yet implemented in rattler-build
@@ -225,13 +141,16 @@ def test_stdlib_on_azure(stdlib_recipe, jinja_env, request):
             "skipping test for rattler-build usecase as we currently we don't have stdlib"
         )
 
-    configure_feedstock.render_azure(
-        jinja_env=jinja_env,
-        forge_config=stdlib_recipe.config,
-        forge_dir=stdlib_recipe.recipe,
-    )
-    # this configuration should be run
-    assert stdlib_recipe.config["azure"]["enabled"]
+    default_providers = sorted({prov for _, prov in DEFAULT_PROVIDERS.items()})
+    for provider in default_providers:
+        render_func = getattr(configure_feedstock, f"render_{provider}")
+        render_func(
+            jinja_env=jinja_env,
+            forge_config=stdlib_recipe.config,
+            forge_dir=stdlib_recipe.recipe,
+        )
+        # this configuration should be run
+        assert stdlib_recipe.config[provider]["enabled"]
     matrix_dir = os.path.join(stdlib_recipe.recipe, ".ci_support")
     assert os.path.isdir(matrix_dir)
     # find stdlib-config in generated yaml files (plus version, on unix)
@@ -244,14 +163,8 @@ def test_stdlib_on_azure(stdlib_recipe, jinja_env, request):
     with open(os.path.join(matrix_dir, "osx_64_.yaml")) as f:
         osx_lines = f.readlines()
         osx_content = "".join(osx_lines)
-    assert re.match(
-        r"(?s).*c_stdlib:\s*- macosx_deployment_target", osx_content
-    )
+    assert re.match(r"(?s).*c_stdlib:\s*- macosx_deployment_target", osx_content)
     assert re.match(r"(?s).*c_stdlib_version:\s*- ['\"]?10\.9", osx_content)
-    # ensure MACOSX_DEPLOYMENT_TARGET _also_ gets set to the same value
-    assert re.match(
-        r"(?s).*MACOSX_DEPLOYMENT_TARGET:\s*- ['\"]?10\.9", osx_content
-    )
     with open(os.path.join(matrix_dir, "win_64_.yaml")) as f:
         win_lines = f.readlines()
         win_content = "".join(win_lines)
@@ -267,27 +180,24 @@ def test_stdlib_deployment_target(
         # stdlib_deployment_target_recipe fixture doesn't have a recipe.yaml variant
         pytest.skip("skipping test for rattler-build usecase")
 
-    with caplog.at_level(logging.WARNING):
-        configure_feedstock.render_azure(
-            jinja_env=jinja_env,
-            forge_config=stdlib_deployment_target_recipe.config,
-            forge_dir=stdlib_deployment_target_recipe.recipe,
-        )
-    # this configuration should be run
-    assert stdlib_deployment_target_recipe.config["azure"]["enabled"]
-    matrix_dir = os.path.join(
-        stdlib_deployment_target_recipe.recipe, ".ci_support"
-    )
+    default_providers = sorted({prov for _, prov in DEFAULT_PROVIDERS.items()})
+    for provider in default_providers:
+        with caplog.at_level(logging.WARNING):
+            render_func = getattr(configure_feedstock, f"render_{provider}")
+            render_func(
+                jinja_env=jinja_env,
+                forge_config=stdlib_deployment_target_recipe.config,
+                forge_dir=stdlib_deployment_target_recipe.recipe,
+            )
+        # this configuration should be run
+        assert stdlib_deployment_target_recipe.config[provider]["enabled"]
+    matrix_dir = os.path.join(stdlib_deployment_target_recipe.recipe, ".ci_support")
     assert os.path.isdir(matrix_dir)
     with open(os.path.join(matrix_dir, "osx_64_.yaml")) as f:
         lines = f.readlines()
         content = "".join(lines)
-    # ensure both MACOSX_DEPLOYMENT_TARGET and c_stdlib_version match
-    # the maximum of either, c.f. stdlib_deployment_target_recipe fixture
+    # ensure c_stdlib_version matches config from stdlib_deployment_target_recipe fixture
     assert re.match(r"(?s).*c_stdlib_version:\s*- ['\"]?10\.14", content)
-    assert re.match(
-        r"(?s).*MACOSX_DEPLOYMENT_TARGET:\s*- ['\"]?10\.14", content
-    )
     # MACOSX_SDK_VERSION gets updated as well if it's below the other two
     assert re.match(r"(?s).*MACOSX_SDK_VERSION:\s*- ['\"]?10\.14", content)
 
@@ -298,7 +208,8 @@ def test_mixed_python_min(mixed_python_min_recipe, jinja_env, caplog, request):
         # mixed_python_min_recipe fixture doesn't have a recipe.yaml variant
         pytest.skip("skipping test for rattler-build usecase")
     with caplog.at_level(logging.WARNING):
-        configure_feedstock.render_azure(
+        render_func = getattr(configure_feedstock, f"render_{DEFAULT_PROVIDER}")
+        render_func(
             jinja_env=jinja_env,
             forge_config=mixed_python_min_recipe.config,
             forge_dir=mixed_python_min_recipe.recipe,
@@ -314,7 +225,8 @@ def test_mixed_python_min(mixed_python_min_recipe, jinja_env, caplog, request):
 
 def test_no_python_min_if_not_present(py_recipe, jinja_env, caplog, request):
     with caplog.at_level(logging.WARNING):
-        configure_feedstock.render_azure(
+        render_func = getattr(configure_feedstock, f"render_{DEFAULT_PROVIDER}")
+        render_func(
             jinja_env=jinja_env,
             forge_config=py_recipe.config,
             forge_dir=py_recipe.recipe,
@@ -328,7 +240,28 @@ def test_no_python_min_if_not_present(py_recipe, jinja_env, caplog, request):
         assert all(not re.match(r"^python_min:.*", x) for x in lines)
 
 
+def test_abi3_bools(py_abi3_recipe, jinja_env, caplog, request):
+    with caplog.at_level(logging.WARNING):
+        render_func = getattr(configure_feedstock, f"render_{DEFAULT_PROVIDER}")
+        render_func(
+            jinja_env=jinja_env,
+            forge_config=py_abi3_recipe.config,
+            forge_dir=py_abi3_recipe.recipe,
+        )
+    matrix_dir = os.path.join(py_abi3_recipe.recipe, ".ci_support")
+    assert os.path.isdir(matrix_dir)
+    for file in os.listdir(matrix_dir):
+        with open(os.path.join(matrix_dir, file)) as f:
+            lines = f.read()
+            assert "is_abi3:\n- true" in lines
+            assert "is_python_min:\n- false" in lines
+
+
 def test_upload_on_branch_azure(upload_on_branch_recipe, jinja_env):
+    upload_on_branch_recipe.config["provider"]["linux"] = "azure"
+    upload_on_branch_recipe.config["provider"]["osx"] = "azure"
+    upload_on_branch_recipe.config["provider"]["win"] = "azure"
+
     configure_feedstock.render_azure(
         jinja_env=jinja_env,
         forge_config=upload_on_branch_recipe.config,
@@ -347,13 +280,9 @@ def test_upload_on_branch_azure(upload_on_branch_recipe, jinja_env):
     ) as fp:
         content_osx = yaml.safe_load(fp)
     assert (
-        'UPLOAD_ON_BRANCH="foo-branch"'
-        in content_osx["jobs"][0]["steps"][0]["script"]
+        'UPLOAD_ON_BRANCH="foo-branch"' in content_osx["jobs"][0]["steps"][0]["script"]
     )
-    assert (
-        "BUILD_SOURCEBRANCHNAME"
-        in content_osx["jobs"][0]["steps"][0]["script"]
-    )
+    assert "BUILD_SOURCEBRANCHNAME" in content_osx["jobs"][0]["steps"][0]["script"]
 
     with open(
         os.path.join(
@@ -388,18 +317,17 @@ def test_upload_on_branch_azure(upload_on_branch_recipe, jinja_env):
     ) as fp:
         content_lin = yaml.safe_load(fp)
     assert (
-        'UPLOAD_ON_BRANCH="foo-branch"'
-        in content_lin["jobs"][0]["steps"][1]["script"]
+        'UPLOAD_ON_BRANCH="foo-branch"' in content_lin["jobs"][0]["steps"][1]["script"]
     )
-    assert (
-        "BUILD_SOURCEBRANCHNAME"
-        in content_lin["jobs"][0]["steps"][1]["script"]
-    )
+    assert "BUILD_SOURCEBRANCHNAME" in content_lin["jobs"][0]["steps"][1]["script"]
 
 
-def test_upload_on_branch_appveyor(upload_on_branch_recipe, jinja_env):
-    upload_on_branch_recipe.config["provider"]["win"] = "appveyor"
-    configure_feedstock.render_appveyor(
+def test_upload_on_branch_github_actions(upload_on_branch_recipe, jinja_env):
+    upload_on_branch_recipe.config["provider"]["linux"] = "github_actions"
+    upload_on_branch_recipe.config["provider"]["osx"] = "github_actions"
+    upload_on_branch_recipe.config["provider"]["win"] = "github_actions"
+
+    configure_feedstock.render_github_actions(
         jinja_env=jinja_env,
         forge_config=upload_on_branch_recipe.config,
         forge_dir=upload_on_branch_recipe.recipe,
@@ -407,45 +335,52 @@ def test_upload_on_branch_appveyor(upload_on_branch_recipe, jinja_env):
     # Check that the parameter is in the configuration.
     assert "upload_on_branch" in upload_on_branch_recipe.config
     assert upload_on_branch_recipe.config["upload_on_branch"] == "foo-branch"
-
     # Check that the parameter is in the generated file.
     with open(
-        os.path.join(upload_on_branch_recipe.recipe, ".appveyor.yml")
+        os.path.join(
+            upload_on_branch_recipe.recipe,
+            ".github",
+            "workflows",
+            "conda-build.yml",
+        )
     ) as fp:
         content = yaml.safe_load(fp)
-    assert "%APPVEYOR_REPO_BRANCH%" in content["deploy_script"][0]
-    assert "UPLOAD_ON_BRANCH=foo-branch" in content["deploy_script"][-2]
 
-
-def test_circle_with_yum_reqs(py_recipe, jinja_env):
-    with open(
-        os.path.join(py_recipe.recipe, "recipe", "yum_requirements.txt"), "w"
-    ) as f:
-        f.write("nano\n")
-    configure_feedstock.render_circle(
-        jinja_env=jinja_env,
-        forge_config=py_recipe.config,
-        forge_dir=py_recipe.recipe,
+    linux_step = next(
+        step
+        for step in content["jobs"]["build"]["steps"]
+        if step["name"] == "Build on Linux"
     )
+    assert linux_step["env"]["UPLOAD_ON_BRANCH"] == "foo-branch"
+    assert "${GITHUB_REF_NAME}" in linux_step["run"]
 
+    macos_step = next(
+        step
+        for step in content["jobs"]["build"]["steps"]
+        if step["name"] == "Build on macOS"
+    )
+    assert macos_step["env"]["UPLOAD_ON_BRANCH"] == "foo-branch"
+    assert "${GITHUB_REF_NAME}" in macos_step["run"]
 
-@pytest.mark.legacy_circle
-def test_circle_with_empty_yum_reqs_raises(py_recipe, jinja_env):
-    py_recipe.config["provider"]["linux"] = "circle"
-
+    win_build_step = next(
+        step
+        for step in content["jobs"]["build"]["steps"]
+        if step["name"] == "Build on windows"
+    )
+    assert win_build_step["env"]["UPLOAD_ON_BRANCH"] == "foo-branch"
     with open(
-        os.path.join(py_recipe.recipe, "recipe", "yum_requirements.txt"), "w"
-    ) as f:
-        f.write("# effectively empty")
-    with pytest.raises(ValueError):
-        configure_feedstock.render_circle(
-            jinja_env=jinja_env,
-            forge_config=py_recipe.config,
-            forge_dir=py_recipe.recipe,
+        os.path.join(
+            upload_on_branch_recipe.recipe,
+            ".scripts",
+            "run_win_build.bat",
         )
+    ) as fp:
+        build_script_win = fp.read()
+    assert r"%GITHUB_REF_NAME%" in build_script_win
 
 
 def test_azure_with_empty_yum_reqs_raises(py_recipe, jinja_env):
+    py_recipe.config["provider"]["linux"] = "azure"
     with open(
         os.path.join(py_recipe.recipe, "recipe", "yum_requirements.txt"), "w"
     ) as f:
@@ -458,87 +393,18 @@ def test_azure_with_empty_yum_reqs_raises(py_recipe, jinja_env):
         )
 
 
-@pytest.mark.legacy_circle
-@pytest.mark.legacy_travis
-def test_circle_osx(py_recipe, jinja_env):
-    # Set legacy providers
-    py_recipe.config["provider"]["osx"] = "travis"
-    py_recipe.config["provider"]["linux"] = "circle"
-
-    forge_dir = py_recipe.recipe
-    travis_yml_file = os.path.join(forge_dir, ".travis.yml")
-    circle_osx_file = os.path.join(forge_dir, ".scripts", "run_osx_build.sh")
-    circle_linux_file = os.path.join(
-        forge_dir, ".scripts", "run_docker_build.sh"
-    )
-    circle_config_file = os.path.join(forge_dir, ".circleci", "config.yml")
-
-    configure_feedstock.clear_scripts(forge_dir)
-    configure_feedstock.render_circle(
-        jinja_env=jinja_env, forge_config=py_recipe.config, forge_dir=forge_dir
-    )
-    assert not os.path.exists(circle_osx_file)
-    assert os.path.exists(circle_linux_file)
-    assert os.path.exists(circle_config_file)
-    configure_feedstock.render_travis(
-        jinja_env=jinja_env, forge_config=py_recipe.config, forge_dir=forge_dir
-    )
-    assert os.path.exists(travis_yml_file)
-
-    configure_feedstock.clear_scripts(forge_dir)
-    config = copy.deepcopy(py_recipe.config)
-    config["provider"]["osx"] = "circle"
-    configure_feedstock.render_circle(
-        jinja_env=jinja_env, forge_config=config, forge_dir=forge_dir
-    )
-    assert os.path.exists(circle_osx_file)
-    assert os.path.exists(circle_linux_file)
-    assert os.path.exists(circle_config_file)
-    configure_feedstock.render_travis(
-        jinja_env=jinja_env, forge_config=config, forge_dir=forge_dir
-    )
-    assert not os.path.exists(travis_yml_file)
-
-    configure_feedstock.clear_scripts(forge_dir)
-    config = copy.deepcopy(py_recipe.config)
-    config["provider"]["linux"] = "dummy"
-    config["provider"]["osx"] = "circle"
-    configure_feedstock.render_circle(
-        jinja_env=jinja_env, forge_config=config, forge_dir=forge_dir
-    )
-    assert os.path.exists(circle_osx_file)
-    assert not os.path.exists(circle_linux_file)
-    assert os.path.exists(circle_config_file)
-
-
-def test_circle_skipped(linux_skipped_recipe, jinja_env):
-    forge_dir = linux_skipped_recipe.recipe
-    circle_osx_file = os.path.join(forge_dir, ".scripts", "run_osx_build.sh")
-    circle_linux_file = os.path.join(
-        forge_dir, ".scripts", "run_docker_build.sh"
-    )
-    circle_config_file = os.path.join(forge_dir, ".circleci", "config.yml")
-
-    config = copy.deepcopy(linux_skipped_recipe.config)
-    configure_feedstock.copy_feedstock_content(config, forge_dir)
-    configure_feedstock.render_circle(
-        jinja_env=jinja_env,
-        forge_config=linux_skipped_recipe.config,
-        forge_dir=forge_dir,
-    )
-    assert not os.path.exists(circle_osx_file)
-    assert not os.path.exists(circle_linux_file)
-    assert os.path.exists(circle_config_file)
-
-    config["provider"]["osx"] = "circle"
-
-    configure_feedstock.copy_feedstock_content(config, forge_dir)
-    configure_feedstock.render_circle(
-        jinja_env=jinja_env, forge_config=config, forge_dir=forge_dir
-    )
-    assert os.path.exists(circle_osx_file)
-    assert not os.path.exists(circle_linux_file)
-    assert os.path.exists(circle_config_file)
+def test_github_actions_with_empty_yum_reqs_raises(py_recipe, jinja_env):
+    py_recipe.config["provider"]["linux"] = "github_actions"
+    with open(
+        os.path.join(py_recipe.recipe, "recipe", "yum_requirements.txt"), "w"
+    ) as f:
+        f.write("# effectively empty")
+    with pytest.raises(ValueError):
+        configure_feedstock.render_github_actions(
+            jinja_env=jinja_env,
+            forge_config=py_recipe.config,
+            forge_dir=py_recipe.recipe,
+        )
 
 
 def test_render_with_all_skipped_generates_readme(skipped_recipe, jinja_env):
@@ -552,25 +418,6 @@ def test_render_with_all_skipped_generates_readme(skipped_recipe, jinja_env):
     with open(readme_path, "rb") as readme_file:
         content = readme_file.read()
     assert b"skip-test-meta" in content
-
-
-def test_render_windows_with_skipped_python(python_skipped_recipe, jinja_env):
-    config = python_skipped_recipe.config
-    config["provider"]["win"] = "appveyor"
-    config["exclusive_config_file"] = os.path.join(
-        python_skipped_recipe.recipe, "recipe", "long_config.yaml"
-    )
-    configure_feedstock.render_appveyor(
-        jinja_env=jinja_env,
-        forge_config=config,
-        forge_dir=python_skipped_recipe.recipe,
-    )
-    # this configuration should be enabled
-    assert python_skipped_recipe.config["appveyor"]["enabled"]
-
-    matrix_dir = os.path.join(python_skipped_recipe.recipe, ".ci_support")
-    # matrix has 2.7, 3.5, 3.6, but 3.6 is skipped.  Should be 2 entries.
-    assert len(os.listdir(matrix_dir)) == 2
 
 
 def test_readme_has_terminating_newline(noarch_recipe, jinja_env):
@@ -587,22 +434,19 @@ def test_readme_has_terminating_newline(noarch_recipe, jinja_env):
 
 
 def test_secrets(py_recipe, jinja_env):
+    py_recipe.config["provider"]["linux"] = "azure"
     configure_feedstock.render_azure(
         jinja_env=jinja_env,
         forge_config=py_recipe.config,
         forge_dir=py_recipe.recipe,
     )
 
-    run_docker_build = os.path.join(
-        py_recipe.recipe, ".scripts", "run_docker_build.sh"
-    )
+    run_docker_build = os.path.join(py_recipe.recipe, ".scripts", "run_docker_build.sh")
     with open(run_docker_build, "rb") as run_docker_build_file:
         content = run_docker_build_file.read()
     assert b"-e BINSTAR_TOKEN" in content
 
-    for config_yaml in os.listdir(
-        os.path.join(py_recipe.recipe, ".azure-pipelines")
-    ):
+    for config_yaml in os.listdir(os.path.join(py_recipe.recipe, ".azure-pipelines")):
         if config_yaml.endswith(".yaml"):
             with open(config_yaml) as fo:
                 config = yaml.safe_load(fo)
@@ -616,26 +460,108 @@ def test_secrets(py_recipe, jinja_env):
                         for job in config["jobs"]
                     )
 
-    py_recipe.config["provider"]["linux_aarch64"] = "drone"
-    configure_feedstock.render_drone(
+    py_recipe.config["provider"]["osx"] = "github_actions"
+    configure_feedstock.render_github_actions(
         jinja_env=jinja_env,
         forge_config=py_recipe.config,
         forge_dir=py_recipe.recipe,
     )
 
-    with open(os.path.join(py_recipe.recipe, ".drone.yml")) as fo:
-        config = list(yaml.safe_load_all(fo))[-1]
-        assert any(
-            step.get("environment", {})
-            .get("BINSTAR_TOKEN", {})
-            .get("from_secret", None)
-            == "BINSTAR_TOKEN"
-            for step in config["steps"]
-        )
+    run_docker_build = os.path.join(py_recipe.recipe, ".scripts", "run_docker_build.sh")
+    with open(run_docker_build, "rb") as run_docker_build_file:
+        content = run_docker_build_file.read()
+    assert b"-e BINSTAR_TOKEN" in content
+
+    config_yaml = os.path.join(
+        py_recipe.recipe, ".github", "workflows", "conda-build.yml"
+    )
+    with open(config_yaml) as fo:
+        config = yaml.safe_load(fo)
+        if "steps" in config:
+            any(
+                step.get("env", {}).get("BINSTAR_TOKEN", None) == "$(BINSTAR_TOKEN)"
+                for step in config["steps"]
+            )
+
+
+@pytest.mark.parametrize("store_artifacts", ["false", "true"])
+@pytest.mark.parametrize("provider", ["azure", "github_actions"])
+def test_exec_bits_and_content(py_recipe, jinja_env, provider, store_artifacts):
+    recipe_dir = py_recipe.recipe
+    forge_yml = Path(recipe_dir, "conda-forge.yml")
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent(f"""\
+            provider:
+              linux_aarch64: {provider}
+              osx_64: {provider}
+              win_64: {provider}
+            workflow_settings:
+              store_build_artifacts: {store_artifacts}
+        """))
+
+    # initialize a git repo (we want to check exec bits as commited by rerender)
+    subprocess.call(
+        'git init && git add . && git commit -m "initial commit"',
+        cwd=recipe_dir,
+        shell=True,
+        stdout=sys.stderr,
+    )
+
+    configure_feedstock.main(
+        forge_file_directory=recipe_dir,
+        forge_yml=forge_yml,
+        no_check_uptodate=True,
+        commit=True,
+    )
+
+    # sanity check for pytest failure logs: check content of recipe folder
+    show_content = ["dir"] if os.name == "nt" else ["ls", "-lla"]
+    subprocess.call(show_content, cwd=recipe_dir, stdout=sys.stderr)
+    repo = get_repo(recipe_dir)
+
+    def is_executable(fname):
+        if fname not in repo.index:
+            # platform-specific files may be missing in render; fall back to canonical info
+            return fname in ALL_EXECUTABLE_FILES
+        entry = repo.index[fname]
+        return entry.mode == pygit2.GIT_FILEMODE_BLOB_EXECUTABLE
+
+    def iter_files(root_dir):
+        # traverse through all subfolders, only return actual files, nothing from .git/
+        for p in Path(root_dir).rglob("*"):
+            if not p.is_file():
+                continue
+            rel = p.relative_to(root_dir)
+            if ".git" in rel.parts:
+                continue
+            yield rel
+
+    for file in iter_files(recipe_dir):
+        fname = str(file).replace("\\", "/")
+        # we expect all executable files to have the exec bit,
+        # and all non-executable files to not have it
+        assert is_executable(fname) == (fname in ALL_EXECUTABLE_FILES)
+
+        # check that we know the provenance of all files that got generated
+        allowlist = [
+            # variant configs
+            ".ci_support/",
+            # actual recipe
+            "conda-forge.yml",
+            "recipe/",
+            # test support files (see config_yaml & testing_workdir fixtures)
+            "config.yaml",
+            "prof/",
+        ]
+        if any(fname.startswith(x) for x in allowlist):
+            continue
+        assert fname in ALL_SUPPORT_FILES
 
 
 def test_migrator_recipe(recipe_migration_cfep9, jinja_env):
-    configure_feedstock.render_azure(
+    render_func = getattr(configure_feedstock, f"render_{DEFAULT_PROVIDER}")
+
+    render_func(
         jinja_env=jinja_env,
         forge_config=recipe_migration_cfep9.config,
         forge_dir=recipe_migration_cfep9.recipe,
@@ -653,23 +579,21 @@ def test_migrator_recipe(recipe_migration_cfep9, jinja_env):
 
 
 def test_migrator_cfp_override(recipe_migration_cfep9, jinja_env):
+    render_func = getattr(configure_feedstock, f"render_{DEFAULT_PROVIDER}")
+
     cfp_file = recipe_migration_cfep9.config["exclusive_config_file"]
     cfp_migration_dir = os.path.join(
         os.path.dirname(cfp_file), "share", "conda-forge", "migrations"
     )
     os.makedirs(cfp_migration_dir, exist_ok=True)
 
-    with open(os.path.join(cfp_migration_dir, "zlib2.yaml"), "w") as f:
-        f.write(
-            textwrap.dedent(
-                """
+    with open(os.path.join(cfp_migration_dir, "zlib.yaml"), "w") as f:
+        f.write(textwrap.dedent("""
                 migrator_ts: 1
                 zlib:
                    - 1001
-                """
-            )
-        )
-    configure_feedstock.render_azure(
+                """))
+    render_func(
         jinja_env=jinja_env,
         forge_config=recipe_migration_cfep9.config,
         forge_dir=recipe_migration_cfep9.recipe,
@@ -687,6 +611,8 @@ def test_migrator_cfp_override(recipe_migration_cfep9, jinja_env):
 
 
 def test_migrator_delete_old(recipe_migration_cfep9, jinja_env):
+    render_func = getattr(configure_feedstock, f"render_{DEFAULT_PROVIDER}")
+
     cfp_file = recipe_migration_cfep9.config["exclusive_config_file"]
     cfp_migration_dir = os.path.join(
         os.path.dirname(cfp_file), "share", "conda-forge", "migrations"
@@ -700,7 +626,7 @@ def test_migrator_delete_old(recipe_migration_cfep9, jinja_env):
         )
     )
     os.makedirs(cfp_migration_dir, exist_ok=True)
-    configure_feedstock.render_azure(
+    render_func(
         jinja_env=jinja_env,
         forge_config=recipe_migration_cfep9.config,
         forge_dir=recipe_migration_cfep9.recipe,
@@ -715,13 +641,12 @@ def test_migrator_delete_old(recipe_migration_cfep9, jinja_env):
     )
 
 
-def test_migrator_downgrade_recipe(
-    recipe_migration_cfep9_downgrade, jinja_env
-):
+def test_migrator_downgrade_recipe(recipe_migration_cfep9_downgrade, jinja_env):
     """
     Assert that even when we have two migrations targeting the same file the correct one wins.
     """
-    configure_feedstock.render_azure(
+    render_func = getattr(configure_feedstock, f"render_{DEFAULT_PROVIDER}")
+    render_func(
         jinja_env=jinja_env,
         forge_config=recipe_migration_cfep9_downgrade.config,
         forge_dir=recipe_migration_cfep9_downgrade.recipe,
@@ -750,13 +675,12 @@ def test_migrator_downgrade_recipe(
         assert variant["zlib"] == ["1000"]
 
 
-def test_migrator_compiler_version_recipe(
-    recipe_migration_win_compiled, jinja_env
-):
+def test_migrator_compiler_version_recipe(recipe_migration_win_compiled, jinja_env):
     """
     Assert that even when we have two migrations targeting the same file the correct one wins.
     """
-    configure_feedstock.render_azure(
+    render_func = getattr(configure_feedstock, f"render_{DEFAULT_PROVIDERS['win_64']}")
+    render_func(
         jinja_env=jinja_env,
         forge_config=recipe_migration_win_compiled.config,
         forge_dir=recipe_migration_win_compiled.recipe,
@@ -802,16 +726,15 @@ def test_files_skip_render(render_skipped_recipe, jinja_env):
         assert not os.path.exists(fpath)
 
 
-def test_choco_install(choco_recipe, jinja_env):
+def test_choco_install_azure(choco_recipe, jinja_env):
+    choco_recipe.config["provider"]["win"] = "azure"
     configure_feedstock.render_azure(
         jinja_env=jinja_env,
         forge_config=choco_recipe.config,
         forge_dir=choco_recipe.recipe,
     )
     azure_file = os.path.join(
-        os.path.join(
-            choco_recipe.recipe, ".azure-pipelines", "azure-pipelines-win.yml"
-        )
+        os.path.join(choco_recipe.recipe, ".azure-pipelines", "azure-pipelines-win.yml")
     )
     assert os.path.isfile(azure_file)
     with open(azure_file) as f:
@@ -824,6 +747,33 @@ def test_choco_install(choco_recipe, jinja_env):
     - script: |
         choco install pkg1 --version=X.Y.Z -fdv -y --debug
       displayName: "Install Chocolatey Package: pkg1 --version=X.Y.Z"
+""".strip()
+    assert exp in contents
+
+
+def test_choco_install_github_actions(choco_recipe, jinja_env):
+    choco_recipe.config["provider"]["win"] = "github_actions"
+    configure_feedstock.render_github_actions(
+        jinja_env=jinja_env,
+        forge_config=choco_recipe.config,
+        forge_dir=choco_recipe.recipe,
+    )
+    gha_file = os.path.join(
+        os.path.join(choco_recipe.recipe, ".github", "workflows", "conda-build.yml")
+    )
+    assert os.path.isfile(gha_file)
+    with open(gha_file) as f:
+        contents = f.read()
+    exp = """
+    - name: "Install Chocolatey Package: pkg0"
+      if matrix.os == 'windows'
+      run: |
+        choco install pkg0 -fdv -y --debug
+
+    - name: "Install Chocolatey Package: pkg1 --version=X.Y.Z"
+      if matrix.os == 'windows'
+      run: |
+        choco install pkg1 --version=X.Y.Z -fdv -y --debug
 """.strip()
     assert exp in contents
 
@@ -855,9 +805,7 @@ def test_noarch_platforms_bad_yaml(config_yaml: ConfigYAML, caplog):
         ),
     )
 
-    with open(
-        os.path.join(config_yaml.workdir, "conda-forge.yml"), "a+"
-    ) as fp:
+    with open(os.path.join(config_yaml.workdir, "conda-forge.yml"), "a+") as fp:
         fp.write("noarch_platforms: [eniac, zx80]")
 
     with caplog.at_level(logging.WARNING):
@@ -877,9 +825,7 @@ def test_forge_yml_alt_path(config_yaml: ConfigYAML):
         )
 
     forge_yml = os.path.join(config_yaml.workdir, "conda-forge.yml")
-    forge_yml_alt = os.path.join(
-        config_yaml.workdir, ".config", "feedstock-config.yml"
-    )
+    forge_yml_alt = os.path.join(config_yaml.workdir, ".config", "feedstock-config.yml")
 
     os.mkdir(os.path.dirname(forge_yml_alt))
     os.rename(forge_yml, forge_yml_alt)
@@ -893,29 +839,30 @@ def test_forge_yml_alt_path(config_yaml: ConfigYAML):
 def test_cos7_env_render(py_recipe, jinja_env):
     forge_config = copy.deepcopy(py_recipe.config)
     forge_config["os_version"] = {"linux_64": "cos7"}
-    has_env = "DEFAULT_LINUX_VERSION" in os.environ
-    if has_env:
-        old_val = os.environ["DEFAULT_LINUX_VERSION"]
+    old_val = os.environ.get("DEFAULT_LINUX_VERSION")
+    if old_val is not None:
         del os.environ["DEFAULT_LINUX_VERSION"]
 
     try:
         assert "DEFAULT_LINUX_VERSION" not in os.environ
-        configure_feedstock.render_azure(
-            jinja_env=jinja_env,
-            forge_config=forge_config,
-            forge_dir=py_recipe.recipe,
-        )
+        default_providers = sorted({prov for _, prov in DEFAULT_PROVIDERS.items()})
+        for provider in default_providers:
+            render_func = getattr(configure_feedstock, f"render_{provider}")
+            render_func(
+                jinja_env=jinja_env,
+                forge_config=forge_config,
+                forge_dir=py_recipe.recipe,
+            )
+            # this configuration should be run
+            assert forge_config[provider]["enabled"]
         assert os.environ["DEFAULT_LINUX_VERSION"] == "cos7"
-
-        # this configuration should be run
-        assert forge_config["azure"]["enabled"]
         matrix_dir = os.path.join(py_recipe.recipe, ".ci_support")
         assert os.path.isdir(matrix_dir)
         # single matrix entry - readme is generated later in main function
         assert len(os.listdir(matrix_dir)) == 6
 
     finally:
-        if has_env:
+        if old_val is not None:
             os.environ["DEFAULT_LINUX_VERSION"] = old_val
         else:
             if "DEFAULT_LINUX_VERSION" in os.environ:
@@ -924,29 +871,31 @@ def test_cos7_env_render(py_recipe, jinja_env):
 
 def test_cuda_enabled_render(cuda_enabled_recipe, jinja_env):
     forge_config = copy.deepcopy(cuda_enabled_recipe.config)
-    has_env = "CF_CUDA_ENABLED" in os.environ
-    if has_env:
-        old_val = os.environ["CF_CUDA_ENABLED"]
+    old_val = os.environ.get("CF_CUDA_ENABLED")
+    if old_val is not None:
         del os.environ["CF_CUDA_ENABLED"]
 
     try:
         assert "CF_CUDA_ENABLED" not in os.environ
-        configure_feedstock.render_azure(
-            jinja_env=jinja_env,
-            forge_config=forge_config,
-            forge_dir=cuda_enabled_recipe.recipe,
-        )
-        assert os.environ["CF_CUDA_ENABLED"] == "True"
+        default_providers = sorted({prov for _, prov in DEFAULT_PROVIDERS.items()})
+        for provider in default_providers:
+            render_func = getattr(configure_feedstock, f"render_{provider}")
+            render_func(
+                jinja_env=jinja_env,
+                forge_config=forge_config,
+                forge_dir=cuda_enabled_recipe.recipe,
+            )
+            assert os.environ["CF_CUDA_ENABLED"] == "True"
 
-        # this configuration should be run
-        assert forge_config["azure"]["enabled"]
+            # this configuration should be run
+            assert forge_config[provider]["enabled"]
         matrix_dir = os.path.join(cuda_enabled_recipe.recipe, ".ci_support")
         assert os.path.isdir(matrix_dir)
         # single matrix entry - readme is generated later in main function
         assert len(os.listdir(matrix_dir)) == 6
 
     finally:
-        if has_env:
+        if old_val is not None:
             os.environ["CF_CUDA_ENABLED"] = old_val
         else:
             if "CF_CUDA_ENABLED" in os.environ:
@@ -967,30 +916,38 @@ def test_conda_build_tools(config_yaml: ConfigYAML, caplog):
     )  # superseded by conda_build_tool=mambabuild
 
     assert cfg["conda_build_tool"] == config_yaml.type
+    # without a pin, pixi may solve the build environment for an old Python
+    # that the newest conda-forge-ci-setup has no build for
+    assert "python=3.14" in cfg["conda_build_tool_deps"].split()
+    build_tool_deps = configure_feedstock._sanitize_build_tool_deps_as_dict(
+        config_yaml.workdir, cfg
+    )
+    assert build_tool_deps["python"] == "3.14.*"
 
     # legacy compatibility config
     with open(os.path.join(config_yaml.workdir, "conda-forge.yml")) as fp:
         unmodified = fp.read()
     if config_yaml.type == "conda-build":
-        with open(
-            os.path.join(config_yaml.workdir, "conda-forge.yml"), "a+"
-        ) as fp:
+        with open(os.path.join(config_yaml.workdir, "conda-forge.yml"), "a+") as fp:
             fp.write("build_with_mambabuild: true")
-        with pytest.deprecated_call(
-            match="build_with_mambabuild is deprecated"
-        ):
+        with caplog.at_level(logging.WARNING):
             assert load_forge_config()["conda_build_tool"] == "mambabuild"
+            assert any(
+                "build_with_mambabuild is deprecated" in record.message
+                for record in caplog.records
+            )
 
-        with open(
-            os.path.join(config_yaml.workdir, "conda-forge.yml"), "w"
-        ) as fp:
+        with open(os.path.join(config_yaml.workdir, "conda-forge.yml"), "w") as fp:
             fp.write(unmodified)
             fp.write("build_with_mambabuild: false")
 
-        with pytest.deprecated_call(
-            match="build_with_mambabuild is deprecated"
-        ):
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
             assert load_forge_config()["conda_build_tool"] == "conda-build"
+            assert any(
+                "build_with_mambabuild is deprecated" in record.message
+                for record in caplog.records
+            )
 
     with open(os.path.join(config_yaml.workdir, "conda-forge.yml"), "w") as fp:
         fp.write(unmodified)
@@ -1012,12 +969,8 @@ def test_remote_ci_setup(config_yaml: ConfigYAML):
     with open(os.path.join(config_yaml.workdir, "conda-forge.yml")) as fp:
         unmodified = fp.read()
 
-    with open(
-        os.path.join(config_yaml.workdir, "conda-forge.yml"), "a+"
-    ) as fp:
-        fp.write(
-            "remote_ci_setup: ['conda-forge-ci-setup=3', 'py-lief<0.12']\n"
-        )
+    with open(os.path.join(config_yaml.workdir, "conda-forge.yml"), "a+") as fp:
+        fp.write("remote_ci_setup: ['conda-forge-ci-setup=3', 'py-lief<0.12']\n")
         fp.write("conda_install_tool: conda\n")
     cfg = load_forge_config()
     # pylief was quoted due to <
@@ -1033,9 +986,7 @@ def test_remote_ci_setup(config_yaml: ConfigYAML):
 
     with open(os.path.join(config_yaml.workdir, "conda-forge.yml"), "w") as fp:
         fp.write(unmodified + "\n")
-        fp.write(
-            "remote_ci_setup: ['conda-forge-ci-setup=3', 'py-lief<0.12']\n"
-        )
+        fp.write("remote_ci_setup: ['conda-forge-ci-setup=3', 'py-lief<0.12']\n")
         fp.write("conda_install_tool: mamba\n")
     cfg = load_forge_config()
     # with conda_install_tool = mamba, we don't strip constraints
@@ -1971,12 +1922,10 @@ def test_get_used_key_values_by_input_order(
     all_used_vars,
     expected_used_key_values,
 ):
-    used_key_values, _ = (
-        configure_feedstock._get_used_key_values_by_input_order(
-            squished_input_variants,
-            squished_used_variants,
-            all_used_vars,
-        )
+    used_key_values, _ = configure_feedstock._get_used_key_values_by_input_order(
+        squished_input_variants,
+        squished_used_variants,
+        all_used_vars,
     )
     assert used_key_values == expected_used_key_values
 
@@ -2074,12 +2023,11 @@ def test_github_actions_pins():
     If Dependabot opens a PR against the proxy, just copy the new pins to the template to
     make this pass.
     """
-    repo_root = Path(__file__).parents[1]
-    github_actions_template = (
-        repo_root / "conda_smithy" / "templates" / "github-actions.yml.tmpl"
-    )
+    pkg_root = Path(conda_smithy.__file__).parent
+    github_actions_template = pkg_root / "templates" / "github-actions.yml.tmpl"
     dependabot_inventory = (
-        repo_root
+        Path(__file__).parent
+        / ".."
         / ".github"
         / "workflows"
         / "_proxy-file-for-dependabot-tests.yml"
@@ -2108,12 +2056,1757 @@ def test_read_forge_config_default_values_aliases():
 
         # if this raises KeyError, it means that the default values stored in data/conda-forge.yml do not respect the
         # aliases defined in the schema, which will lead to defaults being parsed incorrectly.
-        assert isinstance(
-            config["azure"]["settings_linux"]["timeoutInMinutes"], int
+        assert isinstance(config["azure"]["settings_linux"]["timeoutInMinutes"], int)
+        assert isinstance(config["azure"]["settings_osx"]["timeoutInMinutes"], int)
+        assert isinstance(config["azure"]["settings_win"]["timeoutInMinutes"], int)
+
+
+@pytest.mark.parametrize("shellcheck", [True, False])
+@pytest.mark.parametrize("conda_install_tool", ["pixi", None])
+def test_render_pixi(
+    stdlib_recipe,
+    jinja_env,
+    shellcheck,
+    conda_install_tool,
+    platform_without_shellcheck,
+):
+    config, recipe = stdlib_recipe.config, Path(stdlib_recipe.recipe)
+    config["feedstock_name"] = "a-feedstock-with-pixi"
+    pixi_toml = recipe / "pixi.toml"
+    pixi_toml.touch()
+    config["shellcheck"]["enabled"] = shellcheck
+    config["provider"].update(
+        {
+            platform_without_shellcheck.replace("-", "_"): "default",
+            "win": "default",
+        }
+    )
+    if conda_install_tool:
+        config["conda_install_tool"] = conda_install_tool
+
+    configure_feedstock.render_pixi(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=recipe,
+    )
+
+    if not conda_install_tool:
+        assert not pixi_toml.exists(), "pixi.toml should have been deleted"
+        return
+
+    pixi_text = pixi_toml.read_text(encoding="utf-8")
+
+    pixi = tomllib.loads(pixi_text)
+
+    if not shellcheck:
+        assert (
+            "shellcheck" not in pixi_text
+        ), "pixi.toml should not mention `shellcheck`"
+    else:
+        platforms = pixi["workspace"]["platforms"]
+        assert (
+            platform_without_shellcheck in platforms
+        ), f"expected {platform_without_shellcheck} in pixi workspace platforms"
+        assert (
+            "win-64" in platforms
+        ), "expected an aliased platform in pixi workspace platforms"
+        cmd = pixi["tasks"]["lint"]["cmd"]
+        assert "--with shellcheck" in cmd, "`smithy` commands should have `shellcheck`"
+
+
+def test_configure_feedstock_rattler_build_conda_compat_round_trip():
+    def _dumps(cfg):
+        val = io.StringIO()
+        yaml.dump(cfg, val, default_flow_style=False)
+        return val.getvalue()
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        fname = os.path.join(tmpdir, "variants.yaml")
+        with open(fname, "w") as fp:
+            fp.write(textwrap.dedent("""
+                varkey:
+                - "val1"
+                - 'val2'
+                - val
+                """))
+
+        cfg = parse_recipe_config_file(fname, {})
+        assert "ruamel.yaml" in _dumps(cfg)
+
+        cfg = ensure_standard_strings(cfg)
+        assert "ruamel.yaml" not in _dumps(cfg)
+
+
+def test_github_actions_populated(linux_skipped_recipe, jinja_env):
+    forge_dir = linux_skipped_recipe.recipe
+    config = copy.deepcopy(linux_skipped_recipe.config)
+    conda_build_yml = Path(forge_dir, ".github/workflows/conda-build.yml")
+
+    config["provider"]["linux"] = "azure"
+    config["provider"]["osx"] = "azure"
+    config["provider"]["win"] = "azure"
+
+    configure_feedstock.copy_feedstock_content(config, forge_dir)
+    assert conda_build_yml.is_file()
+    assert "name: Disabled build" in conda_build_yml.read_text()
+
+    configure_feedstock.render_azure(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+    configure_feedstock.render_github_actions(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    assert conda_build_yml.is_file()
+    assert "name: Disabled build" in conda_build_yml.read_text()
+
+    config["provider"]["osx"] = "github_actions"
+
+    configure_feedstock.copy_feedstock_content(config, forge_dir)
+    configure_feedstock.render_azure(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+    configure_feedstock.render_github_actions(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+    assert conda_build_yml.is_file()
+    assert "name: Disabled build" not in conda_build_yml.read_text()
+    assert "name: Checkout code" in conda_build_yml.read_text()
+
+
+@pytest.mark.parametrize(
+    "label",
+    [None, "default", "hosted", "cirun-linux", "self-hosted@another-linux-runner"],
+)
+def test_github_actions_labels(py_recipe, jinja_env, label):
+    forge_dir = py_recipe.recipe
+    config = copy.deepcopy(py_recipe.config)
+    conda_build_yml = Path(forge_dir, ".github/workflows/conda-build.yml")
+
+    config["provider"]["linux_64"] = "github_actions"
+    config["provider"]["osx"] = "azure"
+    config["provider"]["win"] = "azure"
+    if label:
+        with open(config["exclusive_config_file"], "a") as f:
+            f.write(f"\ngithub_actions_labels:\n  - {label}  # [linux64]\n")
+
+    configure_feedstock.render_github_actions(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    with conda_build_yml.open() as f:
+        workflow = yaml.safe_load(f)
+    matrix = workflow["jobs"]["build"]["strategy"]["matrix"]["include"]
+
+    assert all(entry["os"] == "ubuntu" for entry in matrix)
+    if label in (None, "default", "hosted"):
+        assert all(
+            entry["runs_on"]
+            == list(
+                configure_feedstock.GITHUB_ACTIONS_RUNS_ON["linux-64"]["hosted_labels"]
+            )
+            for entry in matrix
         )
-        assert isinstance(
-            config["azure"]["settings_osx"]["timeoutInMinutes"], int
+    elif label == "cirun-linux":
+        # cirun gets expanded with --{ stuff } for debugging purposes
+        assert all(entry["runs_on"][0].startswith("cirun-linux--") for entry in matrix)
+    elif label == "self-hosted@another-linux-runner":
+        # self-hosted@ gets "expanded" with generic self-hosted labels (e.g. Linux, x64)
+        assert all(
+            sorted(entry["runs_on"])
+            == sorted(
+                [
+                    "another-linux-runner",
+                    *configure_feedstock.GITHUB_ACTIONS_RUNS_ON["linux-64"][
+                        "self_hosted_labels"
+                    ],
+                    "self-hosted",
+                ]
+            )
+            for entry in matrix
         )
-        assert isinstance(
-            config["azure"]["settings_win"]["timeoutInMinutes"], int
+    else:
+        raise AssertionError("Bad label? Check test parameters.")
+
+
+def test_native_provider_unavailable_raises(py_recipe, monkeypatch):
+    forge_dir = py_recipe.recipe
+    with open(Path(forge_dir, "conda-forge.yml"), "a") as f:
+        f.write("provider:\n  linux_riscv64: native\n")
+
+    # resolves normally while a native provider exists ...
+    config = configure_feedstock._load_forge_config(
+        forge_dir, "recipe/default_config.yaml"
+    )
+    assert config["provider"]["linux_riscv64"] == ["github_actions"]
+
+    # ... and errors out clearly when there is none
+    monkeypatch.setitem(configure_feedstock.NATIVE_CI_PROVIDER, "linux_riscv64", None)
+    with pytest.raises(RuntimeError, match="No native CI provider"):
+        configure_feedstock._load_forge_config(forge_dir, "recipe/default_config.yaml")
+
+
+@pytest.mark.parametrize("path", ["github_actions", "workflow_settings"])
+@pytest.mark.parametrize("value", [False, True])
+@pytest.mark.parametrize("add_old", [False, True])
+def test_store_build_artifacts_gha(
+    py_recipe, jinja_env, caplog, path: str, value: bool, add_old: bool
+):
+    if add_old and path == "github_actions":
+        pytest.skip("not a meaningful combination")
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent(f"""\
+            provider:
+              linux_64: github_actions
+              osx_64: github_actions
+              win_64: github_actions
+            {path}:
+              store_build_artifacts: {value}
+        """))
+        if add_old:
+            f.write(textwrap.dedent(f"""\
+                github_actions:
+                  store_build_artifacts: {not value}
+            """))
+
+    with caplog.at_level(logging.WARNING):
+        config = configure_feedstock._load_forge_config(
+            forge_dir, "recipe/default_config.yaml"
         )
+        if add_old:
+            assert any(
+                "`github_actions.store_build_artifacts` is ignored" in record.message
+                for record in caplog.records
+            )
+    configure_feedstock.render_github_actions(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    conda_build_yml = Path(forge_dir, ".github/workflows/conda-build.yml")
+    with conda_build_yml.open() as f:
+        workflow = yaml.safe_load(f)
+
+    matrix = workflow["jobs"]["build"]["strategy"]["matrix"]["include"]
+    assert all(entry["STORE_BUILD_ARTIFACTS"] is value for entry in matrix)
+    if value:
+        assert all(entry.get("CONFIG_SHORT") for entry in matrix)
+
+    # check that artifacts steps are output / not output
+    steps = workflow["jobs"]["build"]["steps"]
+    step_names = set(step["name"] for step in steps)
+    wf_step_names = {
+        "Store conda build environment artifacts",
+        "Store conda build artifacts",
+        "Prepare conda build artifacts",
+        "Determine build outcome",
+    }
+    if value:
+        assert step_names.issuperset(wf_step_names)
+    else:
+        assert not step_names.intersection(wf_step_names)
+
+    assert (
+        Path(forge_dir, ".scripts/create_conda_build_artifacts.bat").exists() is value
+    )
+    assert Path(forge_dir, ".scripts/create_conda_build_artifacts.sh").exists() is value
+
+
+@pytest.mark.parametrize("path", ["azure", "workflow_settings"])
+@pytest.mark.parametrize("value", [False, True])
+@pytest.mark.parametrize("add_old", [False, True])
+def test_store_build_artifacts_azure(
+    py_recipe, jinja_env, caplog, path: str, value: bool, add_old: bool
+):
+    if add_old and path == "azure":
+        pytest.skip("not a meaningful combination")
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent(f"""\
+            provider:
+              linux_64: azure
+              osx_64: azure
+              win_64: azure
+            {path}:
+              store_build_artifacts: {value}
+        """))
+        if add_old:
+            f.write(textwrap.dedent(f"""\
+                azure:
+                  store_build_artifacts: {not value}
+            """))
+
+    with caplog.at_level(logging.WARNING):
+        config = configure_feedstock._load_forge_config(
+            forge_dir, "recipe/default_config.yaml"
+        )
+        if add_old:
+            assert any(
+                "`azure.store_build_artifacts` is ignored" in record.message
+                for record in caplog.records
+            )
+
+    configure_feedstock.render_azure(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    for os_name in ("linux", "osx", "win"):
+        workflow_yml = Path(
+            forge_dir, ".azure-pipelines", f"azure-pipelines-{os_name}.yml"
+        )
+        with workflow_yml.open() as f:
+            workflow = yaml.safe_load(f)
+
+        matrix = workflow["jobs"][0]["strategy"]["matrix"]
+        assert all(entry["store_build_artifacts"] is value for entry in matrix.values())
+        if value:
+            assert all(entry.get("CONFIG_SHORT") for entry in matrix.values())
+
+        # check that artifacts steps are output / not output
+        steps = workflow["jobs"][0]["steps"]
+        step_names = set(step["displayName"] for step in steps)
+        wf_step_names = {
+            "Store conda build environment artifacts",
+            "Store conda build artifacts",
+            "Prepare conda build artifacts",
+        }
+        if value:
+            assert step_names.issuperset(wf_step_names)
+        else:
+            assert not step_names.intersection(wf_step_names)
+
+    assert (
+        Path(forge_dir, ".scripts/create_conda_build_artifacts.bat").exists() is value
+    )
+    assert Path(forge_dir, ".scripts/create_conda_build_artifacts.sh").exists() is value
+
+
+def test_store_build_artifacts_gha_conditions(py_recipe, jinja_env):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent("""\
+            provider:
+              linux_64: github_actions
+              linux_aarch64: github_actions
+              osx_64: github_actions
+              osx_arm64: github_actions
+              win_64: github_actions
+            workflow_settings:
+              store_build_artifacts:
+                - platform: linux_64
+                  value: true
+                - os: osx
+                  value: true
+        """))
+
+    config = configure_feedstock._load_forge_config(
+        forge_dir, "recipe/default_config.yaml"
+    )
+    configure_feedstock.render_github_actions(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    conda_build_yml = Path(forge_dir, ".github/workflows/conda-build.yml")
+    with conda_build_yml.open() as f:
+        workflow = yaml.safe_load(f)
+
+    matrix = workflow["jobs"]["build"]["strategy"]["matrix"]["include"]
+    assert all(
+        entry["STORE_BUILD_ARTIFACTS"]
+        == entry["CONFIG"].startswith(("linux_64", "osx"))
+        for entry in matrix
+    )
+
+    # check that artifacts steps are output / not output
+    steps = workflow["jobs"]["build"]["steps"]
+    step_names = set(step["name"] for step in steps)
+    wf_step_names = {
+        "Store conda build environment artifacts",
+        "Store conda build artifacts",
+        "Prepare conda build artifacts",
+        "Determine build outcome",
+    }
+    assert step_names.issuperset(wf_step_names)
+
+    assert not Path(forge_dir, ".scripts/create_conda_build_artifacts.bat").exists()
+    assert Path(forge_dir, ".scripts/create_conda_build_artifacts.sh").exists()
+
+
+def test_store_build_artifacts_azure_conditions(py_recipe, jinja_env):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent("""\
+            provider:
+              linux_64: azure
+              linux_aarch64: azure
+              osx_64: azure
+              osx_arm64: azure
+              win_64: azure
+            workflow_settings:
+              store_build_artifacts:
+                - platform: linux_64
+                  value: true
+                - os: osx
+                  value: true
+        """))
+
+    config = configure_feedstock._load_forge_config(
+        forge_dir, "recipe/default_config.yaml"
+    )
+    configure_feedstock.render_azure(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    for os_name in ("linux", "osx", "win"):
+        workflow_yml = Path(
+            forge_dir, ".azure-pipelines", f"azure-pipelines-{os_name}.yml"
+        )
+        with workflow_yml.open() as f:
+            workflow = yaml.safe_load(f)
+
+        matrix = workflow["jobs"][0]["strategy"]["matrix"]
+        assert all(
+            entry["store_build_artifacts"]
+            is (True if entry["CONFIG"].startswith(("linux_64", "osx")) else None)
+            for entry in matrix.values()
+        )
+
+        # check that artifacts steps are output / not output
+        steps = workflow["jobs"][0]["steps"]
+        step_names = set(step["displayName"] for step in steps)
+        wf_step_names = {
+            "Store conda build environment artifacts",
+            "Store conda build artifacts",
+            "Prepare conda build artifacts",
+        }
+        if os_name != "win":
+            assert step_names.issuperset(wf_step_names)
+        else:
+            assert not step_names.intersection(wf_step_names)
+
+    assert not Path(forge_dir, ".scripts/create_conda_build_artifacts.bat").exists()
+    assert Path(forge_dir, ".scripts/create_conda_build_artifacts.sh").exists()
+
+
+def test_store_build_artifacts_gha_and_azure_conditions(py_recipe, jinja_env):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent("""\
+            provider:
+              linux_64: github_actions
+              linux_aarch64: azure
+              osx_64: azure
+              osx_arm64: github_actions
+              win_64: azure
+            workflow_settings:
+              store_build_artifacts:
+                - os: osx
+                  provider: azure
+                  value: true
+                - os: linux
+                  provider: github_actions
+                  value: true
+        """))
+
+    config = configure_feedstock._load_forge_config(
+        forge_dir, "recipe/default_config.yaml"
+    )
+    configure_feedstock.render_azure(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+    configure_feedstock.render_github_actions(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    # check github_actions workflows
+    conda_build_yml = Path(forge_dir, ".github/workflows/conda-build.yml")
+    with conda_build_yml.open() as f:
+        workflow = yaml.safe_load(f)
+
+    matrix = workflow["jobs"]["build"]["strategy"]["matrix"]["include"]
+    assert all(
+        entry["STORE_BUILD_ARTIFACTS"] == entry["CONFIG"].startswith("linux_64")
+        for entry in matrix
+    )
+
+    # check that artifacts steps are output / not output
+    steps = workflow["jobs"]["build"]["steps"]
+    step_names = set(step["name"] for step in steps)
+    wf_step_names = {
+        "Store conda build environment artifacts",
+        "Store conda build artifacts",
+        "Prepare conda build artifacts",
+        "Determine build outcome",
+    }
+    assert step_names.issuperset(wf_step_names)
+
+    # check azure workflows
+    for os_name in ("linux", "osx", "win"):
+        workflow_yml = Path(
+            forge_dir, ".azure-pipelines", f"azure-pipelines-{os_name}.yml"
+        )
+        with workflow_yml.open() as f:
+            workflow = yaml.safe_load(f)
+
+        matrix = workflow["jobs"][0]["strategy"]["matrix"]
+        assert all(
+            entry["store_build_artifacts"]
+            is (True if entry["CONFIG"].startswith("osx") else None)
+            for entry in matrix.values()
+        )
+
+        # check that artifacts steps are output / not output
+        steps = workflow["jobs"][0]["steps"]
+        step_names = set(step["displayName"] for step in steps)
+        wf_step_names = {
+            "Store conda build environment artifacts",
+            "Store conda build artifacts",
+            "Prepare conda build artifacts",
+        }
+        if os_name == "osx":
+            assert step_names.issuperset(wf_step_names)
+        else:
+            assert not step_names.intersection(wf_step_names)
+
+    assert not Path(forge_dir, ".scripts/create_conda_build_artifacts.bat").exists()
+    assert Path(forge_dir, ".scripts/create_conda_build_artifacts.sh").exists()
+
+
+@pytest.mark.parametrize(
+    "win64_label",
+    [
+        None,
+        "default",
+        "hosted",
+        "blacksmith-8vcpu-windows-2025",
+        "windows-2022",
+        "windows-2025",
+        "windows-2025-vs2026",
+        "namespace-profile-16cpu-on-win-64",
+    ],
+)
+@pytest.mark.parametrize("cross", [False, True])
+def test_tools_build_paths_gha(py_recipe, jinja_env, win64_label: str, cross: bool):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        if cross:
+            f.write(textwrap.dedent("""\
+                build_platform:
+                  linux_64: win_64
+                  osx_arm64: win_arm64
+                  win_arm64: osx_arm64
+                  win_64: linux_64
+            """))
+        f.write(textwrap.dedent("""\
+            provider:
+              linux_64: github_actions
+              osx_64: null
+              osx_arm64: github_actions
+              win_arm64: github_actions
+              win_64: github_actions
+        """))
+    if win64_label:
+        win64_builder = "linux64" if cross else "win64"
+        with open(py_recipe.config["exclusive_config_file"], "a") as f:
+            f.write(
+                f"\ngithub_actions_labels:\n  - {win64_label}  # [{win64_builder}]\n"
+            )
+
+    config = configure_feedstock._load_forge_config(
+        forge_dir, "recipe/default_config.yaml"
+    )
+    configure_feedstock.render_github_actions(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    conda_build_yml = Path(forge_dir, ".github/workflows/conda-build.yml")
+    with conda_build_yml.open() as f:
+        workflow = yaml.safe_load(f)
+
+    target_built_on_linux_64 = "win_64" if cross else "linux_64"
+    target_built_on_osx_arm64 = "win_arm64" if cross else "osx_arm64"
+    target_built_on_win_64 = "linux_64" if cross else "win_64"
+    target_built_on_win_arm64 = "osx_arm64" if cross else "win_arm64"
+
+    expected = {
+        target_built_on_linux_64: ("~/miniforge3", "build_artifacts"),
+        target_built_on_osx_arm64: ("~/miniforge3", "~/miniforge3/conda-bld"),
+        target_built_on_win_arm64: (r"C:\Miniforge", r"C:\\bld\\"),
+        target_built_on_win_64: (
+            (r"C:\Miniforge", r"C:\\bld\\")
+            if (win64_label or "").startswith("blacksmith")
+            else (r"D:\Miniforge", r"D:\\bld\\")
+        ),
+    }
+
+    matrix = workflow["jobs"]["build"]["strategy"]["matrix"]["include"]
+    assert {
+        "_".join(entry["CONFIG"].split("_")[:2]): (
+            entry["tools_install_dir"],
+            entry["build_workspace_dir"],
+        )
+        for entry in matrix
+    } == expected
+
+
+@pytest.mark.parametrize("cross", [False, True])
+def test_tools_build_paths_azure(py_recipe, jinja_env, cross: bool):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        if cross:
+            f.write(textwrap.dedent("""\
+                build_platform:
+                  linux_64: win_64
+                  osx_arm64: win_arm64
+                  win_arm64: osx_arm64
+                  win_64: linux_64
+            """))
+        f.write(textwrap.dedent("""\
+            provider:
+              linux_64: azure
+              osx_64: null
+              osx_arm64: azure
+              win_arm64: azure
+              win_64: azure
+        """))
+
+    config = configure_feedstock._load_forge_config(
+        forge_dir, "recipe/default_config.yaml"
+    )
+    configure_feedstock.render_azure(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    target_built_on_linux_64 = "win_64" if cross else "linux_64"
+    target_built_on_osx_arm64 = "win_arm64" if cross else "osx_arm64"
+    target_built_on_win_64 = "linux_64" if cross else "win_64"
+    target_built_on_win_arm64 = "osx_arm64" if cross else "win_arm64"
+
+    expected = {
+        "linux": {
+            target_built_on_linux_64: ("~/miniforge3", "build_artifacts"),
+        },
+        "osx": {
+            target_built_on_osx_arm64: ("~/miniforge3", "~/miniforge3/conda-bld"),
+        },
+        "win": {
+            target_built_on_win_64: (r"D:\Miniforge", r"D:\\bld\\"),
+            target_built_on_win_arm64: (r"C:\Miniforge", r"C:\\bld\\"),
+        },
+    }
+
+    for os_name, expected_values in expected.items():
+        workflow_yml = Path(
+            forge_dir, ".azure-pipelines", f"azure-pipelines-{os_name}.yml"
+        )
+        with workflow_yml.open() as f:
+            workflow = yaml.safe_load(f)
+
+        matrix = workflow["jobs"][0]["strategy"]["matrix"]
+        assert {
+            "_".join(entry["CONFIG"].split("_", 2)[:2]): (
+                entry["tools_install_dir"],
+                entry["build_workspace_dir"],
+            )
+            for entry in matrix.values()
+        } == expected_values
+
+
+def test_tools_build_paths_azure_old_vars(py_recipe, jinja_env):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent("""\
+            azure:
+              settings_win:
+                variables:
+                  MINIFORGE_HOME: C:\\foo
+                  CONDA_BLD_PATH: D:\\foo
+            provider:
+              win_arm64: azure
+              win_64: azure
+        """))
+
+    config = configure_feedstock._load_forge_config(
+        forge_dir, "recipe/default_config.yaml"
+    )
+    configure_feedstock.render_azure(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    expected = {
+        "win": {
+            "win_64": (r"C:\foo", r"D:\foo"),
+            "win_arm64": (r"C:\foo", r"D:\foo"),
+        },
+    }
+
+    for os_name, expected_values in expected.items():
+        workflow_yml = Path(
+            forge_dir, ".azure-pipelines", f"azure-pipelines-{os_name}.yml"
+        )
+        with workflow_yml.open() as f:
+            workflow = yaml.safe_load(f)
+
+        matrix = workflow["jobs"][0]["strategy"]["matrix"]
+        assert {
+            "_".join(entry["CONFIG"].split("_", 2)[:2]): (
+                entry["tools_install_dir"],
+                entry["build_workspace_dir"],
+            )
+            for entry in matrix.values()
+        } == expected_values
+
+        assert not any(
+            "MINIFORGE_HOME" == vd["name"]
+            for vd in workflow["jobs"][0]["variables"]
+            if "name" in vd
+        )
+        assert not any(
+            "CONDA_BLD_PATH" == vd["name"]
+            for vd in workflow["jobs"][0]["variables"]
+            if "name" in vd
+        )
+
+
+def test_tools_build_paths_azure_old_and_new_vars(py_recipe, jinja_env, caplog):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent("""\
+            azure:
+              settings_win:
+                variables:
+                  MINIFORGE_HOME: C:\\foo
+                  CONDA_BLD_PATH: D:\\foo
+            provider:
+              win_arm64: azure
+              win_64: azure
+            workflow_settings:
+              tools_install_dir:
+                - os: win
+                  value: C:\\bar
+              build_workspace_dir:
+                - os: win
+                  value: D:\\bar
+        """))
+
+    with caplog.at_level(logging.WARNING):
+        config = configure_feedstock._load_forge_config(
+            forge_dir, "recipe/default_config.yaml"
+        )
+        configure_feedstock.render_azure(
+            jinja_env=jinja_env,
+            forge_config=config,
+            forge_dir=forge_dir,
+        )
+
+        assert any(
+            "`azure.settings_win.variables.MINIFORGE_HOME`" in record.message
+            for record in caplog.records
+        )
+        assert any(
+            "`azure.settings_win.variables.CONDA_BLD_PATH`" in record.message
+            for record in caplog.records
+        )
+
+    expected = {
+        "win": {
+            "win_64": (r"C:\bar", r"D:\bar"),
+            "win_arm64": (r"C:\bar", r"D:\bar"),
+        },
+    }
+
+    for os_name, expected_values in expected.items():
+        workflow_yml = Path(
+            forge_dir, ".azure-pipelines", f"azure-pipelines-{os_name}.yml"
+        )
+        with workflow_yml.open() as f:
+            workflow = yaml.safe_load(f)
+
+        matrix = workflow["jobs"][0]["strategy"]["matrix"]
+        assert {
+            "_".join(entry["CONFIG"].split("_", 2)[:2]): (
+                entry["tools_install_dir"],
+                entry["build_workspace_dir"],
+            )
+            for entry in matrix.values()
+        } == expected_values
+
+        assert not any(
+            "MINIFORGE_HOME" == vd["name"]
+            for vd in workflow["jobs"][0]["variables"]
+            if "name" in vd
+        )
+        assert not any(
+            "CONDA_BLD_PATH" == vd["name"]
+            for vd in workflow["jobs"][0]["variables"]
+            if "name" in vd
+        )
+
+
+def test_tools_build_paths_gha_override_tools_dir(py_recipe, jinja_env):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent("""\
+            provider:
+              linux_64: github_actions
+              osx_64: github_actions
+              win_arm64: github_actions
+              win_64: github_actions
+            workflow_settings:
+              tools_install_dir:
+                - os: [linux, osx]
+                  value: ~/foo
+                - os: [win]
+                  value: C:\\foo
+        """))
+
+    config = configure_feedstock._load_forge_config(
+        forge_dir, "recipe/default_config.yaml"
+    )
+    configure_feedstock.render_github_actions(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    conda_build_yml = Path(forge_dir, ".github/workflows/conda-build.yml")
+    with conda_build_yml.open() as f:
+        workflow = yaml.safe_load(f)
+
+    expected = {
+        "macos-15-intel": ("~/foo", "~/foo/conda-bld"),
+        "ubuntu-latest": ("~/foo", "build_artifacts"),
+        "windows-11-arm": (r"C:\foo", r"C:\\bld\\"),
+        "windows-2022": (r"C:\foo", r"C:\\bld\\"),
+    }
+
+    matrix = workflow["jobs"]["build"]["strategy"]["matrix"]["include"]
+    assert {
+        " ".join(entry["runs_on"]): (
+            entry["tools_install_dir"],
+            entry["build_workspace_dir"],
+        )
+        for entry in matrix
+    } == expected
+
+
+def test_tools_build_paths_gha_override_both(py_recipe, jinja_env):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent("""\
+            provider:
+              linux_64: github_actions
+              osx_64: github_actions
+              win_arm64: github_actions
+              win_64: github_actions
+            workflow_settings:
+              tools_install_dir:
+                - os: [linux, osx]
+                  value: ~/foo
+                - os: [win]
+                  value: C:\\foo
+              build_workspace_dir:
+                - os: [linux, osx]
+                  value: ~/bar
+                - os: [win]
+                  value: D:\\bar
+        """))
+
+    config = configure_feedstock._load_forge_config(
+        forge_dir, "recipe/default_config.yaml"
+    )
+    configure_feedstock.render_github_actions(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    conda_build_yml = Path(forge_dir, ".github/workflows/conda-build.yml")
+    with conda_build_yml.open() as f:
+        workflow = yaml.safe_load(f)
+
+    expected = {
+        "macos-15-intel": ("~/foo", "~/bar"),
+        "ubuntu-latest": ("~/foo", "~/bar"),
+        "windows-11-arm": (r"C:\foo", r"D:\bar"),
+        "windows-2022": (r"C:\foo", r"D:\bar"),
+    }
+
+    matrix = workflow["jobs"]["build"]["strategy"]["matrix"]["include"]
+    assert {
+        " ".join(entry["runs_on"]): (
+            entry["tools_install_dir"],
+            entry["build_workspace_dir"],
+        )
+        for entry in matrix
+    } == expected
+
+
+@pytest.mark.parametrize("gpu", (False, True))
+@pytest.mark.parametrize("run_args", (None, "--cap-add SYS_ADMIN"))
+def test_docker_run_args_gha(py_recipe, jinja_env, gpu: bool, run_args: str | None):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent("""\
+            provider:
+              linux_64: github_actions
+              osx_64: github_actions
+              win_64: github_actions
+        """))
+        if run_args is not None:
+            f.write(textwrap.dedent(f"""\
+                docker:
+                  run_args: {run_args}
+            """))
+    if gpu:
+        with open(py_recipe.config["exclusive_config_file"], "a") as f:
+            f.write("\ngithub_actions_labels:\n  - gpu\n")
+
+    config = configure_feedstock._load_forge_config(
+        forge_dir, "recipe/default_config.yaml"
+    )
+    configure_feedstock.render_github_actions(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    conda_build_yml = Path(forge_dir, ".github/workflows/conda-build.yml")
+    with conda_build_yml.open() as f:
+        workflow = yaml.safe_load(f)
+
+    matrix = workflow["jobs"]["build"]["strategy"]["matrix"]["include"]
+    assert {entry["os"]: entry["docker_run_args"] for entry in matrix} == {
+        "macos": None,
+        "windows": None,
+        "ubuntu": (
+            f"{run_args} --gpus all"
+            if run_args and gpu
+            else "--gpus all" if gpu else run_args
+        ),
+    }
+
+
+@pytest.mark.parametrize("old", (False, True))
+@pytest.mark.parametrize("new", (False, True))
+def test_docker_run_args_azure(
+    py_recipe,
+    jinja_env,
+    caplog,
+    old: bool,
+    new: bool,
+):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent("""\
+            provider:
+              linux_64: azure
+              osx_64: azure
+              win_64: azure
+        """))
+        if old:
+            f.write(textwrap.dedent(f"""\
+                azure:
+                  settings_linux:
+                    variables:
+                      CONDA_FORGE_DOCKER_RUN_ARGS: {'--ignored' if new else '--cap-add SYS_ADMIN'}
+            """))
+        if new:
+            f.write(textwrap.dedent("""\
+                docker:
+                  run_args: --cap-add SYS_ADMIN
+            """))
+
+    with caplog.at_level(logging.WARNING):
+        config = configure_feedstock._load_forge_config(
+            forge_dir, "recipe/default_config.yaml"
+        )
+        if old and new:
+            assert any(
+                "`azure.settings_linux.variables.CONDA_FORGE_DOCKER_RUN_ARGS` is ignored"
+                in record.message
+                for record in caplog.records
+            )
+
+    configure_feedstock.render_azure(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    for os_name in ("linux", "osx", "win"):
+        workflow_yml = Path(
+            forge_dir, ".azure-pipelines", f"azure-pipelines-{os_name}.yml"
+        )
+        with workflow_yml.open() as f:
+            workflow = yaml.safe_load(f)
+
+        matrix = workflow["jobs"][0]["strategy"]["matrix"]
+        assert {entry.get("docker_run_args") for entry in matrix.values()} == {
+            None if os_name != "linux" else "--cap-add SYS_ADMIN" if old or new else ""
+        }
+
+
+@pytest.mark.parametrize("path", ["skip", "azure", "workflow_settings", "both"])
+@pytest.mark.parametrize("value", [0, 16])
+def test_pagefile_size_azure(py_recipe, jinja_env, caplog, path: str, value: int):
+    if path == "skip" and value != 0:
+        pytest.skip("meaningless combination")
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent("""\
+            provider:
+              linux_64: azure
+              osx_64: azure
+              win_64: azure
+        """))
+        if path in ("azure", "both"):
+            f.write(textwrap.dedent(f"""\
+                azure:
+                  settings_linux:
+                    swapfile_size: {value}GiB
+                  settings_win:
+                    variables:
+                      SET_PAGEFILE: {'True' if value else ''}
+            """))
+        if path in ("workflow_settings", "both"):
+            f.write(textwrap.dedent(f"""\
+                workflow_settings:
+                  pagefile_size: {value}
+            """))
+
+    with caplog.at_level(logging.WARNING):
+        config = configure_feedstock._load_forge_config(
+            forge_dir, "recipe/default_config.yaml"
+        )
+        if path == "both":
+            assert any(
+                "`azure.settings_linux.swapfile_size` is ignored" in record.message
+                for record in caplog.records
+            )
+            assert any(
+                "`azure.settings_win.variables.SET_PAGEFILE` is ignored"
+                in record.message
+                for record in caplog.records
+            )
+
+    configure_feedstock.render_azure(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    expected = value != 0
+    for os_name in ("linux", "win"):
+        workflow_yml = Path(
+            forge_dir, ".azure-pipelines", f"azure-pipelines-{os_name}.yml"
+        )
+        with workflow_yml.open() as f:
+            workflow = yaml.safe_load(f)
+
+        matrix = workflow["jobs"][0]["strategy"]["matrix"]
+        assert all(entry["pagefile_size"] == value for entry in matrix.values())
+
+        # check that artifacts steps are output / not output
+        steps = workflow["jobs"][0]["steps"]
+        step_names = set(step["displayName"] for step in steps)
+        assert ("Create page file" in step_names) is expected
+
+    assert Path(forge_dir, ".scripts/create_pagefile.bat").exists() is expected
+    assert Path(forge_dir, ".scripts/SetPageFileSize.ps1").exists() is expected
+    assert Path(forge_dir, ".scripts/create_pagefile.sh").exists() is expected
+
+
+@pytest.mark.parametrize("value", [None, 0, 16])
+def test_pagefile_size_gha(py_recipe, jinja_env, caplog, value: int | None):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent("""\
+            provider:
+              linux_64: github_actions
+              osx_64: github_actions
+              win_64: github_actions
+        """))
+        if value is not None:
+            f.write(textwrap.dedent(f"""\
+                workflow_settings:
+                  pagefile_size: {value}
+            """))
+
+    config = configure_feedstock._load_forge_config(
+        forge_dir, "recipe/default_config.yaml"
+    )
+    configure_feedstock.render_github_actions(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    conda_build_yml = Path(forge_dir, ".github/workflows/conda-build.yml")
+    with conda_build_yml.open() as f:
+        workflow = yaml.safe_load(f)
+
+    matrix = workflow["jobs"]["build"]["strategy"]["matrix"]["include"]
+    assert all(entry["pagefile_size"] == (value or 0) for entry in matrix)
+
+    # check that artifacts steps are output / not output
+    expected = (value or 0) != 0
+    assert Path(forge_dir, ".scripts/create_pagefile.bat").exists() is expected
+    assert Path(forge_dir, ".scripts/SetPageFileSize.ps1").exists() is expected
+    assert Path(forge_dir, ".scripts/create_pagefile.sh").exists() is expected
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (False, "skip"),
+        (True, "quick"),
+        ([], "skip"),
+        (["apt", "cache"], "quick"),
+        (["apt", "cache", "docker"], "max"),
+    ],
+)
+def test_free_disk_space_gha_old(
+    py_recipe, jinja_env, caplog, value: bool | list[str], expected: str
+):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent(f"""\
+            provider:
+              linux_64: github_actions
+              osx_64: github_actions
+              win_64: github_actions
+            github_actions:
+              free_disk_space: {value}
+        """))
+
+    config = configure_feedstock._load_forge_config(
+        forge_dir, "recipe/default_config.yaml"
+    )
+    configure_feedstock.render_github_actions(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    conda_build_yml = Path(forge_dir, ".github/workflows/conda-build.yml")
+    with conda_build_yml.open() as f:
+        workflow = yaml.safe_load(f)
+
+    matrix = workflow["jobs"]["build"]["strategy"]["matrix"]["include"]
+    assert {entry["free_disk_space"] for entry in matrix} == {expected}
+
+    # check that artifacts steps are output / not output
+    steps = workflow["jobs"]["build"]["steps"]
+    step_names = set(step["name"] for step in steps)
+    assert ("Manage disk space" in step_names) == (expected != "skip")
+
+    assert Path(forge_dir, ".scripts/free_disk_space.sh").exists() == (
+        expected != "skip"
+    )
+
+
+@pytest.mark.parametrize("value", ["skip", "quick", "max"])
+@pytest.mark.parametrize("add_old", [False, True])
+def test_free_disk_space_gha(py_recipe, jinja_env, caplog, value: bool, add_old: bool):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent(f"""\
+            provider:
+              linux_64: github_actions
+              osx_64: github_actions
+              win_64: github_actions
+            workflow_settings:
+              free_disk_space: {value}
+        """))
+        if add_old:
+            f.write(textwrap.dedent(f"""\
+                github_actions:
+                  free_disk_space: {value == "skip"}
+            """))
+
+    with caplog.at_level(logging.WARNING):
+        config = configure_feedstock._load_forge_config(
+            forge_dir, "recipe/default_config.yaml"
+        )
+        if add_old:
+            assert any(
+                "`github_actions.free_disk_space` is ignored" in record.message
+                for record in caplog.records
+            )
+    configure_feedstock.render_github_actions(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    conda_build_yml = Path(forge_dir, ".github/workflows/conda-build.yml")
+    with conda_build_yml.open() as f:
+        workflow = yaml.safe_load(f)
+
+    matrix = workflow["jobs"]["build"]["strategy"]["matrix"]["include"]
+    assert {entry["free_disk_space"] for entry in matrix} == {value}
+
+    # check that artifacts steps are output / not output
+    steps = workflow["jobs"]["build"]["steps"]
+    step_names = set(step["name"] for step in steps)
+    assert ("Manage disk space" in step_names) == (value != "skip")
+
+    assert Path(forge_dir, ".scripts/free_disk_space.sh").exists() == (value != "skip")
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (False, "skip"),
+        (True, "quick"),
+        ([], "skip"),
+        (["apt", "cache"], "quick"),
+        (["apt", "cache", "docker"], "max"),
+    ],
+)
+def test_free_disk_space_azure_old(
+    py_recipe, jinja_env, caplog, value: bool | list[str], expected: str
+):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent(f"""\
+            provider:
+              linux_64: azure
+              osx_64: azure
+              win_64: azure
+            azure:
+              free_disk_space: {value}
+        """))
+
+    config = configure_feedstock._load_forge_config(
+        forge_dir, "recipe/default_config.yaml"
+    )
+
+    configure_feedstock.render_azure(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    for os_name in ("linux", "osx", "win"):
+        workflow_yml = Path(
+            forge_dir, ".azure-pipelines", f"azure-pipelines-{os_name}.yml"
+        )
+        with workflow_yml.open() as f:
+            workflow = yaml.safe_load(f)
+
+        matrix = workflow["jobs"][0]["strategy"]["matrix"]
+        assert {entry["free_disk_space"] for entry in matrix.values()} == {expected}
+
+        # check that artifacts steps are output / not output
+        steps = workflow["jobs"][0]["steps"]
+        step_names = set(step["displayName"] for step in steps)
+        assert ("Manage disk space" in step_names) == (expected != "skip")
+
+    assert Path(forge_dir, ".scripts/free_disk_space.sh").exists() == (
+        expected != "skip"
+    )
+
+
+@pytest.mark.parametrize("value", ["skip", "quick", "max"])
+@pytest.mark.parametrize("add_old", [False, True])
+def test_free_disk_space_azure(py_recipe, jinja_env, caplog, value: str, add_old: bool):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent(f"""\
+            provider:
+              linux_64: azure
+              osx_64: azure
+              win_64: azure
+            workflow_settings:
+              free_disk_space: {value}
+        """))
+        if add_old:
+            f.write(textwrap.dedent(f"""\
+                azure:
+                  free_disk_space: {value == "skip"}
+            """))
+
+    with caplog.at_level(logging.WARNING):
+        config = configure_feedstock._load_forge_config(
+            forge_dir, "recipe/default_config.yaml"
+        )
+        if add_old:
+            assert any(
+                "`azure.free_disk_space` is ignored" in record.message
+                for record in caplog.records
+            )
+
+    configure_feedstock.render_azure(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    for os_name in ("linux", "osx", "win"):
+        workflow_yml = Path(
+            forge_dir, ".azure-pipelines", f"azure-pipelines-{os_name}.yml"
+        )
+        with workflow_yml.open() as f:
+            workflow = yaml.safe_load(f)
+
+        matrix = workflow["jobs"][0]["strategy"]["matrix"]
+        assert {entry["free_disk_space"] for entry in matrix.values()} == {value}
+
+        # check that artifacts steps are output / not output
+        steps = workflow["jobs"][0]["steps"]
+        step_names = set(step["displayName"] for step in steps)
+        assert ("Manage disk space" in step_names) == (value != "skip")
+
+    assert Path(forge_dir, ".scripts/free_disk_space.sh").exists() == (value != "skip")
+
+
+def test_namespace_pagefile_label(py_recipe, jinja_env):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+    config_yml = Path(forge_dir, "recipe/default_config.yaml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent("""\
+            provider:
+              linux_64: github_actions
+            workflow_settings:
+              pagefile_size: 8
+        """))
+
+    with open(config_yml, "a") as f:
+        f.write(textwrap.dedent("""\
+            github_actions_labels:
+              - namespace-profile-8cpu-on-linux-64
+        """))
+
+    config = configure_feedstock._load_forge_config(
+        forge_dir, "recipe/default_config.yaml"
+    )
+    configure_feedstock.render_github_actions(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    conda_build_yml = Path(forge_dir, ".github/workflows/conda-build.yml")
+    with conda_build_yml.open() as f:
+        workflow = yaml.safe_load(f)
+    matrix = workflow["jobs"]["build"]["strategy"]["matrix"]["include"]
+    labels = set(itertools.chain.from_iterable(x["runs_on"] for x in matrix))
+    assert (
+        "namespace-profile-8cpu-on-linux-64;container.privileged=true;container.mount-scratch=true"
+        in labels
+    )
+
+
+def test_get_migrations_in_dir_timestamp_formats(tmp_path):
+    """The same instant is the same migration, however it is written."""
+    for name, ts in [
+        ("epoch", "1790912420"),
+        ("zulu", "2026-10-02T03:40:20Z"),
+        ("offset", "2026-10-01T23:40:20-04:00"),
+    ]:
+        d = tmp_path / name
+        d.mkdir()
+        (d / "zlib.yaml").write_text(f"migrator_ts: {ts}\nzlib:\n  - 1001\n")
+
+    keys = [
+        set(configure_feedstock.get_migrations_in_dir(str(tmp_path / name)))
+        for name in ("epoch", "zulu", "offset")
+    ]
+    assert keys[0] == keys[1] == keys[2] == {("zlib.yaml", 1790912420.0)}
+
+
+@pytest.mark.parametrize("override", [False, True])
+@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("legacy_pool", [False, True])
+def test_vm_image_azure(
+    py_recipe, jinja_env, override: bool, legacy: bool, legacy_pool: bool
+):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent("""\
+            provider:
+              linux_64: azure
+              linux_aarch64: azure
+              osx_64: azure
+              osx_arm64: azure
+              win_64: azure
+        """))
+        if legacy or legacy_pool:
+            f.write(textwrap.dedent(f"""\
+                azure:
+                  settings_linux:
+                    pool:
+                      {'name: linux_pool' if legacy_pool else ''}
+                      {'vmImage: ubuntu-24.04' if legacy else ''}
+                  settings_win:
+                    pool:
+                      {'name: win_pool' if legacy_pool else ''}
+                      {'vmImage: windows-2025' if legacy else ''}
+                  settings_osx:
+                    pool:
+                      {'name: osx_pool' if legacy_pool else ''}
+                      {'vmImage: macOS-26' if legacy else ''}
+            """))
+        if override:
+            f.write(textwrap.dedent("""\
+                workflow_settings:
+                  vm_image:
+                    - os: linux
+                      value: ubuntu-22.04
+                    - os: win
+                      value: windows-latest
+                    - platform: osx_64
+                      value: macOS-14
+                    - platform: osx_arm64
+                      value: macOS-26-arm64
+            """))
+
+    config = configure_feedstock._load_forge_config(
+        forge_dir, "recipe/default_config.yaml"
+    )
+    configure_feedstock.render_azure(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    # defaults
+    linux_image = "ubuntu-latest"
+    osx_64_image = "macOS-15"
+    osx_arm64_image = "macOS-15-arm64"
+    win_image = "windows-2022"
+
+    # legacy settings override the defaults
+    if legacy:
+        linux_image = "ubuntu-24.04"
+        osx_64_image = "macOS-26"
+        # TODO: this is the original behavior; do we want to change it?
+        osx_arm64_image = "macOS-26"
+        win_image = "windows-2025"
+
+    # workflow_settings override legacy
+    if override:
+        linux_image = "ubuntu-22.04"
+        osx_64_image = "macOS-14"
+        osx_arm64_image = "macOS-26-arm64"
+        win_image = "windows-latest"
+
+    expected_values = {
+        "linux": {
+            "linux_64": linux_image,
+            "linux_aarch64": linux_image,
+        },
+        "osx": {
+            "osx_64": osx_64_image,
+            "osx_arm64": osx_arm64_image,
+        },
+        "win": {
+            "win_64": win_image,
+        },
+    }
+
+    for os_name, expected in expected_values.items():
+        workflow_yml = Path(
+            forge_dir, ".azure-pipelines", f"azure-pipelines-{os_name}.yml"
+        )
+        with workflow_yml.open() as f:
+            workflow = yaml.safe_load(f)
+
+        if legacy_pool:
+            if legacy:
+                # if pool.name is passed explictly, we copy pool as-is
+                assert workflow["jobs"][0]["pool"]["vmImage"] is not None
+            else:
+                assert "vmImage" not in workflow["jobs"][0]["pool"]
+        else:
+            assert workflow["jobs"][0]["pool"]["vmImage"] == "$(vm_image)"
+        matrix = workflow["jobs"][0]["strategy"]["matrix"]
+        images = {
+            "_".join(k.split("_", 2)[:2]): v["vm_image"] for k, v in matrix.items()
+        }
+        assert images == expected
+
+
+@pytest.mark.parametrize("override", [False, True])
+@pytest.mark.parametrize("label", [None, "default", "hosted", "something-else"])
+def test_vm_image_gha(py_recipe, jinja_env, override: bool, label: str | None):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+    config_yml = Path(forge_dir, "recipe/default_config.yaml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent("""\
+            provider:
+              linux_64: github_actions
+              osx_arm64: github_actions
+              win_64: github_actions
+        """))
+        if override:
+            f.write(textwrap.dedent("""\
+                workflow_settings:
+                  vm_image:
+                    - os: linux
+                      value: ubuntu-22.04
+                    - os: win
+                      value: windows-latest
+                    - os: osx
+                      value: macos-14
+            """))
+
+    if label:
+        with open(config_yml, "w") as f:
+            f.write(textwrap.dedent(f"""\
+                github_actions_labels:
+                  - {label}
+            """))
+
+    config = configure_feedstock._load_forge_config(
+        forge_dir, "recipe/default_config.yaml"
+    )
+    configure_feedstock.render_github_actions(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    conda_build_yml = Path(forge_dir, ".github/workflows/conda-build.yml")
+    with conda_build_yml.open() as f:
+        workflow = yaml.safe_load(f)
+
+    expected = {
+        "linux_64": ["ubuntu-latest"],
+        "osx_arm64": ["macos-15"],
+        "win_64": ["windows-2022"],
+    }
+    if override:
+        expected = {
+            "linux_64": ["ubuntu-22.04"],
+            "osx_arm64": ["macos-14"],
+            "win_64": ["windows-latest"],
+        }
+    # custom label overrides vm_image
+    if label not in (None, "default", "hosted"):
+        expected = {k: ["something-else"] for k in expected}
+
+    matrix = workflow["jobs"]["build"]["strategy"]["matrix"]["include"]
+    assert {
+        "_".join(v["CONFIG"].split("_", 2)[:2]): v["runs_on"] for v in matrix
+    } == expected
+
+
+@pytest.mark.parametrize(
+    ("main", "wt_name"),
+    [
+        ("foo-feedstock", "some-branch"),
+        ("foo-feedstock", "fix-feedstock"),
+        ("foo-feedstock.git", "some-branch"),
+        ("foo-feedstock/.bare", "some-branch"),
+        ("cache.git", "foo-feedstock"),
+    ],
+)
+def test_repo_name_from_linked_worktree(tmp_path, main, wt_name):
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+    src = tmp_path / "src"
+    subprocess.run([*git, "init", "-q", src], check=True)
+    subprocess.run(
+        [*git, "-C", src, "commit", "-q", "--allow-empty", "-m", "x"], check=True
+    )
+    main_path = tmp_path / main
+    bare = main.endswith((".git", "/.bare"))
+    main_path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [*git, "clone", "-q", *(["--bare"] if bare else []), src, main_path],
+        check=True,
+    )
+    git_dir = main_path if bare else main_path / ".git"
+    worktree = tmp_path / wt_name
+    subprocess.run(
+        [*git, f"--git-dir={git_dir}", "worktree", "add", "-q", "-b", "wt", worktree],
+        check=True,
+    )
+    (worktree / "conda-forge.yml").touch()
+
+    config = configure_feedstock._load_forge_config(str(worktree), None)
+    assert config["github"]["repo_name"] == "foo-feedstock"
+
+    # A plain feedstock copy (without .git) inside a linked worktree must not
+    # inherit the parent worktree's repository name.
+    nested_copy = worktree / "tmp" / "bar-feedstock"
+    nested_copy.mkdir(parents=True)
+    (nested_copy / "conda-forge.yml").touch()
+    nested_config = configure_feedstock._load_forge_config(str(nested_copy), None)
+    assert nested_config["github"]["repo_name"] == "bar-feedstock"
+
+
+def test_readme_repo_name_webservices_and_worktree(
+    tmp_path_factory, noarch_recipe, jinja_env
+):
+    """Ensure README repo links stay accurate both in webservices-style fresh git
+    copies (no remotes, standalone git init) and in linked git worktrees."""
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+    src_dir = Path(noarch_recipe.recipe)
+    work_root = tmp_path_factory.mktemp("ws")
+
+    # Simulate conda-forge-feedstock-ops container rerender: copy feedstock files
+    # without .git into <tmpdir>/<repo>-feedstock and run `git init -b main .`
+    ws_dir = work_root / "custom-name-feedstock"
+    shutil.copytree(src_dir, ws_dir, ignore=shutil.ignore_patterns(".git", "prof"))
+    subprocess.run([*git, "-C", ws_dir, "init", "-q", "-b", "main", "."], check=True)
+    subprocess.run([*git, "-C", ws_dir, "add", "."], check=True)
+    subprocess.run([*git, "-C", ws_dir, "commit", "-q", "-m", "initial"], check=True)
+
+    ws_cfg = configure_feedstock._load_forge_config(
+        str(ws_dir), str(ws_dir / "recipe" / "default_config.yaml")
+    )
+    assert ws_cfg["github"]["repo_name"] == "custom-name-feedstock"
+    ws_cfg["azure"]["build_id"] = 1
+    configure_feedstock.render_readme(
+        jinja_env=jinja_env, forge_config=ws_cfg, forge_dir=str(ws_dir)
+    )
+    ws_readme = (ws_dir / "README.md").read_text(encoding="utf-8")
+    assert "https://github.com/conda-forge/custom-name-feedstock/" in ws_readme
+
+    # Linked worktree created from that feedstock must render the same repo_name
+    wt_dir = work_root / "wt-branch"
+    subprocess.run(
+        [*git, "-C", ws_dir, "worktree", "add", "-q", "-b", "wt", wt_dir],
+        check=True,
+    )
+    wt_cfg = configure_feedstock._load_forge_config(
+        str(wt_dir), str(wt_dir / "recipe" / "default_config.yaml")
+    )
+    assert wt_cfg["github"]["repo_name"] == "custom-name-feedstock"
+    wt_cfg["azure"]["build_id"] = 1
+    configure_feedstock.render_readme(
+        jinja_env=jinja_env, forge_config=wt_cfg, forge_dir=str(wt_dir)
+    )
+    wt_readme = (wt_dir / "README.md").read_text(encoding="utf-8")
+    assert "https://github.com/conda-forge/custom-name-feedstock/" in wt_readme
+    assert "wt-branch" not in wt_readme
+
+
+def test_azure_variable_groups(py_recipe, jinja_env):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent("""\
+            azure:
+              settings_win:
+                variable_groups:
+                  - blah-foo-bar
+                  - yak
+              settings_osx:
+                variables:
+                  BLAH: FOO
+                variable_groups:
+                  - dog
+            provider:
+              win_arm64: azure
+              win_64: azure
+              osx_64: azure
+              linux_64: azure
+        """))
+
+    config = configure_feedstock._load_forge_config(
+        forge_dir, "recipe/default_config.yaml"
+    )
+    configure_feedstock.render_azure(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    expected = {
+        "win": [
+            {"name": "UPLOAD_TEMP", "value": "D:\\\\tmp"},
+            {"group": "blah-foo-bar"},
+            {"group": "yak"},
+        ],
+        "osx": [{"group": "dog"}, {"name": "BLAH", "value": "FOO"}],
+        "linux": [{"group": "anaconda-org"}],
+    }
+
+    for os_name, expected_values in expected.items():
+        workflow_yml = Path(
+            forge_dir, ".azure-pipelines", f"azure-pipelines-{os_name}.yml"
+        )
+        with workflow_yml.open() as f:
+            workflow = yaml.safe_load(f)
+
+        variables = workflow["jobs"][0]["variables"]
+        assert len(variables) == len(expected[os_name])
+        for v in expected[os_name]:
+            assert v in variables

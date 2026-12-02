@@ -14,15 +14,24 @@ from conda_smithy.configure_feedstock import (
     conda_forge_content,
 )
 
-RecipeConfigPair = collections.namedtuple(
-    "RecipeConfigPair", ("recipe", "config")
-)
+RecipeConfigPair = collections.namedtuple("RecipeConfigPair", ("recipe", "config"))
 
 
 class ConfigYAML(typing.NamedTuple):
     workdir: Path
     recipe_name: str
     type: str
+
+
+@pytest.fixture(autouse=True)
+def isolated_conda_bld_path(tmp_path_factory, monkeypatch):
+    """Give every test its own conda-build root directory.
+
+    By default conda-build uses ``<prefix>/conda-bld`` and moves its ``work``
+    directory around while rendering, so tests rendering recipes at the same
+    time (e.g. with ``pytest -n``) would race on it.
+    """
+    monkeypatch.setenv("CONDA_BLD_PATH", str(tmp_path_factory.mktemp("conda-bld")))
 
 
 @pytest.fixture(scope="function")
@@ -59,16 +68,7 @@ def recipe_dirname():
 
 
 @pytest.fixture(scope="function", params=["conda-build", "rattler-build"])
-def config_yaml(testing_workdir, recipe_dirname, request, monkeypatch):
-    # conda-build has legacy behavior where these env vars cause config
-    # objects to have default values for the associated language.
-    # This causes test failures, so we unset them here.
-    monkeypatch.delenv("CONDA_PY", raising=False)
-    monkeypatch.delenv("CONDA_R", raising=False)
-    monkeypatch.delenv("CONDA_PERL", raising=False)
-    monkeypatch.delenv("CONDA_LUA", raising=False)
-    monkeypatch.delenv("CONDA_NPY", raising=False)
-
+def config_yaml(testing_workdir, recipe_dirname, request):
     config = {
         "python": ["2.7", "3.5"],
         "r_base": ["3.3.2", "3.4.2"],
@@ -93,22 +93,13 @@ def config_yaml(testing_workdir, recipe_dirname, request, monkeypatch):
         yaml.dump(config, f, default_flow_style=False)
 
         config_path = os.path.abspath(
-            os.path.join(
-                __file__, "../", "recipes", "default_config", config_name
-            )
+            os.path.join(__file__, "../", "recipes", "default_config", config_name)
         )
         config_text = Path(config_path).read_text()
 
         # need selectors, so write these more manually
         f.write(config_text)
 
-    # dummy file that needs to be present for circle ci.  This is created by the init function
-    os.makedirs(os.path.join(testing_workdir, ".circleci"))
-    with open(
-        os.path.join(testing_workdir, ".circleci", "checkout_merge_commit.sh"),
-        "w",
-    ) as f:
-        f.write("echo dummy file")
     with open(
         os.path.join(testing_workdir, recipe_dirname, "short_config.yaml"), "w"
     ) as f:
@@ -117,7 +108,11 @@ def config_yaml(testing_workdir, recipe_dirname, request, monkeypatch):
     with open(
         os.path.join(testing_workdir, recipe_dirname, "long_config.yaml"), "w"
     ) as f:
-        config = {"python": ["2.7", "3.5", "3.6"]}
+        config = {
+            "python": ["2.7", "3.5", "3.6"],
+            "is_abi3": True,
+            "is_python_min": False,
+        }
         yaml.dump(config, f, default_flow_style=False)
     with open(os.path.join(testing_workdir, "conda-forge.yml"), "w") as f:
         config = {
@@ -134,13 +129,10 @@ def config_yaml(testing_workdir, recipe_dirname, request, monkeypatch):
 def noarch_recipe(config_yaml: ConfigYAML, recipe_dirname):
     # get the used params passed for config_yaml fixture
     with open(
-        os.path.join(
-            config_yaml.workdir, recipe_dirname, config_yaml.recipe_name
-        ),
+        os.path.join(config_yaml.workdir, recipe_dirname, config_yaml.recipe_name),
         "w",
     ) as fh:
-        fh.write(
-            """
+        fh.write("""
 package:
     name: python-noarch-test
     version: 1.0.0
@@ -151,8 +143,7 @@ requirements:
         - python
     run:
         - python
-    """
-        )
+    """)
     return RecipeConfigPair(
         str(config_yaml.workdir),
         _load_forge_config(
@@ -167,17 +158,16 @@ requirements:
 @pytest.fixture(scope="function")
 def noarch_recipe_with_python_min(config_yaml: ConfigYAML, recipe_dirname):
     if config_yaml.type == "rattler-build":
-        jinjatxt = "${{ python_min }}"
+        jinjatxt_run = "${{ python_min }}"
+        jinjatxt_host_test = "${{ python_min }}.*"
     else:
-        jinjatxt = "{{ python_min }}"
+        jinjatxt_run = "{{ python_min }}"
+        jinjatxt_host_test = jinjatxt_run
     with open(
-        os.path.join(
-            config_yaml.workdir, recipe_dirname, config_yaml.recipe_name
-        ),
+        os.path.join(config_yaml.workdir, recipe_dirname, config_yaml.recipe_name),
         "w",
     ) as fh:
-        fh.write(
-            f"""\
+        fh.write(f"""\
 package:
     name: python-noarch-test
     version: 1.0.0
@@ -185,11 +175,10 @@ build:
     noarch: python
 requirements:
     host:
-        - python {jinjatxt}
+        - python {jinjatxt_host_test}
     run:
-        - python >={jinjatxt}
-    """
-        )
+        - python >={jinjatxt_run}
+    """)
     return RecipeConfigPair(
         str(config_yaml.workdir),
         _load_forge_config(
@@ -259,12 +248,69 @@ def py_recipe(config_yaml: ConfigYAML):
 
 
 @pytest.fixture(scope="function")
-def stdlib_recipe(config_yaml: ConfigYAML):
+def go_compiler_recipe(config_yaml: ConfigYAML):
     with open(
-        os.path.join(config_yaml.workdir, "recipe", "meta.yaml"), "w"
+        os.path.join(config_yaml.workdir, "recipe", config_yaml.recipe_name),
+        "w",
     ) as fh:
-        fh.write(
-            """
+        recipe_path = os.path.abspath(
+            os.path.join(
+                __file__,
+                "../",
+                "recipes",
+                "go_compiler_recipe",
+                config_yaml.recipe_name,
+            )
+        )
+
+        content = Path(recipe_path).read_text()
+        fh.write(content)
+
+    return RecipeConfigPair(
+        str(config_yaml.workdir),
+        _load_forge_config(
+            config_yaml.workdir,
+            exclusive_config_file=os.path.join(
+                config_yaml.workdir, "recipe", "default_config.yaml"
+            ),
+        ),
+    )
+
+
+@pytest.fixture(scope="function")
+def py_abi3_recipe(config_yaml: ConfigYAML):
+    with open(
+        os.path.join(config_yaml.workdir, "recipe", config_yaml.recipe_name),
+        "w",
+    ) as fh:
+        recipe_path = os.path.abspath(
+            os.path.join(
+                __file__,
+                "../",
+                "recipes",
+                "py_abi3_recipe",
+                config_yaml.recipe_name,
+            )
+        )
+
+        content = Path(recipe_path).read_text()
+        fh.write(content)
+
+    return RecipeConfigPair(
+        str(config_yaml.workdir),
+        _load_forge_config(
+            config_yaml.workdir,
+            exclusive_config_file=os.path.join(
+                config_yaml.workdir, "recipe", "long_config.yaml"
+            ),
+        ),
+    )
+
+
+@pytest.fixture(scope="function")
+def stdlib_recipe(config_yaml: ConfigYAML):
+    with open(os.path.join(config_yaml.workdir, "recipe", "meta.yaml"), "w") as fh:
+        fh.write("""
 package:
     name: stdlib-test
     version: 1.0.0
@@ -276,13 +322,11 @@ requirements:
         - zlib
 about:
     home: home
-    """
-        )
+    """)
     with open(
         os.path.join(config_yaml.workdir, "recipe", "stdlib_config.yaml"), "w"
     ) as f:
-        f.write(
-            """\
+        f.write("""\
 c_stdlib:
   - sysroot                     # [linux]
   - macosx_deployment_target    # [osx]
@@ -292,8 +336,7 @@ c_stdlib_version:               # [unix]
   - 2.17                        # [aarch64 or ppc64le]
   - 10.9                        # [osx and x86_64]
   - 11.0                        # [osx and arm64]
-"""
-        )
+""")
     return RecipeConfigPair(
         str(config_yaml.workdir),
         _load_forge_config(
@@ -311,16 +354,14 @@ def stdlib_deployment_target_recipe(config_yaml: ConfigYAML, stdlib_recipe):
     with open(
         os.path.join(config_yaml.workdir, "recipe", "stdlib_config.yaml"), "a"
     ) as f:
-        f.write(
-            """\
-MACOSX_DEPLOYMENT_TARGET:       # [osx]
+        f.write("""\
+c_stdlib_version:               # [osx]
   - 10.14                       # [osx and x86_64]
   - 12.0                        # [osx and arm64]
 MACOSX_SDK_VERSION:             # [osx]
   - 10.12                       # [osx and x86_64]
   - 12.0                        # [osx and arm64]
-"""
-        )
+""")
     return RecipeConfigPair(
         str(config_yaml.workdir),
         _load_forge_config(
@@ -335,11 +376,8 @@ MACOSX_SDK_VERSION:             # [osx]
 @pytest.fixture(scope="function")
 def mixed_python_min_recipe(config_yaml: ConfigYAML):
     # check that we can render recipe that has a mix of noarch and non-noarch outputs
-    with open(
-        os.path.join(config_yaml.workdir, "recipe", "meta.yaml"), "w"
-    ) as fh:
-        fh.write(
-            """
+    with open(os.path.join(config_yaml.workdir, "recipe", "meta.yaml"), "w") as fh:
+        fh.write("""
 {% set version = "1.2.12" %}
 
 package:
@@ -421,8 +459,7 @@ outputs:
 
 about:
     home: home
-    """
-        )
+    """)
     return RecipeConfigPair(
         str(config_yaml.workdir),
         _load_forge_config(
@@ -457,9 +494,7 @@ def upload_on_branch_recipe(config_yaml: ConfigYAML):
         str(config_yaml.workdir),
         _load_forge_config(
             config_yaml.workdir,
-            exclusive_config_file=os.path.join(
-                config_yaml.workdir, "conda-forge.yml"
-            ),
+            exclusive_config_file=os.path.join(config_yaml.workdir, "conda-forge.yml"),
         ),
     )
 
@@ -471,8 +506,7 @@ def recipe_migration_cfep9(config_yaml: ConfigYAML):
         os.path.join(config_yaml.workdir, "recipe", config_yaml.recipe_name),
         "w",
     ) as fh:
-        fh.write(
-            """
+        fh.write("""
 package:
     name: py-test
     version: 1.0.0
@@ -482,26 +516,21 @@ requirements:
         - zlib
     run:
         - python
-    """
-        )
+    """)
 
     os.makedirs(
         os.path.join(config_yaml.workdir, ".ci_support", "migrations"),
         exist_ok=True,
     )
     with open(
-        os.path.join(
-            config_yaml.workdir, ".ci_support", "migrations", "zlib.yaml"
-        ),
+        os.path.join(config_yaml.workdir, ".ci_support", "migrations", "zlib.yaml"),
         "w",
     ) as fh:
-        fh.write(
-            """
+        fh.write("""
 migrator_ts: 1
 zlib:
     - 1000
-"""
-        )
+""")
 
     return RecipeConfigPair(
         str(config_yaml.workdir),
@@ -515,9 +544,22 @@ zlib:
 
 
 @pytest.fixture(scope="function")
-def recipe_migration_cfep9_downgrade(
-    config_yaml: ConfigYAML, recipe_migration_cfep9
-):
+def recipe_migration_with_channel_sources(py_recipe):
+    migrations_dir = Path(py_recipe.recipe) / ".ci_support" / "migrations"
+    migrations_dir.mkdir(parents=True)
+    migration_file = migrations_dir / "channel_sources.yaml"
+    migration_file.write_text(
+        "migrator_ts: 1\n"
+        "channel_sources:\n"
+        "    - conda-forge\n"
+        "    - conda-forge/label/python_rc\n"
+    )
+
+    return py_recipe
+
+
+@pytest.fixture(scope="function")
+def recipe_migration_cfep9_downgrade(config_yaml: ConfigYAML, recipe_migration_cfep9):
     # write a downgrade migrator that lives next to the current migrator.
     # Only this, more recent migrator should apply.
     os.makedirs(
@@ -534,13 +576,11 @@ def recipe_migration_cfep9_downgrade(
         ),
         "w",
     ) as fh:
-        fh.write(
-            """
+        fh.write("""
 migrator_ts: 1.0
 zlib:
     - 999
-"""
-        )
+""")
     # return recipe_migration_cfep9
     return RecipeConfigPair(
         str(config_yaml.workdir),
@@ -562,15 +602,11 @@ def recipe_migration_win_compiled(config_yaml: ConfigYAML, py_recipe):
     migration_name = "vc-migrate.yaml"
 
     with open(
-        os.path.join(
-            config_yaml.workdir, ".ci_support", "migrations", migration_name
-        ),
+        os.path.join(config_yaml.workdir, ".ci_support", "migrations", migration_name),
         "w",
     ) as fh:
         migration_path = os.path.abspath(
-            os.path.join(
-                __file__, "../", "recipes", "win_migrations", migration_name
-            )
+            os.path.join(__file__, "../", "recipes", "win_migrations", migration_name)
         )
         content = Path(migration_path).read_text()
         fh.write(content)
@@ -675,11 +711,8 @@ def linux_skipped_recipe(config_yaml: ConfigYAML):
 
 @pytest.fixture(scope="function")
 def render_skipped_recipe(config_yaml: ConfigYAML):
-    with open(
-        os.path.join(config_yaml.workdir, "recipe", "meta.yaml"), "w"
-    ) as fh:
-        fh.write(
-            """
+    with open(os.path.join(config_yaml.workdir, "recipe", "meta.yaml"), "w") as fh:
+        fh.write("""
 package:
     name: python-noarch-test
     version: 1.0.0
@@ -690,21 +723,16 @@ requirements:
         - python
     run:
         - python
-    """
-        )
-    with open(
-        os.path.join(config_yaml.workdir, "conda-forge.yml"), "a+"
-    ) as fh:
-        fh.write(
-            """
+    """)
+    with open(os.path.join(config_yaml.workdir, "conda-forge.yml"), "a+") as fh:
+        fh.write("""
 skip_render:
     - .gitignore
     - .gitattributes
     - README.md
     - LICENSE.txt
     - .github/workflows
-    """
-        )
+    """)
     return RecipeConfigPair(
         str(config_yaml.workdir),
         _load_forge_config(
@@ -734,16 +762,12 @@ def choco_recipe(config_yaml: ConfigYAML):
         content = Path(choco_recipe_path).read_text()
         fh.write(content)
 
-    with open(
-        os.path.join(config_yaml.workdir, "conda-forge.yml"), "a+"
-    ) as fh:
-        fh.write(
-            """
+    with open(os.path.join(config_yaml.workdir, "conda-forge.yml"), "a+") as fh:
+        fh.write("""
 choco:
     - pkg0
     - pkg1 --version=X.Y.Z
-    """
-        )
+    """)
     return RecipeConfigPair(
         str(config_yaml.workdir),
         _load_forge_config(
@@ -807,8 +831,7 @@ def v1_noarch_recipe_with_context(testing_workdir: Path, recipe_dirname):
         os.path.join(testing_workdir, recipe_dirname, "recipe.yaml"),
         "w",
     ) as fh:
-        fh.write(
-            """
+        fh.write("""
 context:
     name: python-noarch-test-from-context
     version: 9.0.0
@@ -822,8 +845,7 @@ requirements:
         - python
     run:
         - python
-    """
-        )
+    """)
 
     return RecipeConfigPair(
         testing_workdir,
@@ -846,8 +868,7 @@ def v1_recipe_with_multiple_outputs(testing_workdir: Path, recipe_dirname):
         os.path.join(testing_workdir, recipe_dirname, "recipe.yaml"),
         "w",
     ) as fh:
-        fh.write(
-            """
+        fh.write("""
 context:
   name: mamba
   mamba_version: "1.5.8"
@@ -877,9 +898,14 @@ outputs:
   - package:
       name: mamba
       version: ${{ mamba_version }}
-    """
-        )
+    """)
     return RecipeConfigPair(
         testing_workdir,
         _load_forge_config(testing_workdir, exclusive_config_file=None),
     )
+
+
+@pytest.fixture
+def platform_without_shellcheck():
+    """see https://github.com/conda-forge/shellcheck-feedstock/pull/16"""
+    return "linux-ppc64le"

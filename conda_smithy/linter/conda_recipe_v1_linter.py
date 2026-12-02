@@ -1,15 +1,24 @@
+from __future__ import annotations
+
 import re
+from collections.abc import Generator
 from typing import Any, Optional
 
 from rattler_build_conda_compat.jinja.jinja import (
     RecipeWithContext,
     render_recipe_with_context,
 )
+from rattler_build_conda_compat.outputs import is_staging_output
 
-from conda_smithy.linter.errors import HINT_NO_ARCH
+from conda_smithy.deprecations import deprecated
+from conda_smithy.linter import messages as msg
+from conda_smithy.linter.messages.base import LinterMessage
 from conda_smithy.linter.utils import (
-    _lint_package_version,
-    _lint_recipe_name,
+    _lint_package_version_str,
+    _lint_recipe_name_str,
+    _wrap_hint,
+    _wrap_lint,
+    flatten_v1_if_else,
 )
 
 REQUIREMENTS_ORDER = ["build", "host", "run"]
@@ -32,6 +41,7 @@ EXPECTED_MULTIPLE_OUTPUT_SECTION_ORDER = [
     "recipe",
     "source",
     "build",
+    "tests",
     "outputs",
     "about",
     "extra",
@@ -39,52 +49,48 @@ EXPECTED_MULTIPLE_OUTPUT_SECTION_ORDER = [
 JINJA_VAR_PAT = re.compile(r"\${{(.*?)}}")
 
 
-def lint_recipe_tests(
+def _lint_recipe_tests(
     recipe_dir: Optional[str],
     test_section: list[dict[str, Any]],
     outputs_section: list[dict[str, Any]],
-    lints: list[str],
-    hints: list[str],
-):
-    tests_lints = []
-    tests_hints = []
-
+) -> list[LinterMessage]:
     if not test_section:
         if not outputs_section:
-            lints.append("The recipe must have some tests.")
+            yield msg.r.RequiredTests()
         else:
             has_outputs_test = False
             no_test_hints = []
             for output in outputs_section:
+                if is_staging_output(output):
+                    # Staging outputs produce no artifact and have no `tests:`.
+                    continue
                 o_test_section = output.get("tests", [])
                 if o_test_section:
                     has_outputs_test = True
                 else:
                     no_test_hints.append(
-                        "It looks like the '{}' output doesn't "
-                        "have any tests.".format(output.get("name", "???"))
+                        msg.r.RecommendedTests(
+                            output=output.get("package", {}).get("name", "???")
+                        )
                     )
             if has_outputs_test:
-                hints.extend(no_test_hints)
+                yield from no_test_hints
             else:
-                lints.append("The recipe must have some tests.")
-
-    lints.extend(tests_lints)
-    hints.extend(tests_hints)
+                yield msg.r.RequiredTests()
 
 
-def hint_noarch_usage(
+def _hint_noarch_usage(
     build_section: dict[str, Any],
     requirement_section: dict[str, Any],
-    hints: list[str],
-):
-    build_reqs = requirement_section.get("build", None)
+) -> Generator[LinterMessage]:
+    # An `if`/`then` conditional is valid here, so flatten it rather than
+    # reading it raw: a mapping has no `startswith` and the hint raised.
+    build_reqs = flatten_v1_if_else(requirement_section.get("build") or [])
     if (
         build_reqs
         and not any(
             [
-                b.startswith("${{")
-                and ("compiler('c')" in b or 'compiler("c")' in b)
+                b.startswith("${{") and ("compiler('c')" in b or 'compiler("c")' in b)
                 for b in build_reqs
             ]
         )
@@ -97,23 +103,19 @@ def hint_noarch_usage(
         for _, section_requirements in requirement_section.items():
             if any(
                 isinstance(requirement, dict)
-                for requirement in section_requirements
+                for requirement in section_requirements or []
             ):
                 no_arch_possible = False
                 break
 
         if no_arch_possible:
-            hints.append(HINT_NO_ARCH)
+            yield msg.r.SuggestNoarch()
 
 
 def get_recipe_name(recipe_content: RecipeWithContext) -> str:
     rendered_context_recipe = render_recipe_with_context(recipe_content)
-    package_name = (
-        rendered_context_recipe.get("package", {}).get("name", "").strip()
-    )
-    recipe_name = (
-        rendered_context_recipe.get("recipe", {}).get("name", "").strip()
-    )
+    package_name = rendered_context_recipe.get("package", {}).get("name", "").strip()
+    recipe_name = rendered_context_recipe.get("recipe", {}).get("name", "").strip()
     return package_name or recipe_name
 
 
@@ -129,36 +131,40 @@ def get_recipe_version(recipe_content: RecipeWithContext) -> Optional[str]:
     return None
 
 
+@deprecated(
+    "2026.11",
+    "2027.2",
+    addendum="Please use 'conda_smithy.lint_recipe.lint_recipe' to get all the lints and hints for a recipe.",
+)
 def lint_recipe_name(
     recipe_content: RecipeWithContext,
     lints: list[str],
-) -> None:
+) -> str | None:
     name = get_recipe_name(recipe_content)
-
-    lint_msg = _lint_recipe_name(name)
-    if lint_msg:
-        lints.append(lint_msg)
+    lints.extend(x.as_string() for x in _lint_recipe_name_str(name, recipe_version=1))
+    return name
 
 
-def lint_package_version(
+def _lint_package_version(
     recipe_content: RecipeWithContext,
-    lints: list[str],
-) -> None:
+) -> Generator[LinterMessage]:
     version = get_recipe_version(recipe_content)
-
-    lint_msg = _lint_package_version(version)
-
-    if lint_msg:
-        lints.append(lint_msg)
+    yield from _lint_package_version_str(version)
 
 
-def lint_usage_of_selectors_for_noarch(
+def _lint_usage_of_selectors_for_noarch(
     noarch_value: str,
     requirements_section: dict[str, Any],
     build_section: dict[str, Any],
     noarch_platforms: bool,
-    lints: list[str],
-):
+    conda_build_config_keys: Optional[set[str]] = None,
+) -> Generator[LinterMessage]:
+    # cbc keys select a variant, not a platform, so allow them too. v0 has done
+    # this since gh-1843. See gh-2337.
+    allowed_nouns = ({"win", "linux", "osx", "unix"} if noarch_platforms else set()) | (
+        conda_build_config_keys or set()
+    )
+
     for section in requirements_section:
         section_requirements = requirements_section[section]
 
@@ -168,38 +174,35 @@ def lint_usage_of_selectors_for_noarch(
         has_bad_selector = False
 
         if any(isinstance(req, dict) for req in section_requirements):
-            if noarch_platforms and section in ("host", "run"):
-                for req in section_requirements:
-                    if isinstance(req, dict) and not has_bad_selector:
-                        for key in req:
-                            if key == "if":
-                                if_selectors = {
-                                    selector
-                                    for selector in req[key].split()
-                                    if selector not in ("not", "and", "or")
-                                }
-                                allowed_nouns = (
-                                    {"win", "linux", "osx", "unix"}
-                                    if noarch_platforms
-                                    else set()
-                                )
-                                if not if_selectors.issubset(allowed_nouns):
-                                    has_bad_selector = True
-                                    break
-            if not noarch_platforms:
-                has_bad_selector = True
+            for req in section_requirements:
+                if not isinstance(req, dict):
+                    continue
+                if section in ("host", "run") and "if" in req:
+                    if_selectors = {
+                        selector
+                        for selector in req["if"].split()
+                        if selector not in ("not", "and", "or")
+                    }
+                    if if_selectors.issubset(allowed_nouns):
+                        continue
+                    has_bad_selector = True
+                    break
+                if not noarch_platforms:
+                    has_bad_selector = True
+                    break
 
             if has_bad_selector:
-                lints.append(
-                    "`noarch` packages can't have selectors. If "
-                    "the selectors are necessary, please remove "
-                    f"`noarch: {noarch_value}`."
-                )
+                yield msg.r.NoarchSelectorsV1(noarch=noarch_value)
                 break
 
     if "skip" in build_section:
-        lints.append(
-            "`noarch` packages can't have skips with selectors. If "
-            "the selectors are necessary, please remove "
-            f"`noarch: {noarch_value}`."
-        )
+        yield msg.r.NoarchSelectorsV1(noarch=noarch_value, skips=True)
+
+
+lint_recipe_tests = _wrap_lint(_lint_recipe_tests, hints=True)
+hint_noarch_usage = _wrap_hint(_hint_noarch_usage)
+# TODO: lint_package_name
+lint_package_version = _wrap_lint(_lint_package_version)
+lint_usage_of_selectors_for_noarch = _wrap_lint(
+    _lint_usage_of_selectors_for_noarch, args_after_lints_hints=1
+)
