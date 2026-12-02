@@ -1021,11 +1021,6 @@ class TestLinter(unittest.TestCase):
             )
 
     def test_jinja2_vars(self):
-        expected_message = (
-            "Jinja2 variable references are suggested to take a ``{{<one space>"
-            "<variable name><one space>}}`` form. See lines %s." % ([6, 8, 10, 11, 12])
-        )
-
         with tmp_directory() as recipe_dir:
             with open(os.path.join(recipe_dir, "meta.yaml"), "w") as fh:
                 fh.write("""
@@ -1043,15 +1038,12 @@ class TestLinter(unittest.TestCase):
                         - {{ name|lower }}
                     """)
 
-            _, hints = linter.lintify_meta_yaml({}, recipe_dir)
-            self.assertTrue(any(h.startswith(expected_message) for h in hints))
+            assert any(
+                isinstance(x, msg.r.JinjaExpression) and x.lines == [6, 8, 10, 11, 12]
+                for x in linter.lint_recipe({}, recipe_dir)
+            )
 
     def test_recipe_v1_jinja2_vars(self):
-        expected_message = (
-            "Jinja2 variable references are suggested to take a ``${{<one space>"
-            "<variable name><one space>}}`` form. See lines %s." % ([6, 8, 10, 11, 12])
-        )
-
         with tmp_directory() as recipe_dir:
             with open(os.path.join(recipe_dir, "recipe.yaml"), "w") as fh:
                 fh.write("""
@@ -1069,38 +1061,29 @@ class TestLinter(unittest.TestCase):
                         - ${{ name|lower }}
                     """)
 
-            _, hints = linter.lintify_meta_yaml({}, recipe_dir, recipe_version=1)
-            self.assertTrue(any(h.startswith(expected_message) for h in hints))
+            assert any(
+                isinstance(x, msg.r.JinjaExpression) and x.lines == [6, 8, 10, 11, 12]
+                for x in linter.lint_recipe({}, recipe_dir, recipe_version=1)
+            )
 
     def test_selectors(self):
-        expected_message = (
-            "Selectors are suggested to take a "
-            "``<two spaces>#<one space>[<expression>]`` form."
-            f" See lines {[3]}"
-        )
-
         with tmp_directory() as recipe_dir:
 
             def assert_selector(selector, is_good=True):
-                with open(os.path.join(recipe_dir, "meta.yaml"), "w") as fh:
-                    fh.write(f"""
-                            package:
-                               name: foo_py2  # [py2k]
-                               {selector}
-                             """)
-                lints, hints = linter.lintify_meta_yaml({}, recipe_dir)
-                if is_good:
-                    message = (
-                        "Found lints when there shouldn't have been a "
-                        f"lint for '{selector}'."
+                with self.subTest(selector):
+                    with open(os.path.join(recipe_dir, "meta.yaml"), "w") as fh:
+                        fh.write(f"""
+                                package:
+                                   name: foo_py2  # [py2k]
+                                   {selector}
+                                 """)
+                    assert (
+                        any(
+                            isinstance(x, msg.r.FormattedSelectors) and x.lines == [3]
+                            for x in linter.lint_recipe({}, recipe_dir)
+                        )
+                        != is_good
                     )
-                else:
-                    message = f"Expecting lints for '{selector}', but didn't get any."
-                self.assertEqual(
-                    not is_good,
-                    any(lint.startswith(expected_message) for lint in lints),
-                    message,
-                )
 
             assert_selector("name: foo_py3      # [py3k]")
             assert_selector("name: foo_py3  [py3k]", is_good=False)
@@ -1111,27 +1094,21 @@ class TestLinter(unittest.TestCase):
         with tmp_directory() as recipe_dir:
 
             def assert_python_selector(meta_string, is_good=False, kind="lint"):
-                assert kind in ("lint", "hint")
-                if kind == "hint":
-                    expected_start = "Old-style Python selectors (py27, py34, py35, py36) are deprecated"
-                else:
-                    expected_start = "Old-style Python selectors (py27, py35, etc) are only available"
-                with open(os.path.join(recipe_dir, "meta.yaml"), "w") as fh:
-                    fh.write(meta_string)
-                lints, hints = linter.main(recipe_dir, return_hints=True)
-                if is_good:
-                    message = (
-                        "Found lints or hints when there shouldn't have "
-                        f"been for '{meta_string}'."
+                with self.subTest(meta_string):
+                    assert kind in ("lint", "hint")
+                    if kind == "hint":
+                        expected = msg.r.OldPythonSelectorsHint
+                    else:
+                        expected = msg.r.OldPythonSelectorsLint
+                    with open(os.path.join(recipe_dir, "meta.yaml"), "w") as fh:
+                        fh.write(meta_string)
+                    assert (
+                        any(
+                            isinstance(x, expected)
+                            for x in linter.lint_recipe({}, recipe_dir)
+                        )
+                        != is_good
                     )
-                else:
-                    message = f"Expected lints or hints for '{meta_string}', but didn't get any."
-                problems = lints if kind == "lint" else hints
-                self.assertEqual(
-                    not is_good,
-                    any(problem.startswith(expected_start) for problem in problems),
-                    message,
-                )
 
             assert_python_selector(
                 """
@@ -1813,8 +1790,6 @@ linter:
             linter.main(recipe_dir)
 
     def test_missing_build_number(self):
-        expected_message = "The recipe must have a `build/number` section."
-
         meta = {
             "build": {
                 "skip": "True",
@@ -1822,44 +1797,42 @@ linter:
                 "number": 0,
             }
         }
-        lints, hints = linter.lintify_meta_yaml(meta)
-        self.assertNotIn(expected_message, lints)
-
-        meta = {"build": {"skip": "True", "script": "python setup.py install"}}
-        lints, hints = linter.lintify_meta_yaml(meta)
-        self.assertIn(expected_message, lints)
-
-    def test_bad_requirements_order(self):
-        expected_message = (
-            "The `requirements/` sections should be defined in "
-            "the following order: build, host, run; "
-            "instead saw: run, build."
+        assert not any(
+            isinstance(x, msg.r.BuildNumberMissing) for x in linter.lint_recipe(meta)
         )
 
+        meta = {"build": {"skip": "True", "script": "python setup.py install"}}
+        assert any(
+            isinstance(x, msg.r.BuildNumberMissing) for x in linter.lint_recipe(meta)
+        )
+
+    def test_bad_requirements_order(self):
         meta = {"requirements": OrderedDict([["run", ["a"]], ["build", ["a"]]])}
-        lints, hints = linter.lintify_meta_yaml(meta)
-        self.assertIn(expected_message, lints)
+        assert any(
+            isinstance(x, msg.r.RequirementsOrder)
+            and x.expected == ["build", "host", "run"]
+            and x.seen == ["run", "build"]
+            for x in linter.lint_recipe(meta)
+        )
 
         meta = {
             "requirements": OrderedDict(
                 [["run", ["a"]], ["invalid", ["a"]], ["build", ["a"]]]
             )
         }
-        lints, hints = linter.lintify_meta_yaml(meta)
-        self.assertIn(expected_message, lints)
+        assert any(
+            isinstance(x, msg.r.RequirementsOrder)
+            and x.expected == ["build", "host", "run"]
+            and x.seen == ["run", "build"]
+            for x in linter.lint_recipe(meta)
+        )
 
         meta = {"requirements": OrderedDict([["build", ["a"]], ["run", ["a"]]])}
-        lints, hints = linter.lintify_meta_yaml(meta)
-        self.assertNotIn(expected_message, lints)
+        assert not any(
+            isinstance(x, msg.r.RequirementsOrder) for x in linter.lint_recipe(meta)
+        )
 
     def test_noarch_python_bound(self):
-        expected_message = (
-            "noarch: python recipes are required to have a lower bound on the "
-            "python version. Typically this means putting "
-            "`python >={{ python_min }}` in the `run` section of your "
-            "recipe. You may also want to check the upstream source for "
-            "the package's Python compatibility."
-        )
         meta = {
             "build": {"noarch": "python"},
             "requirements": {
@@ -1871,8 +1844,9 @@ linter:
                 ],
             },
         }
-        lints, hints = linter.lintify_meta_yaml(meta)
-        self.assertIn(expected_message, lints)
+        assert any(
+            isinstance(x, msg.r.PythonLowerBound) for x in linter.lint_recipe(meta)
+        )
 
         meta = {
             "build": {"noarch": "python"},
@@ -1885,8 +1859,9 @@ linter:
                 ],
             },
         }
-        lints, hints = linter.lintify_meta_yaml(meta)
-        self.assertNotIn(expected_message, lints)
+        assert not any(
+            isinstance(x, msg.r.PythonLowerBound) for x in linter.lint_recipe(meta)
+        )
 
         meta = {
             "build": {"noarch": "generic"},
@@ -1899,27 +1874,30 @@ linter:
                 ],
             },
         }
-        lints, hints = linter.lintify_meta_yaml(meta)
-        self.assertNotIn(expected_message, lints)
+        assert not any(
+            isinstance(x, msg.r.PythonLowerBound) for x in linter.lint_recipe(meta)
+        )
 
     def test_no_sha_with_dl(self):
-        expected_message = (
-            "When defining a source/url please add a sha256, "
-            "sha1 or md5 checksum (sha256 preferably)."
+        assert any(
+            isinstance(x, msg.r.SourceHash)
+            for x in linter.lint_recipe({"source": {"url": None}})
         )
-        lints, hints = linter.lintify_meta_yaml({"source": {"url": None}})
-        self.assertIn(expected_message, lints)
 
-        lints, hints = linter.lintify_meta_yaml({"source": {"url": None, "sha1": None}})
-        self.assertNotIn(expected_message, lints)
-
-        lints, hints = linter.lintify_meta_yaml(
-            {"source": {"url": None, "sha256": None}}
+        assert not any(
+            isinstance(x, msg.r.SourceHash)
+            for x in linter.lint_recipe({"source": {"url": None, "sha1": None}})
         )
-        self.assertNotIn(expected_message, lints, hints)
+
+        assert not any(
+            isinstance(x, msg.r.SourceHash)
+            for x in linter.lint_recipe({"source": {"url": None, "sha256": None}})
+        )
 
         meta = {"source": {"url": None, "md5": None}}
-        self.assertNotIn(expected_message, linter.lintify_meta_yaml(meta))
+        assert not any(
+            isinstance(x, msg.r.SourceHash) for x in linter.lint_recipe(meta)
+        )
 
     def test_redundant_license(self):
         meta = {
@@ -1929,19 +1907,12 @@ linter:
                 "license": "MIT License",
             }
         }
-        lints, hints = linter.lintify_meta_yaml(meta)
-        expected_message = 'The recipe `license` should not include the word "License".'
-        self.assertIn(expected_message, lints)
+        assert any(
+            isinstance(x, msg.r.LicenseFieldMentionsLicense)
+            for x in linter.lint_recipe(meta)
+        )
 
     def test_spdx_license(self):
-        msg = (
-            "License is not an SPDX identifier (or a custom LicenseRef) "
-            "nor an SPDX license expression.\n\n"
-            "Documentation on acceptable licenses can be found "
-            "[conda-forge.org > Docs > Maintainer Documentation "
-            "> Contributing packages > SPDX Identifiers and Expressions]"
-            "(https://conda-forge.org/docs/maintainer/adding_pkgs.html#spdx-identifiers-and-expressions)."
-        )
         licenses = {
             "BSD-100": False,
             "GPL-2.0": False,
@@ -1955,68 +1926,67 @@ linter:
             "LicenseRef-@HDF5": False,
         }
         for license, good in licenses.items():
-            meta = {"about": {"license": license}}
-            lints, hints = linter.lintify_meta_yaml(meta)
-            print(license, good)
-            if good:
-                self.assertNotIn(msg, hints)
-            else:
-                self.assertIn(msg, hints)
+            with self.subTest(license):
+                meta = {"about": {"license": license}}
+                assert (
+                    any(
+                        isinstance(x, msg.r.LicenseSpdx)
+                        for x in linter.lint_recipe(meta)
+                    )
+                    != good
+                )
 
     def test_spdx_license_exception(self):
-        msg = (
-            "License exception is not an SPDX exception.\n\n"
-            "Documentation on acceptable licenses can be found "
-            "[conda-forge.org > Docs > Maintainer Documentation "
-            "> Contributing packages > SPDX Identifiers and Expressions]"
-            "(https://conda-forge.org/docs/maintainer/adding_pkgs.html#spdx-identifiers-and-expressions)."
-        )
         licenses = {
             "Apache 2.0 WITH LLVM-exception": True,
             "Apache 2.0 WITH LLVM2-exception": False,
         }
         for license, good in licenses.items():
-            meta = {"about": {"license": license}}
-            lints, hints = linter.lintify_meta_yaml(meta)
-            if good:
-                self.assertNotIn(msg, hints)
-            else:
-                self.assertIn(msg, hints)
+            with self.subTest(license):
+                meta = {"about": {"license": license}}
+                assert (
+                    any(
+                        isinstance(x, msg.r.InvalidLicenseException)
+                        for x in linter.lint_recipe(meta)
+                    )
+                    != good
+                )
 
     def test_recipe_name(self):
         meta = {"package": {"name": "mp++"}}
-        lints, hints = linter.lintify_meta_yaml(meta)
-        expected_message = (
-            "Recipe name has invalid characters. only lowercase alpha, "
-            "numeric, underscores, hyphens and dots allowed"
+        assert any(
+            isinstance(x, msg.r.InvalidPackageName) for x in linter.lint_recipe(meta)
         )
-        self.assertIn(expected_message, lints)
 
     def test_recipe_v1_recipe_name(self):
         meta = {"package": {"name": "mp++"}}
-        lints, _ = linter.lintify_meta_yaml(meta, recipe_version=1)
-        expected_message = (
-            "Recipe name has invalid characters. only lowercase alpha, "
-            "numeric, underscores, hyphens and dots allowed"
+        assert any(
+            isinstance(x, msg.r.InvalidPackageName)
+            for x in linter.lint_recipe(meta, recipe_version=1)
         )
-        self.assertIn(expected_message, lints)
 
         meta_with_context = {
             "context": {"blah": "mp++"},
             "package": {"name": "${{ blah }}"},
         }  # noqa
-        lints, _ = linter.lintify_meta_yaml(meta_with_context, recipe_version=1)
-        self.assertIn(expected_message, lints)
+        assert any(
+            isinstance(x, msg.r.InvalidPackageName)
+            for x in linter.lint_recipe(meta_with_context, recipe_version=1)
+        )
 
         meta_with_context = {"recipe": {"name": "mp++"}, "outputs": []}  # noqa
-        lints, _ = linter.lintify_meta_yaml(meta_with_context, recipe_version=1)
-        self.assertIn(expected_message, lints)
+        assert any(
+            isinstance(x, msg.r.InvalidPackageName)
+            for x in linter.lint_recipe(meta_with_context, recipe_version=1)
+        )
 
         # variable may be defined e.g. in conda_build_config.yaml
         # https://github.com/conda-forge/conda-smithy/issues/2224
         meta = {"package": {"name": "${{ variant_name }}"}}
-        lints, _ = linter.lintify_meta_yaml(meta, recipe_version=1)
-        self.assertNotIn(expected_message, lints)
+        assert not any(
+            isinstance(x, msg.r.InvalidPackageName)
+            for x in linter.lint_recipe(meta, recipe_version=1)
+        )
 
     @pytest.mark.skipif(platform.system() == "Windows", reason="Line-ending confusion")
     def test_end_empty_line(self):
@@ -2043,24 +2013,23 @@ linter:
             with tmp_directory() as recipe_dir:
                 with open(os.path.join(recipe_dir, "meta.yaml"), "w") as f:
                     f.write(content)
-                lints, hints = linter.lintify_meta_yaml({}, recipe_dir=recipe_dir)
-                if lines > 1:
-                    expected_message = (
-                        f"There are {lines - 1} too many lines.  "
-                        "There should be one empty line "
-                        "at the end of the "
-                        "file."
-                    )
-                else:
-                    expected_message = (
-                        "There are too few lines.  "
-                        "There should be one empty line at"
-                        " the end of the file."
-                    )
+                lints = [
+                    x
+                    for x in linter.lint_recipe({}, recipe_dir=recipe_dir)
+                    if isinstance(x, (msg.r.TooManyEmptyLines, msg.r.TooFewEmptyLines))
+                ]
                 if content == valid_content:
-                    self.assertNotIn(expected_message, lints)
+                    assert not lints
+                elif lines > 1:
+                    assert (
+                        len(lints) == 1
+                        and isinstance(lints[0], msg.r.TooManyEmptyLines)
+                        and lints[0].n_lines == lines - 1
+                    )
                 else:
-                    self.assertIn(expected_message, lints)
+                    assert len(lints) == 1 and isinstance(
+                        lints[0], msg.r.TooFewEmptyLines
+                    )
 
     def test_cb3_jinja2_functions(self):
         lints = linter.main(
