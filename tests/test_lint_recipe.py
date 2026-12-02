@@ -293,19 +293,19 @@ def test_recipe_v1_osx_noarch_hint():
         (["11.0", "11.0"], None, None),
         (["11.1"], None, None),
         # only stdlib, but outdated -> warn
-        (["10.9", "11.0"], None, "You are"),
-        (["10.9"], None, "You are"),
+        (["10.9", "11.0"], None, "below the current"),
+        (["10.9"], None, "below the current"),
         # sdk below stdlib -> warn
-        (["11.0", "12.0"], ["10.12"], "You are"),
-        (["11.0", "12.0"], ["10.12", "12.0"], "You are"),
+        (["11.0", "12.0"], ["10.12"], "below `c_stdlib_version`"),
+        (["11.0", "12.0"], ["10.12", "12.0"], "below `c_stdlib_version`"),
         # sdk above stdlib -> no warning
         (["11.0", "12.0"], ["12.0", "12.0"], None),
         # only sdk -> no warning
         (None, ["11.0"], None),
         (None, ["11.1", "12.0"], None),
         # only sdk, but below global baseline -> warning
-        (None, ["10.12"], "You are"),
-        (None, ["10.12", "11.0"], "You are"),
+        (None, ["10.12"], "below `c_stdlib_version`"),
+        (None, ["10.12", "11.0"], "below `c_stdlib_version`"),
     ],
 )
 def test_cbc_osx_lints(
@@ -358,12 +358,98 @@ MACOSX_SDK_VERSION:         # [osx]
         if exp_lint is None:
             for slug in [
                 "Conflicting spec",
-                "You are",
+                "below the current",
+                "below `c_stdlib_version`",
                 "In your conda_build_config.yaml",
             ]:
-                assert not any(lint.startswith(slug) for lint in lints)
+                assert not any(slug in lint for lint in lints)
         else:
-            assert any(lint.startswith(exp_lint) for lint in lints)
+            assert any(exp_lint in lint for lint in lints)
+
+
+@pytest.mark.parametrize(
+    "std_selector",
+    ["unix", "linux or (osx and x86_64)"],
+    ids=["plain", "or-conjunction"],
+)
+@pytest.mark.parametrize(
+    "reverse_arch",
+    # we reverse x64/arm64 separately per deployment target, stdlib & sdk
+    [(False, False, False), (True, True, True), (False, True, False)],
+    ids=["False", "True", "mixed"],
+)
+@pytest.mark.parametrize(
+    "v_std,sdk,exp_lint",
+    [
+        # only stdlib -> no warning
+        (["11.0", "11.0"], None, None),
+        (["11.1"], None, None),
+        # only stdlib, but outdated -> warn
+        (["10.9", "11.0"], None, "below the current"),
+        (["10.9"], None, "below the current"),
+        # sdk below stdlib -> warn
+        (["11.0", "12.0"], ["10.12"], "below `c_stdlib_version`"),
+        (["11.0", "12.0"], ["10.12", "12.0"], "below `c_stdlib_version`"),
+        # sdk above stdlib -> no warning
+        (["11.0", "12.0"], ["12.0", "12.0"], None),
+        # only sdk -> no warning
+        (None, ["11.0"], None),
+        (None, ["11.1", "12.0"], None),
+        # only sdk, but below global baseline -> warning
+        (None, ["10.12"], "below `c_stdlib_version`"),
+        (None, ["10.12", "11.0"], "below `c_stdlib_version`"),
+    ],
+)
+def test_cbc_osx_lints_variants(std_selector, reverse_arch, v_std, sdk, exp_lint):
+    with tmp_directory() as rdir:
+        rdir = Path(rdir)
+        rdir.joinpath("recipe.yaml").write_text("package:\n  name: foo")
+        rdir.joinpath("conda-forge.yml").write_text("conda_build_tool: rattler-build")
+
+        with open(os.path.join(rdir, "variants.yaml"), "a") as fh:
+            if v_std is not None:
+                arch1 = "arm64" if reverse_arch[1] else "x86_64"
+                arch2 = "x86_64" if reverse_arch[1] else "arm64"
+                fh.write("c_stdlib_version:")
+                if v_std is not None:
+                    fh.write(f"\n  - if: osx and {arch1}")
+                    fh.write(f"\n    then: {v_std[0]}")
+                if v_std is not None and len(v_std) > 1:
+                    fh.write(f"\n  - if: osx and {arch2}")
+                    fh.write(f"\n    then: {v_std[1]}")
+            if sdk is not None:
+                # often SDK is set uniformly for osx; test this as well
+                fh.write(
+                    f"""
+MACOSX_SDK_VERSION:
+  - if: osx and {"arm64" if reverse_arch[2] else "x86_64"}
+    then: {sdk[0]}
+  - if: osx and {"x86_64" if reverse_arch[2] else "arm64"}
+    then: {sdk[1]}
+"""
+                    if len(sdk) == 2
+                    else f"""
+MACOSX_SDK_VERSION:
+  - {sdk[0]}
+"""
+                )
+        # run the linter
+        lints = linter.main(rdir, conda_forge=True)
+        # show CBC/hints for debugging
+        with open(os.path.join(rdir, "variants.yaml")) as fh:
+            print("".join(fh.readlines()))
+            print(lints)
+        # validate against expectations
+        if exp_lint is None:
+            for slug in [
+                "Conflicting spec",
+                "below the current",
+                "below `c_stdlib_version`",
+                "In your conda_build_config.yaml",
+            ]:
+                assert not any(slug in lint for lint in lints)
+        else:
+            assert any(exp_lint in lint for lint in lints)
 
 
 @pytest.mark.parametrize("recipe_version", [0, 1])
@@ -1292,6 +1378,40 @@ linter:
                             """,
                 line_number=8,
             )
+
+    def test_recipe_v1_noarch_selector_allows_cbc_variant_keys(self):
+        # gh-2337
+        expected_start = "`noarch` packages can't have"
+        recipe = """
+package:
+  name: test
+  version: "1.0"
+build:
+  noarch: generic
+requirements:
+  run:
+    - if: build_win
+      then: __win
+      else: __unix
+"""
+
+        def run(with_cbc):
+            with tmp_directory() as recipe_dir:
+                with open(os.path.join(recipe_dir, "recipe.yaml"), "w") as fh:
+                    fh.write(recipe)
+                with open(os.path.join(recipe_dir, "conda-forge.yml"), "w") as fh:
+                    fh.write("conda_build_tool: rattler-build\n")
+                if with_cbc:
+                    with open(
+                        os.path.join(recipe_dir, "conda_build_config.yaml"), "w"
+                    ) as fh:
+                        fh.write("build_win:\n  - true\n  - false\n")
+                lints = linter.main(recipe_dir, feedstock_dir=recipe_dir)
+                return [lint for lint in lints if lint.startswith(expected_start)]
+
+        self.assertEqual(run(with_cbc=True), [])
+        # build_win is an unknown noun without the cbc file, so it should still lint
+        self.assertTrue(run(with_cbc=False))
 
     def test_recipe_v1_noarch_selectors(self):
         expected_start = "`noarch` packages can't have"
@@ -4177,6 +4297,119 @@ def test_lint_recipe_parses_ok():
         ), hints
 
 
+def test_lint_v1_malformed_structures_do_not_crash_the_linter():
+    """A malformed v1 section must still lint, not raise.
+
+    Each of these iterates to something the linter expected to be a mapping or a
+    string. Before the guards they raised, and a raise loses every other lint for
+    the whole recipe, which reaches the contributor as "I failed to even lint the
+    recipe, probably because of a conda-smithy bug".
+    """
+    base = """
+        package:
+          name: foo
+          version: "1.0"
+        build:
+          number: 0
+        about:
+          homepage: https://example.com
+          license: MIT
+          license_file: LICENSE
+          summary: s
+        extra:
+          recipe-maintainers:
+            - a
+        """
+
+    malformed = {
+        "tests as a mapping": """
+            tests:
+              python:
+                imports:
+                  - foo
+            """,
+        "tests entry as a bare string": """
+            tests:
+              - pytest
+            """,
+        "run with a non-conditional mapping": """
+            requirements:
+              run:
+                - pin_subpackage: liba
+            """,
+        "if without then": """
+            requirements:
+              run:
+                - if: win
+            """,
+    }
+
+    for name, extra in malformed.items():
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with open(os.path.join(tmpdir, "recipe.yaml"), "w") as f:
+                f.write(textwrap.dedent(base) + textwrap.dedent(extra))
+            with open(os.path.join(tmpdir, "LICENSE"), "w") as f:
+                f.write("MIT\n")
+            # It must return rather than raise, and it must say what it skipped.
+            lints, _ = linter.main(tmpdir, return_hints=True, conda_forge=True)
+            assert any("is malformed" in lint for lint in lints), (name, lints)
+
+    # A well formed recipe must not draw the lint.
+    with tempfile.TemporaryDirectory() as tmpdir:
+        with open(os.path.join(tmpdir, "recipe.yaml"), "w") as f:
+            f.write(textwrap.dedent(base) + textwrap.dedent("""
+                    tests:
+                      - python:
+                          imports:
+                            - foo
+                    """))
+        with open(os.path.join(tmpdir, "LICENSE"), "w") as f:
+            f.write("MIT\n")
+        lints, _ = linter.main(tmpdir, return_hints=True, conda_forge=True)
+        assert not any("is malformed" in lint for lint in lints), lints
+
+
+def test_lint_v1_conditional_build_requirement():
+    """An `if`/`then` in `requirements.build` is valid v1 and must not raise.
+
+    `hint_noarch_usage` read the section raw and called `startswith` on the
+    mapping. Flattening the conditionals first is what the rest of the linter
+    already does with requirements.
+    """
+    recipe = """
+        package:
+          name: foo
+          version: "1.0"
+        build:
+          number: 0
+        requirements:
+          build:
+            - if: unix
+              then: make
+            - pip
+          host:
+            - python
+          run:
+            - python
+        about:
+          homepage: https://example.com
+          license: MIT
+          license_file: LICENSE
+          summary: s
+        extra:
+          recipe-maintainers:
+            - a
+        """
+    with tempfile.TemporaryDirectory() as tmpdir:
+        with open(os.path.join(tmpdir, "recipe.yaml"), "w") as f:
+            f.write(textwrap.dedent(recipe))
+        with open(os.path.join(tmpdir, "LICENSE"), "w") as f:
+            f.write("MIT\n")
+        lints, _ = linter.main(tmpdir, return_hints=True, conda_forge=True)
+    # the conditional is legal, so nothing here is malformed
+    assert not any("is malformed" in lint for lint in lints), lints
+
+
 def test_lint_recipe_parses_forblock():
     with tempfile.TemporaryDirectory() as tmpdir:
         with open(os.path.join(tmpdir, "meta.yaml"), "w") as f:
@@ -4869,6 +5102,20 @@ def test_lint_recipe_v1_python_version_independent_test_latest(text, expected_hi
             None,
             False,
         ),
+        # v1: unquoted python_min parsed as a float (GH #2760) -> no hint
+        (
+            "recipe.yaml",
+            textwrap.dedent("""
+                context:
+                  python_min: 3.10
+
+                package:
+                  name: mypackage
+                  version: 1.0.0
+                """),
+            "3.9",
+            False,
+        ),
         # v0: jinja set matching the global default -> hint
         (
             "meta.yaml",
@@ -4938,6 +5185,31 @@ def test_lint_recipe_hint_redundant_python_min(
         _, hints = linter.main(tmpdir, return_hints=True, conda_forge=True)
         has_hint = any("remove the redefinition" in h for h in hints)
         assert has_hint == expected_hint, hints
+
+
+def test_lint_recipe_unquoted_python_min_float_lets_r040_run(monkeypatch):
+    """GH #2760: unquoted python_min must still let R-040 fire."""
+    monkeypatch.setattr(
+        "conda_smithy.linter.hints.get_global_pinning_python_min",
+        lambda: "3.9",
+    )
+    recipe = textwrap.dedent("""
+        context:
+          python_min: 3.10
+
+        package:
+          name: mypackage
+          version: 1.0.0
+        """)
+    with tmp_directory() as recipe_dir:
+        with open(os.path.join(recipe_dir, "recipe.yaml"), "w") as fh:
+            fh.write(recipe)
+        lints, hints = linter.main(recipe_dir, return_hints=True, conda_forge=True)
+
+    assert any(
+        "has a value that is interpreted as a floating-point" in lint for lint in lints
+    ), lints
+    assert not any("remove the redefinition" in h for h in hints), hints
 
 
 @pytest.mark.parametrize(

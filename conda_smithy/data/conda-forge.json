@@ -188,7 +188,8 @@
               "type": "null"
             }
           ],
-          "description": "The pool of self-hosted runners, e.g. 'vmImage': 'ubuntu-latest'",
+          "deprecated": true,
+          "description": "Deprecated. Use `workflow_settings.vm_image` instead.\nThe pool of self-hosted runners, e.g. 'vmImage': 'ubuntu-latest'\",",
           "title": "Pool"
         },
         "swapfile_size": {
@@ -234,6 +235,23 @@
           ],
           "description": "Variables",
           "title": "Variables"
+        },
+        "variable_groups": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": [
+            "List of variable groups to use in Azure CI jobs. If empty and the conda-forge azure project ID is being used, then the value `anaconda-org` is automatically used."
+          ],
+          "title": "Variable Groups"
         },
         "install_atl": {
           "anyOf": [
@@ -451,22 +469,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "$ref": "#/$defs/Nullable"
@@ -539,22 +547,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "$ref": "#/$defs/Nullable"
@@ -627,22 +625,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "$ref": "#/$defs/Nullable"
@@ -672,18 +660,6 @@
         "native_and_emulated"
       ],
       "title": "DefaultTestPlatforms",
-      "type": "string"
-    },
-    "DeprecatedCIservices": {
-      "description": "These are deprecated as of 2026.8 and will be removed in 2026.10. See #2627.",
-      "enum": [
-        "circle",
-        "travis",
-        "appveyor",
-        "drone",
-        "woodpecker"
-      ],
-      "title": "DeprecatedCIservices",
       "type": "string"
     },
     "GitHubTrustedPublisher": {
@@ -1057,6 +1033,7 @@
     },
     "Lints": {
       "enum": [
+        "lint_check_usage_of_whls",
         "lint_noarch_selectors",
         "lint_stdlib",
         "hint_os_version",
@@ -1116,22 +1093,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "$ref": "#/$defs/Nullable"
@@ -1350,6 +1317,28 @@
           "default": [],
           "description": "Whether to resize partitions to use all available space. Currently\nonly supported for certain providers on GitHub Actions for Windows.",
           "title": "Resize Partitions"
+        },
+        "vm_image": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/ConditionalValue__class__str__"
+              },
+              "type": "array"
+            },
+            {
+              "$ref": "#/$defs/Nullable"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": [],
+          "description": "Override the VM image used for building. The available values as well\nas defaults depend on the CI provider used.",
+          "title": "Vm Image"
         }
       },
       "title": "WorkflowSettings",
@@ -1751,22 +1740,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "type": "boolean"
@@ -1785,22 +1764,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "type": "boolean"
@@ -1819,22 +1788,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "type": "boolean"
@@ -1853,22 +1812,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "type": "boolean"
@@ -1887,22 +1836,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "type": "boolean"
@@ -1921,22 +1860,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "type": "boolean"
@@ -1955,22 +1884,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "type": "boolean"
@@ -1989,22 +1908,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "type": "boolean"
@@ -2023,22 +1932,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "type": "boolean"
@@ -2057,22 +1956,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "type": "boolean"
@@ -2091,22 +1980,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "type": "boolean"
@@ -2125,22 +2004,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "type": "boolean"
@@ -2159,22 +2028,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "type": "boolean"
@@ -2193,22 +2052,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "type": "boolean"
@@ -2227,22 +2076,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "type": "boolean"
@@ -2261,22 +2100,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "type": "boolean"
@@ -2295,22 +2124,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "type": "boolean"
@@ -2329,22 +2148,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "type": "boolean"
@@ -2363,22 +2172,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "type": "boolean"
@@ -2397,22 +2196,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "type": "boolean"
@@ -2431,22 +2220,12 @@
           "anyOf": [
             {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CIservices"
-                  },
-                  {
-                    "$ref": "#/$defs/DeprecatedCIservices"
-                  }
-                ]
+                "$ref": "#/$defs/CIservices"
               },
               "type": "array"
             },
             {
               "$ref": "#/$defs/CIservices"
-            },
-            {
-              "$ref": "#/$defs/DeprecatedCIservices"
             },
             {
               "type": "boolean"
@@ -2628,22 +2407,6 @@
       ],
       "description": "This is a mapping for Docker-specific configuration options.\nSome options are\n\n```yaml\ndocker:\n    executable: docker\n    command: \"bash\"\n```"
     },
-    "idle_timeout_minutes": {
-      "anyOf": [
-        {
-          "type": "integer"
-        },
-        {
-          "$ref": "#/$defs/Nullable"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Configurable idle timeout. Used for packages that don't have chatty enough\nbuilds. Applicable only to circleci and travis.\n\n```yaml\nidle_timeout_minutes: 60\n```",
-      "title": "Idle Timeout Minutes"
-    },
     "noarch_platforms": {
       "anyOf": [
         {
@@ -2682,7 +2445,7 @@
           "type": "null"
         }
       ],
-      "description": "The `provider` field is a mapping from build platform (not target platform)\nto CI service. It determines which service handles each build platform.\nIf a desired build platform is not available with a selected provider\n(either natively or with emulation), the build will be disabled.\nUse the `build_platform` field to manually specify cross-compilation when\nno providers offer a desired build platform.\n\nThe following are available as supported build platforms:\n\n* `linux_64`\n* `osx_64`\n* `osx_arm64`\n* `win_64`\n* `win_arm64`\n* `linux_aarch64`\n* `linux_ppc64le`\n* `linux_riscv64`\n* `linux_s390x`\n* `linux_armv7l`\n\nThe following CI services are recognized:\n\n* `azure`\n* `github_actions`\n* `circle` (deprecated)\n* `travis` (deprecated)\n* `appveyor` (deprecated)\n* `None` or `False` to disable a build platform.\n* `default` to choose an appropriate CI (only if available)\n* `native` to choose an appropriate CI for native compiling (only if available)\n* `emulated` to choose an appropriate CI for compiling inside an emulation\n  of the target platform (only if available)\n\nFor example, making explicit that linux_64 builds on github actions, osx_64 builds on azure,\nand switching win_64 to Appveyor:\n\n```yaml\nprovider:\n    linux_64: github_actions\n    osx_64: azure\n    win_64: appveyor\n```\n\nCurrently, x86_64 platforms are enabled, but other build platforms are\ndisabled by default. i.e. an empty provider entry is equivalent to the\nfollowing:\n\n```yaml\nprovider:\n    linux_64: github_actions\n    osx_64: azure\n    win_64: github_actions\n    linux_ppc64le: None\n    linux_aarch64: None\n    osx_arm64: None\n    win_arm64: None\n```\n\nTo enable `linux_ppc64le` and `linux_aarch64` add the following:\n\n```yaml\nprovider:\n    linux_ppc64le: default\n    linux_aarch64: default\n```"
+      "description": "The `provider` field is a mapping from build platform (not target platform)\nto CI service. It determines which service handles each build platform.\nIf a desired build platform is not available with a selected provider\n(either natively or with emulation), the build will be disabled.\nUse the `build_platform` field to manually specify cross-compilation when\nno providers offer a desired build platform.\n\nThe following are available as supported build platforms:\n\n* `linux_64`\n* `osx_64`\n* `osx_arm64`\n* `win_64`\n* `win_arm64`\n* `linux_aarch64`\n* `linux_ppc64le`\n* `linux_riscv64`\n* `linux_s390x`\n* `linux_armv7l`\n\nThe following CI services are recognized:\n\n* `azure`\n* `github_actions`\n* `None` or `False` to disable a build platform.\n* `default` to choose an appropriate CI (only if available)\n* `native` to choose an appropriate CI for native compiling (only if available)\n* `emulated` to choose an appropriate CI for compiling inside an emulation\n  of the target platform (only if available)\n\nFor example, making explicit that linux_64 and win_64 builds on github actions\nand switching osx_64 to Azure:\n\n```yaml\nprovider:\n    linux_64: github_actions\n    osx_64: azure\n    win_64: github_actions\n```\n\nCurrently, x86_64 platforms are enabled, but other build platforms are\ndisabled by default. i.e. an empty provider entry is equivalent to the\nfollowing:\n\n```yaml\nprovider:\n    linux_64: github_actions\n    osx_64: azure\n    win_64: github_actions\n    linux_ppc64le: None\n    linux_aarch64: None\n    osx_arm64: None\n    win_arm64: None\n```\n\nTo enable `linux_ppc64le` and `linux_aarch64` add the following:\n\n```yaml\nprovider:\n    linux_ppc64le: default\n    linux_aarch64: default\n```"
     },
     "package": {
       "anyOf": [
@@ -3005,45 +2768,6 @@
       ],
       "description": "Per-workflow settings.\n\n```yaml\nworkflow_settings:\n  store_build_artifacts:\n    # there can be at most one value for each workflow\n    - provider: github_actions\n      platform: linux_aarch64\n      value: true\n    - platform: [linux_64, win_64]  # OR\n      value: true\n```"
     },
-    "travis": {
-      "anyOf": [
-        {
-          "additionalProperties": true,
-          "type": "object"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "Travis CI settings. This is usually read-only and should not normally be\nmanually modified. Tools like conda-smithy may modify this, as needed.",
-      "title": "Travis"
-    },
-    "circle": {
-      "anyOf": [
-        {
-          "additionalProperties": true,
-          "type": "object"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "Circle CI settings. This is usually read-only and should not normally be\nmanually modified. Tools like conda-smithy may modify this, as needed.",
-      "title": "Circle"
-    },
-    "appveyor": {
-      "anyOf": [
-        {
-          "additionalProperties": true,
-          "type": "object"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "AppVeyor CI settings. This is usually read-only and should not normally be\nmanually modified. Tools like conda-smithy may modify this, as needed.",
-      "title": "Appveyor"
-    },
     "azure": {
       "anyOf": [
         {
@@ -3054,21 +2778,6 @@
         }
       ],
       "description": "Azure Pipelines CI settings. This is usually read-only and should not\nnormally be manually modified. Tools like conda-smithy may modify this, as needed.\nFor example:\n\n```yaml\nazure:\n    # flag for forcing the building all supported providers\n    force: False\n    # toggle for storing the conda build_artifacts directory (including the\n    # built packages) as an Azure pipeline artifact that can be downloaded\n    store_build_artifacts: False\n    # limit the amount of CI jobs running concurrently at a given time\n    # each OS will get its proportional share of the configured value\n    max_parallel: 25\n```\n\nFreeing up disk space before a build is no longer configured here. Use the\ntop-level `workflow_settings.free_disk_space` option instead, which accepts\n`skip` (default), `quick` or `max`.\n\nBelow is an example configuration for setting up a self-hosted Azure agent for Linux:\n\n```yaml\nazure:\n    settings_linux:\n        pool:\n            name: your_local_pool_name\n            demands:\n                - some_key -equals some_value\n        workspace:\n            clean: all\n        strategy:\n            maxParallel: 1\n```\n\nBelow is an example configuration for adding a swapfile on an Azure agent for Linux and Windows:\n\n```yaml\nazure:\n    settings_linux:\n        swapfile_size: 10GiB\n    settings_win:\n        variables:\n            SET_PAGEFILE: 'True'\n```\n\nIf you need more space on Windows, you can use `C:` at the cost of IO performance:\n\n```yaml\nazure:\n    settings_win:\n        variables:\n            CONDA_BLD_PATH: \"C:\\bld\"\n            MINIFORGE_HOME: \"C:\\Miniforge\"\n```"
-    },
-    "drone": {
-      "anyOf": [
-        {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "type": "object"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "Drone CI settings. This is usually read-only and should not normally be\nmanually modified. Tools like conda-smithy may modify this, as needed.",
-      "title": "Drone"
     },
     "github_actions": {
       "anyOf": [
@@ -3081,20 +2790,19 @@
       ],
       "description": "GitHub Actions CI settings. This is usually read-only and should not normally be\nmanually modified. Tools like conda-smithy may modify this, as needed."
     },
-    "woodpecker": {
+    "appveyor": {
       "anyOf": [
         {
-          "additionalProperties": {
-            "type": "string"
-          },
+          "additionalProperties": true,
           "type": "object"
         },
         {
           "type": "null"
         }
       ],
-      "description": "Woodpecker CI settings. This is usually read-only and should not normally be\nmanually modified. Tools like conda-smithy may modify this, as needed.",
-      "title": "Woodpecker"
+      "deprecated": true,
+      "description": "AppVeyor settings. AppVeyor is no longer supported by conda-smithy, so this\nsetting has no effect and can be removed.",
+      "title": "Appveyor"
     },
     "build_with_mambabuild": {
       "anyOf": [
@@ -3110,6 +2818,53 @@
       "description": "build_with_mambabuild is deprecated, use `conda_build_tool` instead.",
       "title": "Build With Mambabuild"
     },
+    "circle": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "deprecated": true,
+      "description": "CircleCI settings. CircleCI is no longer supported by conda-smithy, so this\nsetting has no effect and can be removed.",
+      "title": "Circle"
+    },
+    "drone": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "deprecated": true,
+      "description": "Drone CI settings. Drone CI is no longer supported by conda-smithy, so this\nsetting has no effect and can be removed.",
+      "title": "Drone"
+    },
+    "idle_timeout_minutes": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "$ref": "#/$defs/Nullable"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "deprecated": true,
+      "description": "Configurable idle timeout. Used for packages that don't have chatty enough\nbuilds. It only applied to CircleCI and Travis CI, which are no longer\nsupported by conda-smithy, so this setting has no effect and can be removed.",
+      "title": "Idle Timeout Minutes"
+    },
     "matrix": {
       "anyOf": [
         {
@@ -3123,6 +2878,36 @@
       "deprecated": true,
       "description": "Build matrices were used to specify a set of build configurations to run for each\npackage pinned dependency. This has been deprecated in favor of the `provider` field.\nMore information can be found in the\n[Build Matrices](/docs/maintainer/knowledge_base/#build-matrices) section of the\nconda-forge docs.",
       "title": "Matrix"
+    },
+    "travis": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "deprecated": true,
+      "description": "Travis CI settings. Travis CI is no longer supported by conda-smithy, so this\nsetting has no effect and can be removed.",
+      "title": "Travis"
+    },
+    "woodpecker": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "deprecated": true,
+      "description": "Woodpecker CI settings. Woodpecker CI is no longer supported by conda-smithy, so this\nsetting has no effect and can be removed.",
+      "title": "Woodpecker"
     }
   },
   "title": "ConfigModel",

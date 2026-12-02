@@ -12,11 +12,11 @@
 
 **Removed:**
 
-* <news item>
+* Removed unnecessary ``shippable.yml`` from ``.gitattributes``. (#2762)
 
 **Fixed:**
 
-* Register QEMU binfmt handlers on linux-aarch64 GitHub Actions runners, using the emulators from the build image.
+* <news item>
 
 **Security:**
 

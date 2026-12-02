@@ -19,7 +19,6 @@ from .configure_feedstock import (  # noqa: TID252
     DEFAULT_PLATFORMS,
     DEFAULT_PROVIDERS,
 )
-from .deprecations import deprecated  # noqa: TID252
 from .validate_schema import (  # noqa: TID252
     CONDA_FORGE_YAML_DEFAULTS_FILE,
     CONDA_FORGE_YAML_SCHEMA_FILE,
@@ -62,20 +61,8 @@ class CIservices(StrEnum):
     disable = "None"
 
 
-@deprecated("2026.8", "2026.10", addendum="These services are deprecated. See #2627.")
-class DeprecatedCIservices(StrEnum):
-    """
-    These are deprecated as of 2026.8 and will be removed in 2026.10. See #2627.
-    """
-
-    circle = "circle"
-    travis = "travis"
-    appveyor = "appveyor"
-    drone = "drone"
-    woodpecker = "woodpecker"
-
-
 class Lints(StrEnum):
+    LINT_CHECK_USAGE_OF_WHLS = "lint_check_usage_of_whls"
     LINT_NOARCH_SELECTORS = "lint_noarch_selectors"
     LINT_STDLIB = "lint_stdlib"
     HINT_OS_VERSION = "hint_os_version"
@@ -94,8 +81,12 @@ class AzureRunnerSettings(BaseModel):
     model_config: ConfigDict = ConfigDict(extra="allow")
 
     pool: Optional[dict[str, str]] = Field(
-        default_factory=lambda: {"vmImage": "ubuntu-latest"},
-        description="The pool of self-hosted runners, e.g. 'vmImage': 'ubuntu-latest'",
+        default_factory=lambda: {},
+        deprecated=True,
+        description=cleandoc("""
+            Deprecated. Use `workflow_settings.vm_image` instead.
+            The pool of self-hosted runners, e.g. 'vmImage': 'ubuntu-latest'",
+        """),
     )
 
     swapfile_size: Optional[Union[str, Nullable]] = Field(
@@ -114,6 +105,15 @@ class AzureRunnerSettings(BaseModel):
 
     variables: Optional[dict[str, str]] = Field(
         default_factory=dict, description="Variables"
+    )
+
+    variable_groups: Optional[list[str]] = Field(
+        default_factory=list,
+        description=(
+            "List of variable groups to use in Azure CI jobs. "
+            "If empty and the conda-forge azure project ID is being used, "
+            "then the value `anaconda-org` is automatically used.",
+        ),
     )
 
     # windows only
@@ -200,14 +200,14 @@ class AzureConfig(BaseModel):
 
     settings_osx: AzureRunnerSettings = Field(
         # $(VMIMAGE) will be defined in the matrix entries
-        default_factory=lambda: AzureRunnerSettings(pool={"vmImage": "$(VMIMAGE)"}),
+        default_factory=lambda: AzureRunnerSettings(),
         description="OSX-specific settings for runners",
     )
 
     settings_win: AzureRunnerSettings = Field(
         default_factory=lambda: AzureRunnerSettings(
             install_atl=False,
-            pool={"vmImage": "windows-2022"},
+            pool={},
             variables={
                 "UPLOAD_TEMP": "D:\\\\tmp",
             },
@@ -471,9 +471,8 @@ OSVersion = create_model(
 )
 
 ProviderType = Union[
-    list[Union[CIservices, DeprecatedCIservices]],
+    list[CIservices],
     CIservices,
-    DeprecatedCIservices,
     bool,
     Nullable,
 ]
@@ -521,9 +520,8 @@ def conditional_value(typ: type, default: Any = None) -> BaseModel:
         provider=(
             Optional[
                 Union[
-                    list[Union[CIservices, DeprecatedCIservices]],
+                    list[CIservices],
                     CIservices,
-                    DeprecatedCIservices,
                     Nullable,
                 ]
             ],
@@ -642,6 +640,20 @@ class WorkflowSettings(BaseModel):
         description=cleandoc(r"""
         Whether to resize partitions to use all available space. Currently
         only supported for certain providers on GitHub Actions for Windows.
+        """),
+        default=[],
+    )
+
+    vm_image: Optional[
+        Union[
+            str,
+            list[conditional_value(str, None)],
+            Nullable,
+        ]
+    ] = Field(
+        description=cleandoc(r"""
+        Override the VM image used for building. The available values as well
+        as defaults depend on the CI provider used.
         """),
         default=[],
     )
@@ -937,18 +949,6 @@ class ConfigModel(BaseModel):
         """),
     )
 
-    idle_timeout_minutes: Optional[Union[int, Nullable]] = Field(
-        default=None,
-        description=cleandoc("""
-        Configurable idle timeout. Used for packages that don't have chatty enough
-        builds. Applicable only to circleci and travis.
-
-        ```yaml
-        idle_timeout_minutes: 60
-        ```
-        """),
-    )
-
     noarch_platforms: Optional[Union[Platforms, list[Platforms]]] = Field(
         default_factory=lambda: ["linux_64"],
         description=cleandoc("""
@@ -1020,23 +1020,20 @@ class ConfigModel(BaseModel):
 
         * `azure`
         * `github_actions`
-        * `circle` (deprecated)
-        * `travis` (deprecated)
-        * `appveyor` (deprecated)
         * `None` or `False` to disable a build platform.
         * `default` to choose an appropriate CI (only if available)
         * `native` to choose an appropriate CI for native compiling (only if available)
         * `emulated` to choose an appropriate CI for compiling inside an emulation
           of the target platform (only if available)
 
-        For example, making explicit that linux_64 builds on github actions, osx_64 builds on azure,
-        and switching win_64 to Appveyor:
+        For example, making explicit that linux_64 and win_64 builds on github actions
+        and switching osx_64 to Azure:
 
         ```yaml
         provider:
             linux_64: github_actions
             osx_64: azure
-            win_64: appveyor
+            win_64: github_actions
         ```
 
         Currently, x86_64 platforms are enabled, but other build platforms are
@@ -1337,30 +1334,6 @@ class ConfigModel(BaseModel):
     ###################################
     ####       CI Providers        ####
     ###################################
-    travis: Optional[dict[str, Any]] = Field(
-        default_factory=dict,
-        description=cleandoc("""
-        Travis CI settings. This is usually read-only and should not normally be
-        manually modified. Tools like conda-smithy may modify this, as needed.
-        """),
-    )
-
-    circle: Optional[dict[str, Any]] = Field(
-        default_factory=dict,
-        description=cleandoc("""
-        Circle CI settings. This is usually read-only and should not normally be
-        manually modified. Tools like conda-smithy may modify this, as needed.
-        """),
-    )
-
-    appveyor: Optional[dict[str, Any]] = Field(
-        default_factory=lambda: {"image": "Visual Studio 2017"},
-        description=cleandoc("""
-        AppVeyor CI settings. This is usually read-only and should not normally be
-        manually modified. Tools like conda-smithy may modify this, as needed.
-        """),
-    )
-
     azure: Optional[AzureConfig] = Field(
         default_factory=AzureConfig,
         description=cleandoc("""
@@ -1422,14 +1395,6 @@ class ConfigModel(BaseModel):
         """),
     )
 
-    drone: Optional[dict[str, str]] = Field(
-        default_factory=dict,
-        description=cleandoc("""
-        Drone CI settings. This is usually read-only and should not normally be
-        manually modified. Tools like conda-smithy may modify this, as needed.
-        """),
-    )
-
     github_actions: Optional[GithubActionsConfig] = Field(
         default_factory=GithubActionsConfig,
         description=cleandoc("""
@@ -1438,20 +1403,22 @@ class ConfigModel(BaseModel):
         """),
     )
 
-    woodpecker: Optional[dict[str, str]] = Field(
-        default_factory=dict,
-        description=cleandoc("""
-        Woodpecker CI settings. This is usually read-only and should not normally be
-        manually modified. Tools like conda-smithy may modify this, as needed.
-        """),
-    )
-
     ###################################
     ####       Deprecated          ####
     ###################################
 
-    # Deprecated values, only present for validation will not show up in
-    # the model dump, due to exclude=True
+    # Deprecated values, only present for validation, will not show up in
+    # the model dump due to exclude=True. Keep them in alphabetical order.
+
+    appveyor: Optional[dict[str, Any]] = Field(
+        default_factory=dict,
+        exclude=True,
+        deprecated=True,
+        description=cleandoc("""
+        AppVeyor settings. AppVeyor is no longer supported by conda-smithy, so this
+        setting has no effect and can be removed.
+        """),
+    )
 
     build_with_mambabuild: Optional[bool] = Field(
         default=True,
@@ -1459,6 +1426,37 @@ class ConfigModel(BaseModel):
         deprecated=True,
         description=cleandoc("""
         build_with_mambabuild is deprecated, use `conda_build_tool` instead.
+        """),
+    )
+
+    circle: Optional[dict[str, Any]] = Field(
+        default_factory=dict,
+        exclude=True,
+        deprecated=True,
+        description=cleandoc("""
+        CircleCI settings. CircleCI is no longer supported by conda-smithy, so this
+        setting has no effect and can be removed.
+        """),
+    )
+
+    drone: Optional[dict[str, str]] = Field(
+        default_factory=dict,
+        exclude=True,
+        deprecated=True,
+        description=cleandoc("""
+        Drone CI settings. Drone CI is no longer supported by conda-smithy, so this
+        setting has no effect and can be removed.
+        """),
+    )
+
+    idle_timeout_minutes: Optional[Union[int, Nullable]] = Field(
+        default=None,
+        exclude=True,
+        deprecated=True,
+        description=cleandoc("""
+        Configurable idle timeout. Used for packages that don't have chatty enough
+        builds. It only applied to CircleCI and Travis CI, which are no longer
+        supported by conda-smithy, so this setting has no effect and can be removed.
         """),
     )
 
@@ -1472,6 +1470,26 @@ class ConfigModel(BaseModel):
         More information can be found in the
         [Build Matrices](/docs/maintainer/knowledge_base/#build-matrices) section of the
         conda-forge docs.
+        """),
+    )
+
+    travis: Optional[dict[str, Any]] = Field(
+        default_factory=dict,
+        exclude=True,
+        deprecated=True,
+        description=cleandoc("""
+        Travis CI settings. Travis CI is no longer supported by conda-smithy, so this
+        setting has no effect and can be removed.
+        """),
+    )
+
+    woodpecker: Optional[dict[str, str]] = Field(
+        default_factory=dict,
+        exclude=True,
+        deprecated=True,
+        description=cleandoc("""
+        Woodpecker CI settings. Woodpecker CI is no longer supported by conda-smithy, so this
+        setting has no effect and can be removed.
         """),
     )
 

@@ -35,49 +35,8 @@ def test_platforms_populated():
     all_platforms = configure_feedstock.ALL_PLATFORMS
     assert sorted(all_platforms) == sorted(configure_feedstock.FANCY_PLATFORM_NAMES)
     assert sorted(all_platforms) == sorted(configure_feedstock.DEFAULT_PROVIDERS)
-    assert sorted(all_platforms) == sorted(configure_feedstock.NATIVE_CI_PROVIDER)
+    assert set(configure_feedstock.NATIVE_CI_PROVIDER).issubset(all_platforms)
     assert set(configure_feedstock.DEFAULT_PLATFORMS).issubset(all_platforms)
-
-
-def test_noarch_skips_appveyor(noarch_recipe, jinja_env):
-    noarch_recipe.config["provider"]["win"] = "appveyor"
-    configure_feedstock.render_appveyor(
-        jinja_env=jinja_env,
-        forge_config=noarch_recipe.config,
-        forge_dir=noarch_recipe.recipe,
-    )
-    # this configuration should be skipped
-    assert not noarch_recipe.config["appveyor"]["enabled"]
-    assert not os.path.isdir(os.path.join(noarch_recipe.recipe, ".ci_support"))
-
-
-def test_noarch_skips_travis(noarch_recipe, jinja_env):
-    configure_feedstock.render_travis(
-        jinja_env=jinja_env,
-        forge_config=noarch_recipe.config,
-        forge_dir=noarch_recipe.recipe,
-    )
-    # this configuration should be skipped
-    assert not noarch_recipe.config["travis"]["enabled"]
-    assert not os.path.isdir(os.path.join(noarch_recipe.recipe, ".ci_support"))
-
-
-@pytest.mark.legacy_circle
-def test_noarch_runs_on_circle(noarch_recipe, jinja_env):
-    noarch_recipe.config["provider"]["linux"] = "circle"
-
-    configure_feedstock.render_circle(
-        jinja_env=jinja_env,
-        forge_config=noarch_recipe.config,
-        forge_dir=noarch_recipe.recipe,
-    )
-
-    # this configuration should be run
-    assert noarch_recipe.config["circle"]["enabled"]
-    matrix_dir = os.path.join(noarch_recipe.recipe, ".ci_support")
-    assert os.path.isdir(matrix_dir)
-    # single matrix entry - readme is generated later in main function
-    assert len(os.listdir(matrix_dir)) == 1
 
 
 @pytest.mark.parametrize("recipe_dirname", ["recipe", "custom_recipe_dir"])
@@ -100,52 +59,6 @@ def test_noarch_runs_on_default(noarch_recipe, jinja_env):
     assert len(os.listdir(matrix_dir)) == 1
 
 
-def test_r_skips_appveyor(r_recipe, jinja_env):
-    r_recipe.config["provider"]["win"] = "appveyor"
-    configure_feedstock.render_appveyor(
-        jinja_env=jinja_env,
-        forge_config=r_recipe.config,
-        forge_dir=r_recipe.recipe,
-    )
-    # this configuration should be skipped
-    assert not r_recipe.config["appveyor"]["enabled"]
-    assert not os.path.isdir(os.path.join(r_recipe.recipe, ".ci_support"))
-
-
-@pytest.mark.legacy_travis
-def test_r_matrix_travis(r_recipe, jinja_env):
-    r_recipe.config["provider"]["osx"] = "travis"
-
-    configure_feedstock.render_travis(
-        jinja_env=jinja_env,
-        forge_config=r_recipe.config,
-        forge_dir=r_recipe.recipe,
-    )
-    # this configuration should be run
-    assert r_recipe.config["travis"]["enabled"]
-    matrix_dir = os.path.join(r_recipe.recipe, ".ci_support")
-    assert os.path.isdir(matrix_dir)
-    # single matrix entry - readme is generated later in main function
-    assert len(os.listdir(matrix_dir)) == 2
-
-
-@pytest.mark.legacy_circle
-def test_r_matrix_on_circle(r_recipe, jinja_env):
-    r_recipe.config["provider"]["linux"] = "circle"
-
-    configure_feedstock.render_circle(
-        jinja_env=jinja_env,
-        forge_config=r_recipe.config,
-        forge_dir=r_recipe.recipe,
-    )
-    # this configuration should be run
-    assert r_recipe.config["circle"]["enabled"]
-    matrix_dir = os.path.join(r_recipe.recipe, ".ci_support")
-    assert os.path.isdir(matrix_dir)
-    # single matrix entry - readme is generated later in main function
-    assert len(os.listdir(matrix_dir)) == 2
-
-
 def test_r_matrix_default(r_recipe, jinja_env):
     default_providers = sorted({prov for _, prov in DEFAULT_PROVIDERS.items()})
     for provider in default_providers:
@@ -161,56 +74,6 @@ def test_r_matrix_default(r_recipe, jinja_env):
     assert os.path.isdir(matrix_dir)
     # single matrix entry - readme is generated later in main function
     assert len(os.listdir(matrix_dir)) == 4
-
-
-def test_py_matrix_appveyor(py_recipe, jinja_env):
-    py_recipe.config["provider"]["win"] = "appveyor"
-    configure_feedstock.render_appveyor(
-        jinja_env=jinja_env,
-        forge_config=py_recipe.config,
-        forge_dir=py_recipe.recipe,
-    )
-    # this configuration should be skipped
-    assert py_recipe.config["appveyor"]["enabled"]
-    matrix_dir = os.path.join(py_recipe.recipe, ".ci_support")
-    assert os.path.isdir(matrix_dir)
-    # 2 python versions. Recipe uses c_compiler, but this is a zipped key
-    #     and shouldn't add extra configurations
-    assert len(os.listdir(matrix_dir)) == 2
-
-
-@pytest.mark.legacy_travis
-def test_py_matrix_travis(py_recipe, jinja_env):
-    py_recipe.config["provider"]["osx"] = "travis"
-
-    configure_feedstock.render_travis(
-        jinja_env=jinja_env,
-        forge_config=py_recipe.config,
-        forge_dir=py_recipe.recipe,
-    )
-    # this configuration should be run
-    assert py_recipe.config["travis"]["enabled"]
-    matrix_dir = os.path.join(py_recipe.recipe, ".ci_support")
-    assert os.path.isdir(matrix_dir)
-    # two matrix enties - one per py ver
-    assert len(os.listdir(matrix_dir)) == 2
-
-
-@pytest.mark.legacy_circle
-def test_py_matrix_on_circle(py_recipe, jinja_env):
-    py_recipe.config["provider"]["linux"] = "circle"
-
-    configure_feedstock.render_circle(
-        jinja_env=jinja_env,
-        forge_config=py_recipe.config,
-        forge_dir=py_recipe.recipe,
-    )
-    # this configuration should be run
-    assert py_recipe.config["circle"]["enabled"]
-    matrix_dir = os.path.join(py_recipe.recipe, ".ci_support")
-    assert os.path.isdir(matrix_dir)
-    # single matrix entry - readme is generated later in main function
-    assert len(os.listdir(matrix_dir)) == 2
 
 
 def test_py_matrix_on_github(py_recipe, jinja_env):
@@ -229,6 +92,27 @@ def test_py_matrix_on_github(py_recipe, jinja_env):
     assert len([fn for fn in os.listdir(matrix_dir) if fn.startswith("linux_64_")]) == 2
     assert os.path.exists(
         os.path.join(py_recipe.recipe, ".github", "workflows", "conda-build.yml")
+    )
+
+
+def test_channel_sources_not_used_in_ci_support_filename(
+    recipe_migration_with_channel_sources, jinja_env
+):
+    recipe_migration_with_channel_sources.config["provider"]["linux"] = "github_actions"
+    configure_feedstock.render_github_actions(
+        jinja_env=jinja_env,
+        forge_config=recipe_migration_with_channel_sources.config,
+        forge_dir=recipe_migration_with_channel_sources.recipe,
+    )
+
+    matrix_dir = Path(recipe_migration_with_channel_sources.recipe, ".ci_support")
+    config_files = sorted(matrix_dir.glob("linux_64_*.yaml"))
+    assert config_files
+    assert all("channel_sources" not in path.name for path in config_files)
+    assert all(
+        yaml.safe_load(path.read_text())["channel_sources"]
+        == ["conda-forge", "conda-forge/label/python_rc"]
+        for path in config_files
     )
 
 
@@ -281,8 +165,6 @@ def test_stdlib_on_default(stdlib_recipe, jinja_env, request):
         osx_content = "".join(osx_lines)
     assert re.match(r"(?s).*c_stdlib:\s*- macosx_deployment_target", osx_content)
     assert re.match(r"(?s).*c_stdlib_version:\s*- ['\"]?10\.9", osx_content)
-    # ensure MACOSX_DEPLOYMENT_TARGET _also_ gets set to the same value
-    assert re.match(r"(?s).*MACOSX_DEPLOYMENT_TARGET:\s*- ['\"]?10\.9", osx_content)
     with open(os.path.join(matrix_dir, "win_64_.yaml")) as f:
         win_lines = f.readlines()
         win_content = "".join(win_lines)
@@ -314,10 +196,8 @@ def test_stdlib_deployment_target(
     with open(os.path.join(matrix_dir, "osx_64_.yaml")) as f:
         lines = f.readlines()
         content = "".join(lines)
-    # ensure both MACOSX_DEPLOYMENT_TARGET and c_stdlib_version match
-    # the maximum of either, c.f. stdlib_deployment_target_recipe fixture
+    # ensure c_stdlib_version matches config from stdlib_deployment_target_recipe fixture
     assert re.match(r"(?s).*c_stdlib_version:\s*- ['\"]?10\.14", content)
-    assert re.match(r"(?s).*MACOSX_DEPLOYMENT_TARGET:\s*- ['\"]?10\.14", content)
     # MACOSX_SDK_VERSION gets updated as well if it's below the other two
     assert re.match(r"(?s).*MACOSX_SDK_VERSION:\s*- ['\"]?10\.14", content)
 
@@ -499,52 +379,6 @@ def test_upload_on_branch_github_actions(upload_on_branch_recipe, jinja_env):
     assert r"%GITHUB_REF_NAME%" in build_script_win
 
 
-def test_upload_on_branch_appveyor(upload_on_branch_recipe, jinja_env):
-    upload_on_branch_recipe.config["provider"]["win"] = "appveyor"
-    configure_feedstock.render_appveyor(
-        jinja_env=jinja_env,
-        forge_config=upload_on_branch_recipe.config,
-        forge_dir=upload_on_branch_recipe.recipe,
-    )
-    # Check that the parameter is in the configuration.
-    assert "upload_on_branch" in upload_on_branch_recipe.config
-    assert upload_on_branch_recipe.config["upload_on_branch"] == "foo-branch"
-
-    # Check that the parameter is in the generated file.
-    with open(os.path.join(upload_on_branch_recipe.recipe, ".appveyor.yml")) as fp:
-        content = yaml.safe_load(fp)
-    assert "%APPVEYOR_REPO_BRANCH%" in content["deploy_script"][0]
-    assert "UPLOAD_ON_BRANCH=foo-branch" in content["deploy_script"][-2]
-
-
-def test_circle_with_yum_reqs(py_recipe, jinja_env):
-    with open(
-        os.path.join(py_recipe.recipe, "recipe", "yum_requirements.txt"), "w"
-    ) as f:
-        f.write("nano\n")
-    configure_feedstock.render_circle(
-        jinja_env=jinja_env,
-        forge_config=py_recipe.config,
-        forge_dir=py_recipe.recipe,
-    )
-
-
-@pytest.mark.legacy_circle
-def test_circle_with_empty_yum_reqs_raises(py_recipe, jinja_env):
-    py_recipe.config["provider"]["linux"] = "circle"
-
-    with open(
-        os.path.join(py_recipe.recipe, "recipe", "yum_requirements.txt"), "w"
-    ) as f:
-        f.write("# effectively empty")
-    with pytest.raises(ValueError):
-        configure_feedstock.render_circle(
-            jinja_env=jinja_env,
-            forge_config=py_recipe.config,
-            forge_dir=py_recipe.recipe,
-        )
-
-
 def test_azure_with_empty_yum_reqs_raises(py_recipe, jinja_env):
     py_recipe.config["provider"]["linux"] = "azure"
     with open(
@@ -573,85 +407,6 @@ def test_github_actions_with_empty_yum_reqs_raises(py_recipe, jinja_env):
         )
 
 
-@pytest.mark.legacy_circle
-@pytest.mark.legacy_travis
-def test_circle_osx(py_recipe, jinja_env):
-    # Set legacy providers
-    py_recipe.config["provider"]["osx"] = "travis"
-    py_recipe.config["provider"]["linux"] = "circle"
-
-    forge_dir = py_recipe.recipe
-    travis_yml_file = os.path.join(forge_dir, ".travis.yml")
-    circle_osx_file = os.path.join(forge_dir, ".scripts", "run_osx_build.sh")
-    circle_linux_file = os.path.join(forge_dir, ".scripts", "run_docker_build.sh")
-    circle_config_file = os.path.join(forge_dir, ".circleci", "config.yml")
-
-    configure_feedstock.clear_scripts(forge_dir)
-    configure_feedstock.render_circle(
-        jinja_env=jinja_env, forge_config=py_recipe.config, forge_dir=forge_dir
-    )
-    assert not os.path.exists(circle_osx_file)
-    assert os.path.exists(circle_linux_file)
-    assert os.path.exists(circle_config_file)
-    configure_feedstock.render_travis(
-        jinja_env=jinja_env, forge_config=py_recipe.config, forge_dir=forge_dir
-    )
-    assert os.path.exists(travis_yml_file)
-
-    configure_feedstock.clear_scripts(forge_dir)
-    config = copy.deepcopy(py_recipe.config)
-    config["provider"]["osx"] = "circle"
-    configure_feedstock.render_circle(
-        jinja_env=jinja_env, forge_config=config, forge_dir=forge_dir
-    )
-    assert os.path.exists(circle_osx_file)
-    assert os.path.exists(circle_linux_file)
-    assert os.path.exists(circle_config_file)
-    configure_feedstock.render_travis(
-        jinja_env=jinja_env, forge_config=config, forge_dir=forge_dir
-    )
-    assert not os.path.exists(travis_yml_file)
-
-    configure_feedstock.clear_scripts(forge_dir)
-    config = copy.deepcopy(py_recipe.config)
-    config["provider"]["linux"] = "dummy"
-    config["provider"]["osx"] = "circle"
-    configure_feedstock.render_circle(
-        jinja_env=jinja_env, forge_config=config, forge_dir=forge_dir
-    )
-    assert os.path.exists(circle_osx_file)
-    assert not os.path.exists(circle_linux_file)
-    assert os.path.exists(circle_config_file)
-
-
-def test_circle_skipped(linux_skipped_recipe, jinja_env):
-    forge_dir = linux_skipped_recipe.recipe
-    circle_osx_file = os.path.join(forge_dir, ".scripts", "run_osx_build.sh")
-    circle_linux_file = os.path.join(forge_dir, ".scripts", "run_docker_build.sh")
-    circle_config_file = os.path.join(forge_dir, ".circleci", "config.yml")
-
-    config = copy.deepcopy(linux_skipped_recipe.config)
-    configure_feedstock.copy_feedstock_content(config, forge_dir)
-    configure_feedstock.render_circle(
-        jinja_env=jinja_env,
-        forge_config=linux_skipped_recipe.config,
-        forge_dir=forge_dir,
-    )
-    assert not os.path.exists(circle_osx_file)
-    assert not os.path.exists(circle_linux_file)
-    assert os.path.exists(circle_config_file)
-
-    config["provider"]["osx"] = "circle"
-
-    configure_feedstock.copy_feedstock_content(config, forge_dir)
-    configure_feedstock.render_circle(
-        jinja_env=jinja_env, forge_config=config, forge_dir=forge_dir
-    )
-    assert os.path.exists(circle_osx_file)
-    assert not os.path.exists(circle_linux_file)
-    assert os.path.exists(circle_config_file)
-
-
 def test_render_with_all_skipped_generates_readme(skipped_recipe, jinja_env):
     configure_feedstock.render_readme(
         jinja_env=jinja_env,
@@ -663,25 +418,6 @@ def test_render_with_all_skipped_generates_readme(skipped_recipe, jinja_env):
     with open(readme_path, "rb") as readme_file:
         content = readme_file.read()
     assert b"skip-test-meta" in content
-
-
-def test_render_windows_with_skipped_python(python_skipped_recipe, jinja_env):
-    config = python_skipped_recipe.config
-    config["provider"]["win"] = "appveyor"
-    config["exclusive_config_file"] = os.path.join(
-        python_skipped_recipe.recipe, "recipe", "long_config.yaml"
-    )
-    configure_feedstock.render_appveyor(
-        jinja_env=jinja_env,
-        forge_config=config,
-        forge_dir=python_skipped_recipe.recipe,
-    )
-    # this configuration should be enabled
-    assert python_skipped_recipe.config["appveyor"]["enabled"]
-
-    matrix_dir = os.path.join(python_skipped_recipe.recipe, ".ci_support")
-    # matrix has 2.7, 3.5, 3.6, but 3.6 is skipped.  Should be 2 entries.
-    assert len(os.listdir(matrix_dir)) == 2
 
 
 def test_readme_has_terminating_newline(noarch_recipe, jinja_env):
@@ -747,36 +483,18 @@ def test_secrets(py_recipe, jinja_env):
                 for step in config["steps"]
             )
 
-    py_recipe.config["provider"]["linux_aarch64"] = "drone"
-    configure_feedstock.render_drone(
-        jinja_env=jinja_env,
-        forge_config=py_recipe.config,
-        forge_dir=py_recipe.recipe,
-    )
-
-    with open(os.path.join(py_recipe.recipe, ".drone.yml")) as fo:
-        config = list(yaml.safe_load_all(fo))[-1]
-        assert any(
-            step.get("environment", {})
-            .get("BINSTAR_TOKEN", {})
-            .get("from_secret", None)
-            == "BINSTAR_TOKEN"
-            for step in config["steps"]
-        )
-
 
 @pytest.mark.parametrize("store_artifacts", ["false", "true"])
-@pytest.mark.parametrize("provider", ["azure", "github_actions", "drone", "travis"])
+@pytest.mark.parametrize("provider", ["azure", "github_actions"])
 def test_exec_bits_and_content(py_recipe, jinja_env, provider, store_artifacts):
     recipe_dir = py_recipe.recipe
     forge_yml = Path(recipe_dir, "conda-forge.yml")
     with open(forge_yml, "a") as f:
         f.write(textwrap.dedent(f"""\
             provider:
-              # travis intentionally not allowed for linux_64
               linux_aarch64: {provider}
-              osx_64: {provider if provider not in ["drone", "travis"] else "default"}
-              win_64: {provider if provider not in ["drone", "travis"] else "default"}
+              osx_64: {provider}
+              win_64: {provider}
             workflow_settings:
               store_build_artifacts: {store_artifacts}
         """))
@@ -1198,6 +916,13 @@ def test_conda_build_tools(config_yaml: ConfigYAML, caplog):
     )  # superseded by conda_build_tool=mambabuild
 
     assert cfg["conda_build_tool"] == config_yaml.type
+    # without a pin, pixi may solve the build environment for an old Python
+    # that the newest conda-forge-ci-setup has no build for
+    assert "python=3.14" in cfg["conda_build_tool_deps"].split()
+    build_tool_deps = configure_feedstock._sanitize_build_tool_deps_as_dict(
+        config_yaml.workdir, cfg
+    )
+    assert build_tool_deps["python"] == "3.14.*"
 
     # legacy compatibility config
     with open(os.path.join(config_yaml.workdir, "conda-forge.yml")) as fp:
@@ -2888,6 +2613,7 @@ def test_store_build_artifacts_gha_and_azure_conditions(py_recipe, jinja_env):
         "blacksmith-8vcpu-windows-2025",
         "windows-2022",
         "windows-2025",
+        "windows-2025-vs2026",
         "namespace-profile-16cpu-on-win-64",
     ],
 )
@@ -3074,8 +2800,16 @@ def test_tools_build_paths_azure_old_vars(py_recipe, jinja_env):
             for entry in matrix.values()
         } == expected_values
 
-        assert "MINIFORGE_HOME" not in workflow["jobs"][0]["variables"]
-        assert "CONDA_BLD_PATH" not in workflow["jobs"][0]["variables"]
+        assert not any(
+            "MINIFORGE_HOME" == vd["name"]
+            for vd in workflow["jobs"][0]["variables"]
+            if "name" in vd
+        )
+        assert not any(
+            "CONDA_BLD_PATH" == vd["name"]
+            for vd in workflow["jobs"][0]["variables"]
+            if "name" in vd
+        )
 
 
 def test_tools_build_paths_azure_old_and_new_vars(py_recipe, jinja_env, caplog):
@@ -3143,8 +2877,16 @@ def test_tools_build_paths_azure_old_and_new_vars(py_recipe, jinja_env, caplog):
             for entry in matrix.values()
         } == expected_values
 
-        assert "MINIFORGE_HOME" not in workflow["jobs"][0]["variables"]
-        assert "CONDA_BLD_PATH" not in workflow["jobs"][0]["variables"]
+        assert not any(
+            "MINIFORGE_HOME" == vd["name"]
+            for vd in workflow["jobs"][0]["variables"]
+            if "name" in vd
+        )
+        assert not any(
+            "CONDA_BLD_PATH" == vd["name"]
+            for vd in workflow["jobs"][0]["variables"]
+            if "name" in vd
+        )
 
 
 def test_tools_build_paths_gha_override_tools_dir(py_recipe, jinja_env):
@@ -3768,3 +3510,348 @@ def test_channel_priority_passed_to_rattler_build_only(py_recipe, jinja_env):
             "conda-build reads channel_priority from conda-forge.yml itself; "
             "conda-smithy must not add a redundant --channel-priority flag"
         )
+
+
+def test_get_migrations_in_dir_timestamp_formats(tmp_path):
+    """The same instant is the same migration, however it is written."""
+    for name, ts in [
+        ("epoch", "1790912420"),
+        ("zulu", "2026-10-02T03:40:20Z"),
+        ("offset", "2026-10-01T23:40:20-04:00"),
+    ]:
+        d = tmp_path / name
+        d.mkdir()
+        (d / "zlib.yaml").write_text(f"migrator_ts: {ts}\nzlib:\n  - 1001\n")
+
+    keys = [
+        set(configure_feedstock.get_migrations_in_dir(str(tmp_path / name)))
+        for name in ("epoch", "zulu", "offset")
+    ]
+    assert keys[0] == keys[1] == keys[2] == {("zlib.yaml", 1790912420.0)}
+
+
+@pytest.mark.parametrize("override", [False, True])
+@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("legacy_pool", [False, True])
+def test_vm_image_azure(
+    py_recipe, jinja_env, override: bool, legacy: bool, legacy_pool: bool
+):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent("""\
+            provider:
+              linux_64: azure
+              linux_aarch64: azure
+              osx_64: azure
+              osx_arm64: azure
+              win_64: azure
+        """))
+        if legacy or legacy_pool:
+            f.write(textwrap.dedent(f"""\
+                azure:
+                  settings_linux:
+                    pool:
+                      {'name: linux_pool' if legacy_pool else ''}
+                      {'vmImage: ubuntu-24.04' if legacy else ''}
+                  settings_win:
+                    pool:
+                      {'name: win_pool' if legacy_pool else ''}
+                      {'vmImage: windows-2025' if legacy else ''}
+                  settings_osx:
+                    pool:
+                      {'name: osx_pool' if legacy_pool else ''}
+                      {'vmImage: macOS-26' if legacy else ''}
+            """))
+        if override:
+            f.write(textwrap.dedent("""\
+                workflow_settings:
+                  vm_image:
+                    - os: linux
+                      value: ubuntu-22.04
+                    - os: win
+                      value: windows-latest
+                    - platform: osx_64
+                      value: macOS-14
+                    - platform: osx_arm64
+                      value: macOS-26-arm64
+            """))
+
+    config = configure_feedstock._load_forge_config(
+        forge_dir, "recipe/default_config.yaml"
+    )
+    configure_feedstock.render_azure(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    # defaults
+    linux_image = "ubuntu-latest"
+    osx_64_image = "macOS-15"
+    osx_arm64_image = "macOS-15-arm64"
+    win_image = "windows-2022"
+
+    # legacy settings override the defaults
+    if legacy:
+        linux_image = "ubuntu-24.04"
+        osx_64_image = "macOS-26"
+        # TODO: this is the original behavior; do we want to change it?
+        osx_arm64_image = "macOS-26"
+        win_image = "windows-2025"
+
+    # workflow_settings override legacy
+    if override:
+        linux_image = "ubuntu-22.04"
+        osx_64_image = "macOS-14"
+        osx_arm64_image = "macOS-26-arm64"
+        win_image = "windows-latest"
+
+    expected_values = {
+        "linux": {
+            "linux_64": linux_image,
+            "linux_aarch64": linux_image,
+        },
+        "osx": {
+            "osx_64": osx_64_image,
+            "osx_arm64": osx_arm64_image,
+        },
+        "win": {
+            "win_64": win_image,
+        },
+    }
+
+    for os_name, expected in expected_values.items():
+        workflow_yml = Path(
+            forge_dir, ".azure-pipelines", f"azure-pipelines-{os_name}.yml"
+        )
+        with workflow_yml.open() as f:
+            workflow = yaml.safe_load(f)
+
+        if legacy_pool:
+            if legacy:
+                # if pool.name is passed explictly, we copy pool as-is
+                assert workflow["jobs"][0]["pool"]["vmImage"] is not None
+            else:
+                assert "vmImage" not in workflow["jobs"][0]["pool"]
+        else:
+            assert workflow["jobs"][0]["pool"]["vmImage"] == "$(vm_image)"
+        matrix = workflow["jobs"][0]["strategy"]["matrix"]
+        images = {
+            "_".join(k.split("_", 2)[:2]): v["vm_image"] for k, v in matrix.items()
+        }
+        assert images == expected
+
+
+@pytest.mark.parametrize("override", [False, True])
+@pytest.mark.parametrize("label", [None, "default", "hosted", "something-else"])
+def test_vm_image_gha(py_recipe, jinja_env, override: bool, label: str | None):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+    config_yml = Path(forge_dir, "recipe/default_config.yaml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent("""\
+            provider:
+              linux_64: github_actions
+              osx_arm64: github_actions
+              win_64: github_actions
+        """))
+        if override:
+            f.write(textwrap.dedent("""\
+                workflow_settings:
+                  vm_image:
+                    - os: linux
+                      value: ubuntu-22.04
+                    - os: win
+                      value: windows-latest
+                    - os: osx
+                      value: macos-14
+            """))
+
+    if label:
+        with open(config_yml, "w") as f:
+            f.write(textwrap.dedent(f"""\
+                github_actions_labels:
+                  - {label}
+            """))
+
+    config = configure_feedstock._load_forge_config(
+        forge_dir, "recipe/default_config.yaml"
+    )
+    configure_feedstock.render_github_actions(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    conda_build_yml = Path(forge_dir, ".github/workflows/conda-build.yml")
+    with conda_build_yml.open() as f:
+        workflow = yaml.safe_load(f)
+
+    expected = {
+        "linux_64": ["ubuntu-latest"],
+        "osx_arm64": ["macos-15"],
+        "win_64": ["windows-2022"],
+    }
+    if override:
+        expected = {
+            "linux_64": ["ubuntu-22.04"],
+            "osx_arm64": ["macos-14"],
+            "win_64": ["windows-latest"],
+        }
+    # custom label overrides vm_image
+    if label not in (None, "default", "hosted"):
+        expected = {k: ["something-else"] for k in expected}
+
+    matrix = workflow["jobs"]["build"]["strategy"]["matrix"]["include"]
+    assert {
+        "_".join(v["CONFIG"].split("_", 2)[:2]): v["runs_on"] for v in matrix
+    } == expected
+
+
+@pytest.mark.parametrize(
+    ("main", "wt_name"),
+    [
+        ("foo-feedstock", "some-branch"),
+        ("foo-feedstock", "fix-feedstock"),
+        ("foo-feedstock.git", "some-branch"),
+        ("foo-feedstock/.bare", "some-branch"),
+        ("cache.git", "foo-feedstock"),
+    ],
+)
+def test_repo_name_from_linked_worktree(tmp_path, main, wt_name):
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+    src = tmp_path / "src"
+    subprocess.run([*git, "init", "-q", src], check=True)
+    subprocess.run(
+        [*git, "-C", src, "commit", "-q", "--allow-empty", "-m", "x"], check=True
+    )
+    main_path = tmp_path / main
+    bare = main.endswith((".git", "/.bare"))
+    main_path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [*git, "clone", "-q", *(["--bare"] if bare else []), src, main_path],
+        check=True,
+    )
+    git_dir = main_path if bare else main_path / ".git"
+    worktree = tmp_path / wt_name
+    subprocess.run(
+        [*git, f"--git-dir={git_dir}", "worktree", "add", "-q", "-b", "wt", worktree],
+        check=True,
+    )
+    (worktree / "conda-forge.yml").touch()
+
+    config = configure_feedstock._load_forge_config(str(worktree), None)
+    assert config["github"]["repo_name"] == "foo-feedstock"
+
+    # A plain feedstock copy (without .git) inside a linked worktree must not
+    # inherit the parent worktree's repository name.
+    nested_copy = worktree / "tmp" / "bar-feedstock"
+    nested_copy.mkdir(parents=True)
+    (nested_copy / "conda-forge.yml").touch()
+    nested_config = configure_feedstock._load_forge_config(str(nested_copy), None)
+    assert nested_config["github"]["repo_name"] == "bar-feedstock"
+
+
+def test_readme_repo_name_webservices_and_worktree(
+    tmp_path_factory, noarch_recipe, jinja_env
+):
+    """Ensure README repo links stay accurate both in webservices-style fresh git
+    copies (no remotes, standalone git init) and in linked git worktrees."""
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+    src_dir = Path(noarch_recipe.recipe)
+    work_root = tmp_path_factory.mktemp("ws")
+
+    # Simulate conda-forge-feedstock-ops container rerender: copy feedstock files
+    # without .git into <tmpdir>/<repo>-feedstock and run `git init -b main .`
+    ws_dir = work_root / "custom-name-feedstock"
+    shutil.copytree(src_dir, ws_dir, ignore=shutil.ignore_patterns(".git", "prof"))
+    subprocess.run([*git, "-C", ws_dir, "init", "-q", "-b", "main", "."], check=True)
+    subprocess.run([*git, "-C", ws_dir, "add", "."], check=True)
+    subprocess.run([*git, "-C", ws_dir, "commit", "-q", "-m", "initial"], check=True)
+
+    ws_cfg = configure_feedstock._load_forge_config(
+        str(ws_dir), str(ws_dir / "recipe" / "default_config.yaml")
+    )
+    assert ws_cfg["github"]["repo_name"] == "custom-name-feedstock"
+    ws_cfg["azure"]["build_id"] = 1
+    configure_feedstock.render_readme(
+        jinja_env=jinja_env, forge_config=ws_cfg, forge_dir=str(ws_dir)
+    )
+    ws_readme = (ws_dir / "README.md").read_text(encoding="utf-8")
+    assert "https://github.com/conda-forge/custom-name-feedstock/" in ws_readme
+
+    # Linked worktree created from that feedstock must render the same repo_name
+    wt_dir = work_root / "wt-branch"
+    subprocess.run(
+        [*git, "-C", ws_dir, "worktree", "add", "-q", "-b", "wt", wt_dir],
+        check=True,
+    )
+    wt_cfg = configure_feedstock._load_forge_config(
+        str(wt_dir), str(wt_dir / "recipe" / "default_config.yaml")
+    )
+    assert wt_cfg["github"]["repo_name"] == "custom-name-feedstock"
+    wt_cfg["azure"]["build_id"] = 1
+    configure_feedstock.render_readme(
+        jinja_env=jinja_env, forge_config=wt_cfg, forge_dir=str(wt_dir)
+    )
+    wt_readme = (wt_dir / "README.md").read_text(encoding="utf-8")
+    assert "https://github.com/conda-forge/custom-name-feedstock/" in wt_readme
+    assert "wt-branch" not in wt_readme
+
+
+def test_azure_variable_groups(py_recipe, jinja_env):
+    forge_dir = py_recipe.recipe
+    forge_yml = Path(forge_dir, "conda-forge.yml")
+
+    with open(forge_yml, "a") as f:
+        f.write(textwrap.dedent("""\
+            azure:
+              settings_win:
+                variable_groups:
+                  - blah-foo-bar
+                  - yak
+              settings_osx:
+                variables:
+                  BLAH: FOO
+                variable_groups:
+                  - dog
+            provider:
+              win_arm64: azure
+              win_64: azure
+              osx_64: azure
+              linux_64: azure
+        """))
+
+    config = configure_feedstock._load_forge_config(
+        forge_dir, "recipe/default_config.yaml"
+    )
+    configure_feedstock.render_azure(
+        jinja_env=jinja_env,
+        forge_config=config,
+        forge_dir=forge_dir,
+    )
+
+    expected = {
+        "win": [
+            {"name": "UPLOAD_TEMP", "value": "D:\\\\tmp"},
+            {"group": "blah-foo-bar"},
+            {"group": "yak"},
+        ],
+        "osx": [{"group": "dog"}, {"name": "BLAH", "value": "FOO"}],
+        "linux": [{"group": "anaconda-org"}],
+    }
+
+    for os_name, expected_values in expected.items():
+        workflow_yml = Path(
+            forge_dir, ".azure-pipelines", f"azure-pipelines-{os_name}.yml"
+        )
+        with workflow_yml.open() as f:
+            workflow = yaml.safe_load(f)
+
+        variables = workflow["jobs"][0]["variables"]
+        assert len(variables) == len(expected[os_name])
+        for v in expected[os_name]:
+            assert v in variables

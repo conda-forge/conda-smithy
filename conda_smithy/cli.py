@@ -4,7 +4,6 @@ import os
 import subprocess
 import sys
 import tempfile
-import time
 from textwrap import dedent
 from typing import Optional, Union
 
@@ -14,14 +13,11 @@ from rattler_build_conda_compat.render import MetaData as RattlerMetaData
 from rattler_build_conda_compat.utils import has_recipe as has_recipe_v1
 from ruamel.yaml import YAML
 
-import conda_smithy.cirun_utils
 from conda_smithy import __version__, configure_feedstock, feedstock_io
-from conda_smithy import lint_recipe as linter
 from conda_smithy.configure_feedstock import (
     _load_forge_config,
     get_cached_cfp_file_path,
 )
-from conda_smithy.deprecations import deprecated
 from conda_smithy.utils import (
     CONDA_BUILD,
     RATTLER_BUILD,
@@ -79,6 +75,28 @@ def generate_feedstock_content(
             merge_dict(_cfg, _cfg_feedstock)
         with feedstock_io.write_file(forge_yml) as fp:
             yaml.dump(_cfg_feedstock, fp)
+
+
+def _add_removed_ci_flags(subcommand_parser, removed_ci_names):
+    """Add the flags of removed CI providers, which have no effect and warn when used."""
+    from conda_smithy.deprecations import deprecated
+
+    addendum = "The CI provider was removed, and the flag has no effect. See #2627."
+    depr = subcommand_parser.add_argument_group("Deprecated flags without effect")
+    for ci in removed_ci_names:
+        depr.add_argument(
+            f"--without-{ci.lower()}",
+            action=deprecated.action(
+                "2026.11", "2027.2", argparse._StoreConstAction, addendum=addendum
+            ),
+            const=False,
+        )
+    depr.add_argument(
+        "--drone-endpoints",
+        action=deprecated.action(
+            "2026.11", "2027.2", argparse._AppendAction, addendum=addendum
+        ),
+    )
 
 
 class Subcommand:
@@ -220,16 +238,18 @@ class RegisterCI(Subcommand):
     subcommand = "register-ci"
     ci_names = (
         "Azure",
+        "Webservice",
+        "Cirun",
+        "Blacksmith",
+        "Namespace",
+        "Depot",
+    )
+    removed_ci_names = (
         "Travis",
         "Circle",
         "Appveyor",
         "Drone",
-        "Webservice",
-        "Cirun",
         "Cirrus-Runners",
-        "Blacksmith",
-        "Namespace",
-        "Depot",
     )
 
     def __init__(self, parser):
@@ -289,11 +309,6 @@ class RegisterCI(Subcommand):
             help="If set, no anaconda token will be registered with the CI providers.",
         )
         scp.add_argument(
-            "--drone-endpoints",
-            action="append",
-            help="drone server URL to register this repo. multiple values allowed",
-        )
-        scp.add_argument(
             "--cirun-teams",
             default=[],
             action="append",
@@ -327,6 +342,8 @@ class RegisterCI(Subcommand):
             help="Revoke access to the configured CI services. "
             "Only available for Cirun, Namespace and Blacksmith for now",
         )
+
+        _add_removed_ci_flags(scp, self.removed_ci_names)
 
     def __call__(self, args):
         from conda_smithy import ci_register
@@ -362,9 +379,6 @@ class RegisterCI(Subcommand):
         if args.remove and any(
             [
                 args.azure,
-                args.circle,
-                args.appveyor,
-                args.drone,
                 args.webservice,
                 args.anaconda_token,
             ]
@@ -378,31 +392,6 @@ class RegisterCI(Subcommand):
                 "`upload_packages: False` per provider field in"
                 "conda-forge.yml to disable package uploads."
             )
-        if args.travis:
-            deprecated.topic(
-                "2026.8", "2026.10", addendum="Travis CI is deprecated. See #2627."
-            )
-            # Assume that the user has enabled travis-ci.com service
-            # user-wide or org-wide for all repos
-            # ci_register.add_project_to_travis(owner, repo)
-            time.sleep(1)
-            ci_register.travis_configure(owner, repo)
-            if args.anaconda_token:
-                ci_register.add_token_to_travis(owner, repo)
-            # Assume that the user has enabled travis-ci.com service
-            # user-wide or org-wide for all repos
-            # ci_register.travis_cleanup(owner, repo)
-        else:
-            print("Travis registration disabled.")
-        if args.circle:
-            deprecated.topic(
-                "2026.8", "2026.10", addendum="Circle CI is deprecated. See #2627."
-            )
-            ci_register.add_project_to_circle(owner, repo)
-            if args.anaconda_token:
-                ci_register.add_token_to_circle(owner, repo)
-        else:
-            print("Circle registration disabled.")
         if args.azure:
             from conda_smithy import azure_ci_utils
 
@@ -415,41 +404,12 @@ class RegisterCI(Subcommand):
             ci_register.add_project_to_azure(owner, repo)
         else:
             print("Azure registration disabled.")
-        if args.appveyor:
-            deprecated.topic(
-                "2026.8", "2026.10", addendum="Appveyor CI is deprecated. See #2627."
-            )
-            ci_register.add_project_to_appveyor(owner, repo)
-            if args.anaconda_token:
-                ci_register.appveyor_encrypt_binstar_token(
-                    args.feedstock_config, owner, repo
-                )
-            ci_register.appveyor_configure(owner, repo)
-        else:
-            print("Appveyor registration disabled.")
-
-        if args.drone:
-            deprecated.topic(
-                "2026.8", "2026.10", addendum="Drone CI is deprecated. See #2627."
-            )
-            from conda_smithy.ci_register import drone_default_endpoint
-
-            drone_endpoints = args.drone_endpoints
-            if drone_endpoints is None:
-                drone_endpoints = [drone_default_endpoint]
-            for drone_endpoint in drone_endpoints:
-                ci_register.add_project_to_drone(
-                    owner, repo, drone_endpoint=drone_endpoint
-                )
-                if args.anaconda_token:
-                    ci_register.add_token_to_drone(
-                        owner, repo, drone_endpoint=drone_endpoint
-                    )
-        else:
-            print("Drone registration disabled.")
 
         if args.cirun:
             print("Cirun Registration")
+            # imported here: it pulls in the GitHub client, which a rerender never needs
+            import conda_smithy.cirun_utils
+
             if args.remove:
                 if args.cirun_resources:
                     to_remove = args.cirun_resources
@@ -475,13 +435,6 @@ class RegisterCI(Subcommand):
                 )
         else:
             print("Cirun registration disabled.")
-
-        if args.cirrus_runners:
-            deprecated.topic(
-                "2026.8",
-                "2026.10",
-                addendum="Cirrus Runners CI is deprecated. See #2627.",
-            )
 
         if args.blacksmith:
             if args.remove:
@@ -683,6 +636,8 @@ class RecipeLint(Subcommand):
         scp.add_argument("recipe_directory", default=[os.getcwd()], nargs="*")
 
     def __call__(self, args):
+        from conda_smithy import lint_recipe as linter
+
         all_good = True
         for recipe in args.recipe_directory:
             lints, hints = linter.main(
@@ -807,9 +762,6 @@ class GenerateFeedstockToken(Subcommand):
     subcommand = "generate-feedstock-token"
     ci_names = (
         "Azure",
-        "Travis",
-        "Circle",
-        "Drone",
         "Github-Actions",
     )
 
@@ -868,10 +820,12 @@ class RegisterFeedstockToken(Subcommand):
     subcommand = "register-feedstock-token"
     ci_names = (
         "Azure",
+        "Github-Actions",
+    )
+    removed_ci_names = (
         "Travis",
         "Circle",
         "Drone",
-        "Github-Actions",
     )
 
     def __init__(self, parser):
@@ -946,30 +900,19 @@ class RegisterFeedstockToken(Subcommand):
             help="If set, none of the CI providers are registered and need to be enabled individually.",
         )
 
-        scp.add_argument(
-            "--drone-endpoints",
-            action="append",
-            help="drone server URL to register this repo. multiple values allowed",
-        )
+        _add_removed_ci_flags(scp, self.removed_ci_names)
 
     def __call__(self, args):
-        from conda_smithy.ci_register import drone_default_endpoint
         from conda_smithy.feedstock_tokens import (
             register_feedstock_token,
             register_feedstock_token_with_providers,
         )
 
-        drone_endpoints = args.drone_endpoints
-        if drone_endpoints is None:
-            drone_endpoints = [drone_default_endpoint]
-
         owner = args.user or args.organization
         repo = os.path.basename(os.path.abspath(args.feedstock_directory))
 
         if args.token_repo is None:
-            token_repo = (
-                f"https://${{GITHUB_TOKEN}}@github.com/{owner}/feedstock-tokens"
-            )
+            token_repo = f"https://x-access-token:${{GITHUB_TOKEN}}@github.com/{owner}/feedstock-tokens"
         else:
             token_repo = args.token_repo
 
@@ -984,12 +927,8 @@ class RegisterFeedstockToken(Subcommand):
         register_feedstock_token_with_providers(
             owner,
             repo,
-            drone=args.drone,
-            circle=args.circle,
-            travis=args.travis,
             azure=args.azure,
             github_actions=args.github_actions,
-            drone_endpoints=drone_endpoints,
             unique_token_per_provider=args.unique_token_per_provider,
         )
 
@@ -1030,11 +969,13 @@ class UpdateAnacondaToken(Subcommand):
     ]
     ci_names = (
         "Azure",
+        "Github-Actions",
+    )
+    removed_ci_names = (
         "Travis",
         "Circle",
         "Drone",
         "Appveyor",
-        "Github-Actions",
     )
 
     def __init__(self, parser):
@@ -1093,11 +1034,8 @@ class UpdateAnacondaToken(Subcommand):
             action="store_false",
             help="If set, none of the CI providers are registered and need to be enabled individually.",
         )
-        scp.add_argument(
-            "--drone-endpoints",
-            action="append",
-            help="drone server URL to register this repo. multiple values allowed",
-        )
+
+        _add_removed_ci_flags(scp, self.removed_ci_names)
 
     def __call__(self, args):
         from conda_smithy.anaconda_token_rotation import rotate_anaconda_token
@@ -1111,11 +1049,6 @@ class UpdateAnacondaToken(Subcommand):
             )
 
         print("Updating the anaconda/binstar token. Can take up to ~30 seconds.")
-        from conda_smithy.ci_register import drone_default_endpoint
-
-        drone_endpoints = args.drone_endpoints
-        if drone_endpoints is None:
-            drone_endpoints = [drone_default_endpoint]
 
         for ci in self.ci_names:
             if getattr(args, ci.lower().replace("-", "_")) is None:
@@ -1126,28 +1059,15 @@ class UpdateAnacondaToken(Subcommand):
             owner,
             repo,
             args.feedstock_config,
-            drone=args.drone,
-            circle=args.circle,
-            travis=args.travis,
             azure=args.azure,
-            appveyor=args.appveyor,
             github_actions=args.github_actions,
             token_name=args.token_name,
-            drone_endpoints=drone_endpoints,
         )
 
         print(
             f"Successfully updated the anaconda/binstar token for "
             f"{args.feedstock_directory}!"
         )
-        if args.appveyor:
-            deprecated.topic(
-                "2026.8", "2026.10", addendum="Travis CI is deprecated. See #2627."
-            )
-            print(
-                "Appveyor tokens are stored in the repo so you must commit the "
-                "local changes and push them before the new token will be used!"
-            )
 
 
 if __name__ == "__main__":
