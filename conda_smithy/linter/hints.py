@@ -17,10 +17,10 @@ from conda_smithy.linter import messages as msg
 from conda_smithy.linter.messages.base import LinterMessage
 from conda_smithy.linter.utils import (
     VALID_PYTHON_BUILD_BACKENDS,
+    _get_all_test_requirements,
     _wrap_hint,
     find_local_config_file,
     flatten_v1_if_else,
-    get_all_test_requirements,
     get_global_pinning_python_min,
     get_version_independent,
     is_selector_line,
@@ -366,7 +366,7 @@ def _hint_noarch_python_use_python_min(
                 _hint_noarch_python_use_python_min_inner(
                     output_host_reqs or [],
                     output_run_reqs or [],
-                    get_all_test_requirements(output, [], recipe_version),
+                    _get_all_test_requirements(output, [], recipe_version),
                     output.get("build", {}).get("noarch"),
                     recipe_version,
                     output.get("package", {}).get("name", f"<output {output_num}"),
