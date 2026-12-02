@@ -2016,8 +2016,8 @@ def render_readme(jinja_env, forge_config, forge_dir, render_info=None):
                     os.path.join(ci_support_path, filename), encoding="utf-8"
                 ) as fh:
                     data = yaml.safe_load(fh)
-                    channel_targets.append(
-                        data.get("channel_targets", ["conda-forge main"])[0]
+                    channel_targets.extend(
+                        data.get("channel_targets", ["conda-forge main"])
                     )
 
     if not channel_targets:

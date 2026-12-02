@@ -1,4 +1,5 @@
-{%- set channel = channel_targets[0].split(" ") -%}
+{%- set channel_target = "conda-forge main" if "conda-forge main" in channel_targets else channel_targets[0] -%}
+{%- set channel = channel_target.split(" ") -%}
 {%- set channel_name = channel[0] -%}
 {%- set channel_label = channel[1] -%}
 {%- if channel_label == "main" -%}
