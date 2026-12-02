@@ -16,7 +16,7 @@
 
 **Fixed:**
 
-* Compare the Miniforge download in ``run_win_build.bat`` against ``MINIFORGE_SHA256`` instead of the installer file name, which made the hash check always fail.
+* Compare the Miniforge download in ``run_win_build.bat`` against ``MINIFORGE_SHA256`` instead of the installer file name, which made the hash check always fail. (#2768)
 
 **Security:**
 
