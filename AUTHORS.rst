@@ -4,8 +4,8 @@ Authors are sorted by number of commits.
 * Isuru Fernando
 * Matthew R. Becker
 * Jaime Rodríguez-Guerra
-* H. Vetinari
 * Michał Górny
+* H. Vetinari
 * nichmor
 * Christopher J. Wright
 * Anthony Scopatz
@@ -23,11 +23,11 @@ Authors are sorted by number of commits.
 * Hadrien Mary
 * shadow_walker
 * Michael Sarahan
-* Bastian Zimmermann
 * Chris Burr
+* Bastian Zimmermann
+* Pavel Zwerschke
 * Leo Fang
 * Ryan Volz
-* Pavel Zwerschke
 * Johnny Willemsen
 * Nicholas Bollweg
 * dependabot[bot]
@@ -115,8 +115,12 @@ Authors are sorted by number of commits.
 * Guillaume Fraux
 * Lucas Colley
 * Jakov Smolić
+* Filippo Luca Ferretti
 * Niklas Mertsch
+* pb01ka
 * Benjamin Bertrand
+* Atishay Jain
+* alokshresthadev
 * lorenz
 * Tom Augspurger
 * Ryan May
@@ -152,11 +156,9 @@ Authors are sorted by number of commits.
 * Andreas Poehlmann
 * James Myatt
 * Mikhail Ryazanov
-* Filippo Luca Ferretti
 * Christoph Deil
 * Hofer-Julian
 * Monson Shao
-* pb01ka
 * Ben Williams
 * Scott Wang
 * Sophia Castellarin
