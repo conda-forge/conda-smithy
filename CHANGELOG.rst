@@ -4,6 +4,74 @@ conda-smithy Change Log
 
 .. current developments
 
+v2026.12.2
+====================
+
+**Added:**
+
+* A new ``lint_recipe()`` interface that yields ``LintMessage`` instances with complete structured data rather than stringified messages. (#2747)
+* ``linter.skip`` now accepts ``lint_check_usage_of_whls`` to skip this check. (#2748)
+* A lint for a malformed v1 section. ``tests`` written as a mapping or holding a
+  bare string, a mapping in ``requirements`` that is not an ``if``/``then``
+  conditional, and an ``if`` with no ``then`` are now reported instead of being
+  read past silently. (#2708)
+
+**Changed:**
+
+* Import the GitHub, Cirun and linter modules only in the commands that use them, so ``conda smithy rerender`` starts faster. (#2751)
+* Build script no longer uses ``shyaml`` to get the Docker image, always using the shell tool path instead. (#2746)
+* Reuse the cached GitHub user ID instead of making a redundant API call. (#2741)
+
+**Deprecated:**
+
+* The ``--without-travis``, ``--without-circle``, ``--without-appveyor``,
+  ``--without-drone``, ``--without-cirrus-runners`` and ``--drone-endpoints`` flags of
+  ``register-ci``, ``register-feedstock-token`` and ``update-anaconda-token`` (where
+  present) have no effect since the removal of these CI providers, and now emit a
+  deprecation warning. They will be removed in 2027.2. (#2764)
+* The ``travis``, ``circle``, ``appveyor``, ``drone``, ``woodpecker`` and
+  ``idle_timeout_minutes`` settings in ``conda-forge.yml`` are now deprecated,
+  as they have no effect since the removal of these CI providers. The linter
+  will emit a hint for these if found. (#2765)
+* Calling individual linting and hinting functions directly. (#2590)
+* The ``lintify_meta_yaml()`` interface to linter. (#2747)
+
+**Removed:**
+
+* Removed the unused fast-finish code that fetched ``ff_ci_pr_build.py`` from
+  ``conda-forge-ci-setup-feedstock``. It was only used by the removed CI providers. (#2763)
+* Removed unnecessary ``shippable.yml`` from ``.gitattributes``. (#2762)
+
+**Fixed:**
+
+* Fixed Azure CI variable group handling so that it is specified by name in the YAML pipeline
+  definition instead of by ID in the Azure API. (#2761)
+* Compare the Miniforge download in ``run_win_build.bat`` against ``MINIFORGE_SHA256`` instead of the installer file name, which made the hash check always fail. (#2768)
+* Retry the pixi installer download in ``run_osx_build.sh`` and ``run_win_build.bat``, and the micromamba and Miniforge downloads in ``run_win_build.bat``, so a transient network error (e.g. a DNS failure for ``pixi.sh``) no longer fails the build. (#2767)
+* When rerendering from a linked git worktree, default ``github.repo_name`` to the
+  main repository's directory name instead of the worktree's. (#1240)
+* The linter no longer raises on those sections. It used to lose every other lint
+  for the recipe, so the author saw only that the linting service had failed. (#2708)
+* The v1 noarch selector lint no longer fires on a conditional whose selectors
+  all come from ``conda_build_config.yaml``. Those keys are variants rather than
+  platform selectors, and the v0 path has allowed them since #1843. (#2706)
+
+**Authors:**
+
+* Matthew R. Becker
+* Jaime Rodríguez-Guerra
+* Michał Górny
+* H. Vetinari
+* Mark Harfouche
+* Chris Burr
+* Pavel Zwerschke
+* Filippo Luca Ferretti
+* pb01ka
+* Atishay Jain
+* alokshresthadev
+
+
+
 v2026.11.6
 ====================
 
