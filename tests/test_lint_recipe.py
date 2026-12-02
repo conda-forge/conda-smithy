@@ -2038,81 +2038,64 @@ linter:
         assert not lints
 
     def test_maintainer_exists(self):
-        lints, _ = linter.lintify_meta_yaml(
-            {"extra": {"recipe-maintainers": ["support"]}}, conda_forge=True
+        assert any(
+            isinstance(x, msg.cf.MaintainerMissing) and x.maintainer == "support"
+            for x in linter.lint_recipe(
+                {"extra": {"recipe-maintainers": ["support"]}}, conda_forge=True
+            )
         )
-        expected_message = 'Recipe maintainer "support" does not exist'
-        self.assertIn(expected_message, lints)
 
-        lints, _ = linter.lintify_meta_yaml(
-            {"extra": {"recipe-maintainers": ["isuruf"]}}, conda_forge=True
+        assert not any(
+            isinstance(x, msg.cf.MaintainerMissing) and x.maintainer == "isuruf"
+            for x in linter.lint_recipe(
+                {"extra": {"recipe-maintainers": ["isuruf"]}}, conda_forge=True
+            )
         )
-        expected_message = 'Recipe maintainer "isuruf" does not exist'
-        self.assertNotIn(expected_message, lints)
 
-        lints, _ = linter.lintify_meta_yaml(
-            {"extra": {"recipe-maintainers": ["conda-forge"]}},
-            conda_forge=True,
+        assert any(
+            isinstance(x, msg.cf.MaintainerMissing) and x.maintainer == "conda-forge"
+            for x in linter.lint_recipe(
+                {"extra": {"recipe-maintainers": ["conda-forge"]}},
+                conda_forge=True,
+            )
         )
-        expected_message = 'Recipe maintainer "conda-forge" does not exist'
-        self.assertIn(expected_message, lints)
 
     def test_maintainer_exists_no_token(self):
         gh_token = os.environ.get("GH_TOKEN", None)
         try:
             if "GH_TOKEN" in os.environ:
                 del os.environ["GH_TOKEN"]
-
-            lints, _ = linter.lintify_meta_yaml(
-                {"extra": {"recipe-maintainers": ["support"]}},
-                conda_forge=True,
-            )
-            expected_message = 'Recipe maintainer "support" does not exist'
-            self.assertIn(expected_message, lints)
-
-            lints, _ = linter.lintify_meta_yaml(
-                {"extra": {"recipe-maintainers": ["isuruf"]}}, conda_forge=True
-            )
-            expected_message = 'Recipe maintainer "isuruf" does not exist'
-            self.assertNotIn(expected_message, lints)
-
-            lints, _ = linter.lintify_meta_yaml(
-                {"extra": {"recipe-maintainers": ["conda-forge"]}},
-                conda_forge=True,
-            )
-            expected_message = 'Recipe maintainer "conda-forge" does not exist'
-            self.assertIn(expected_message, lints)
+            self.test_maintainer_exists()
         finally:
             if gh_token is not None:
                 os.environ["GH_TOKEN"] = gh_token
 
     def test_maintainer_team_exists(self):
         if "GH_TOKEN" not in os.environ:
-            return  # skip if not present, test requires it
+            self.skipTest("GH_TOKEN required")  # skip if not present, test requires it
 
-        lints, _ = linter.lintify_meta_yaml(
-            {"extra": {"recipe-maintainers": ["conda-forge/blahblahblah-foobarblah"]}},
-            conda_forge=True,
+        assert any(
+            isinstance(x, msg.cf.MaintainerMissing)
+            and x.maintainer == "conda-forge/blahblahblah-foobarblah"
+            for x in linter.lint_recipe(
+                {
+                    "extra": {
+                        "recipe-maintainers": ["conda-forge/blahblahblah-foobarblah"]
+                    }
+                },
+                conda_forge=True,
+            )
         )
-        expected_message = 'Recipe maintainer team "conda-forge/blahblahblah-foobarblah" does not exist'
-        if "GH_TOKEN" in os.environ:
-            self.assertIn(expected_message, lints)
-        else:
-            self.assertNotIn(expected_message, lints)
 
-        lints, _ = linter.lintify_meta_yaml(
-            {"extra": {"recipe-maintainers": ["conda-forge/core"]}},
-            conda_forge=True,
+        assert not any(
+            isinstance(x, msg.cf.MaintainerMissing)
+            for x in linter.lint_recipe(
+                {"extra": {"recipe-maintainers": ["conda-forge/core"]}},
+                conda_forge=True,
+            )
         )
-        expected_message = 'Recipe maintainer team "conda-forge/Core" does not exist'
-        self.assertNotIn(expected_message, lints)
 
     def test_bad_subheader(self):
-        expected_message = (
-            "The {} section contained an unexpected "
-            "subsection name. {} is not a valid subsection"
-            " name."
-        )
         meta = {
             "build": {
                 "skip": "True",
@@ -2120,8 +2103,9 @@ linter:
                 "number": 0,
             }
         }
-        lints, hints = linter.lintify_meta_yaml(meta)
-        self.assertNotIn(expected_message.format("build", "ski"), lints)
+        assert not any(
+            isinstance(x, msg.r.UnexpectedSubsection) for x in linter.lint_recipe(meta)
+        )
 
         meta = {
             "build": {
@@ -2130,16 +2114,25 @@ linter:
                 "number": 0,
             }
         }
-        lints, hints = linter.lintify_meta_yaml(meta)
-        self.assertIn(expected_message.format("build", "ski"), lints)
+        assert any(
+            isinstance(x, msg.r.UnexpectedSubsection)
+            and x.section == "build"
+            and x.subsection == "ski"
+            for x in linter.lint_recipe(meta)
+        )
 
         meta = {"source": {"urll": "http://test"}}
-        lints, hints = linter.lintify_meta_yaml(meta)
-        self.assertIn(expected_message.format("source", "urll"), lints)
+        assert any(
+            isinstance(x, msg.r.UnexpectedSubsection)
+            and x.section == "source"
+            and x.subsection == "urll"
+            for x in linter.lint_recipe(meta)
+        )
 
         meta = {"source": [{"urll": "http://test"}, {"url": "https://test"}]}
-        lints, hints = linter.lintify_meta_yaml(meta)
-        self.assertIn(expected_message.format("source", "urll"), lints)
+        assert any(
+            isinstance(x, msg.r.UnexpectedSubsection) for x in linter.lint_recipe(meta)
+        )
 
     def test_outputs(self):
         meta = OrderedDict([["outputs", [{"name": "asd"}]]])
