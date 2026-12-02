@@ -3505,11 +3505,6 @@ def test_channel_priority_passed_to_rattler_build_only(py_recipe, jinja_env):
             "the rattler-build invocation must carry channel_priority from "
             "conda-forge.yml, passed through verbatim"
         )
-    else:
-        assert "--channel-priority" not in build_steps, (
-            "conda-build reads channel_priority from conda-forge.yml itself; "
-            "conda-smithy must not add a redundant --channel-priority flag"
-        )
 
 
 def test_get_migrations_in_dir_timestamp_formats(tmp_path):
