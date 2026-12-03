@@ -109,11 +109,11 @@ class AzureRunnerSettings(BaseModel):
 
     variable_groups: Optional[list[str]] = Field(
         default_factory=list,
-        description=(
-            "List of variable groups to use in Azure CI jobs. "
-            "If empty and the conda-forge azure project ID is being used, "
-            "then the value `anaconda-org` is automatically used.",
-        ),
+        description=cleandoc("""
+            List of variable groups to use in Azure CI jobs.
+            If empty and the conda-forge azure project ID is being used,
+            then the value `anaconda-org` is automatically used.
+        """),
     )
 
     # windows only
