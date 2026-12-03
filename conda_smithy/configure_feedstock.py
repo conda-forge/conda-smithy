@@ -2004,6 +2004,16 @@ def render_readme(jinja_env, forge_config, forge_dir, render_info=None):
     package_name = get_feedstock_name_from_meta(metas[0])
     package_about = get_feedstock_about_from_meta(metas[0])
 
+    # it would be nice to simply take the first entry of `channel_targets` from
+    # the recipe configuration (conda_build_config.yaml or variant.yaml), but we
+    # leave the parsing of selectors etc. to conda-build; this introduces some
+    # unfortunate platform-dependence, in the sense of which path gets returned
+    # first from `os.listdir` below, leading to issues like
+    #   * https://github.com/conda-forge/conda-smithy/issues/2670
+    #   * https://github.com/conda-forge/conda-smithy/issues/2296
+    # once `variant.yaml` becomes more wide-spread, we could transition to reading
+    # the first entry from that file, where available. In the meantime, in case
+    # there are only non-main labels, we choose the alphabetically first label.
     ci_support_path = os.path.join(forge_dir, ".ci_support")
     variants = []
     channel_targets = []
@@ -2023,6 +2033,13 @@ def render_readme(jinja_env, forge_config, forge_dir, render_info=None):
     if not channel_targets:
         # default to conda-forge if no channel_targets are specified (shouldn't happen)
         channel_targets = ["conda-forge main"]
+    else:
+        # deduplicate & sort channel_targets
+        channel_targets = sorted(list(set(channel_targets)))
+        # put main channel first (if it exists)
+        if "conda-forge main" in channel_targets:
+            channel_targets.remove("conda-forge main")
+            channel_targets = ["conda-forge main"] + channel_targets
 
     subpackages_metas = OrderedDict((meta.name(), meta) for meta in metas)
     subpackages_about = [(package_name, package_about)]
