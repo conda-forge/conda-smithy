@@ -103,7 +103,8 @@ def _get_section(
 def get_section(parent, name, lints, recipe_version: int = 0) -> dict:
     structured_lints = []
     ret = _get_section(parent, name, structured_lints, recipe_version)
-    lints.extend(x.as_string() for x in structured_lints)
+    for lint in structured_lints:
+        lints.append(lint.as_string())
     return ret
 
 
@@ -136,7 +137,8 @@ def _get_meta_section(
 def get_meta_section(parent, name, lints):
     structured_lints = []
     ret = _get_meta_section(parent, name, structured_lints)
-    lints.extend(x.as_string() for x in structured_lints)
+    for lint in structured_lints:
+        lints.append(lint.as_string())
     return ret
 
 
@@ -183,7 +185,8 @@ def _get_list_section(
 def get_list_section(parent, name, lints, allow_single=False):
     structured_lints = []
     ret = _get_list_section(parent, name, structured_lints, allow_single)
-    lints.extend(x.as_string() for x in structured_lints)
+    for lint in structured_lints:
+        lints.append(lint.as_string())
     return ret
 
 
