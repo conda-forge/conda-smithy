@@ -446,10 +446,11 @@ def test_readme_has_terminating_newline(noarch_recipe, jinja_env):
             "conda-forge",
             id="main-in-same-variant",
         ),
+        # for non-main channel_targets, the alphabetically first label is used
         pytest.param(
             [["conda-forge debug"], ["conda-forge testing"]],
             "conda-forge/label/debug",
-            id="labels-only",
+            id="non-main-only",
         ),
     ],
 )
@@ -465,13 +466,6 @@ def test_readme_channel(
             yaml.safe_dump({"channel_targets": targets}), encoding="utf-8"
         )
 
-    listdir = os.listdir
-
-    def listdir_in_variant_order(path="."):
-        return filenames if path == str(ci_support) else listdir(path)
-
-    monkeypatch.setattr(configure_feedstock.os, "listdir", listdir_in_variant_order)
-    noarch_recipe.config["azure"]["build_id"] = 17
     configure_feedstock.render_readme(
         jinja_env=jinja_env,
         forge_config=noarch_recipe.config,
