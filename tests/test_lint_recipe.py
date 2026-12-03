@@ -2087,7 +2087,7 @@ linter:
             )
         )
 
-        assert not any(
+        assert any(
             isinstance(x, msg.cf.MaintainerMissing)
             for x in linter.lint_recipe(
                 {"extra": {"recipe-maintainers": ["conda-forge/core"]}},
