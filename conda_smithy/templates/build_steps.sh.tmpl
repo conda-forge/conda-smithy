@@ -213,6 +213,7 @@ echo Building recipe
 #   - --clobber-file vs. none
 #   - none vs. --target-platform
 #   - --extra-meta a=b c=d vs. --extra-meta a=b --extra-meta c=d
+#   - channel_priority picked up via cf-ci-setup vs. --channel-priority
 {%- if conda_build_tool != "rattler-build" %}
 
 CONDA_SUBDIR="${BUILD_PLATFORM}" {{ BUILD_CMD }} \
@@ -233,6 +234,9 @@ CONDA_SUBDIR="${BUILD_PLATFORM}" {{ BUILD_CMD }} \
     --target-platform "${HOST_PLATFORM}" \
     --extra-meta flow_run_id="${flow_run_id:-}" \
     --extra-meta remote_url="${remote_url:-}" \
+    {%- if channel_priority %}
+    --channel-priority {{ channel_priority }} \
+    {%- endif %}
     --extra-meta sha="${sha:-}"
 
 {%- endif %}
