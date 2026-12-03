@@ -1929,7 +1929,7 @@ def azure_build_id_from_token(forge_config):
     This function allows the `build_id` to be retrieved when the Azure org is private.
     """
     # If it fails then we switch to a request using an Azure token.
-    from conda_smithy import azure_ci_utils
+    from conda_smithy import _azure_api_utils as azure_ci_utils
 
     config = azure_ci_utils.AzureConfig(
         org_or_user=forge_config["azure"]["user_or_org"],

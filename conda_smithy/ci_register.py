@@ -42,7 +42,7 @@ class LiveServerSession(requests.Session):
 
 
 def add_project_to_azure(user, project):
-    from conda_smithy import azure_ci_utils
+    from conda_smithy import _azure_api_utils as azure_ci_utils
 
     if azure_ci_utils.repo_registered(user, project):
         print(f" * {user}/{project} already enabled on azure pipelines")
