@@ -433,6 +433,49 @@ def test_readme_has_terminating_newline(noarch_recipe, jinja_env):
         assert readme_file.read() == b"\n"
 
 
+@pytest.mark.parametrize(
+    ("variant_targets", "channel"),
+    [
+        pytest.param(
+            [["conda-forge debug"], ["conda-forge main"]],
+            "conda-forge",
+            id="main-in-later-variant",
+        ),
+        pytest.param(
+            [["conda-forge debug", "conda-forge main"]],
+            "conda-forge",
+            id="main-in-same-variant",
+        ),
+        # for non-main channel_targets, the alphabetically first label is used
+        pytest.param(
+            [["conda-forge debug"], ["conda-forge testing"]],
+            "conda-forge/label/debug",
+            id="non-main-only",
+        ),
+    ],
+)
+def test_readme_channel(
+    noarch_recipe, jinja_env, monkeypatch, variant_targets, channel
+):
+    feedstock = Path(noarch_recipe.recipe)
+    ci_support = feedstock / ".ci_support"
+    ci_support.mkdir()
+    filenames = [f"linux_64_{i}.yaml" for i in range(len(variant_targets))]
+    for filename, targets in zip(filenames, variant_targets):
+        (ci_support / filename).write_text(
+            yaml.safe_dump({"channel_targets": targets}), encoding="utf-8"
+        )
+
+    configure_feedstock.render_readme(
+        jinja_env=jinja_env,
+        forge_config=noarch_recipe.config,
+        forge_dir=noarch_recipe.recipe,
+    )
+    readme = (feedstock / "README.md").read_text(encoding="utf-8")
+    assert f"conda config --add channels {channel}\n" in readme
+    assert f"conda search python-noarch-test --channel {channel}\n" in readme
+
+
 def test_secrets(py_recipe, jinja_env):
     py_recipe.config["provider"]["linux"] = "azure"
     configure_feedstock.render_azure(
