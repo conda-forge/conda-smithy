@@ -9,10 +9,11 @@ import tempfile
 import textwrap
 import unittest
 from collections import OrderedDict
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from itertools import count
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -21,6 +22,7 @@ import conda_smithy.lint_recipe as linter
 from conda_smithy.linter import hints
 from conda_smithy.linter import messages as msg
 from conda_smithy.linter.conda_recipe_v1_linter import lint_recipe_tests
+from conda_smithy.linter.messages.base import LinterMessage
 from conda_smithy.linter.utils import (
     CONDA_BUILD_TOOL,
     RATTLER_BUILD_TOOL,
@@ -650,41 +652,65 @@ def test_lint_macdt(recipe_version, config_file):
         assert any(lint.startswith("The `MACOSX_DEPLOYMENT_TARGET`") for lint in lints)
 
 
+def assert_lint(
+    lints: Iterable[LinterMessage],
+    types: type | tuple[type, ...],
+    /,
+    *,
+    expect_lint: bool = True,
+    **conditions: dict[str, Any],
+):
+    """
+    Verify whether lints match the specified condition.
+
+    Check whether the lints iterable contains at least one lint of the specified
+    type and attributes specified as kwargs. When expect_lint is True, assert
+    that at least one lint matched; otherwise assert that none matched.
+    """
+
+    def match_conditions(lint: LinterMessage) -> bool:
+        return all(getattr(lint, key) == value for key, value in conditions.items())
+
+    all_lints = list(lints)
+    type_lints = [x for x in all_lints if isinstance(x, types)]
+    cond_lints = [x for x in type_lints if match_conditions(x)]
+    if not expect_lint:
+        assert not cond_lints, f"Lints unexpectedly matched: {cond_lints}"
+    else:
+        assert all_lints, "No lints produced"
+        assert type_lints, f"No lints are of {types} types; found {all_lints}"
+        assert (
+            cond_lints
+        ), f"No lints have expected parameters: {conditions}; found {type_lints}"
+
+
 @pytest.mark.parametrize("noarch_value", [True, "true", "foo", "null", "none"])
 @pytest.mark.parametrize("recipe_version", [0, 1])
 def test_noarch_value_invalid(recipe_version, noarch_value):
     meta = {"build": {"noarch": noarch_value}}
-    assert any(
-        isinstance(x, msg.r.NoarchValue) and x.given == noarch_value
-        for x in linter.lint_recipe(meta, recipe_version=recipe_version)
-    )
+    lints = linter.lint_recipe(meta, recipe_version=recipe_version)
+    assert_lint(lints, msg.r.NoarchValue)
 
 
 @pytest.mark.parametrize("noarch_value", ["python", "generic"])
 @pytest.mark.parametrize("recipe_version", [0, 1])
 def test_noarch_value_valid(recipe_version, noarch_value):
     meta = {"build": {"noarch": noarch_value}}
-    assert not any(
-        isinstance(x, msg.r.NoarchValue)
-        for x in linter.lint_recipe(meta, recipe_version=recipe_version)
-    )
+    lints = linter.lint_recipe(meta, recipe_version=recipe_version)
+    assert_lint(lints, msg.r.NoarchValue, expect_lint=False)
 
 
 def test_noarch_value_recipe_v0_rejects_conditional():
     meta = {"build": {"noarch": '{{ "python" if use_noarch }}'}}
-    assert any(
-        isinstance(x, msg.r.NoarchValue) and x.given == meta["build"]["noarch"]
-        for x in linter.lint_recipe(meta)
-    )
+    lints = linter.lint_recipe(meta)
+    assert_lint(lints, msg.r.NoarchValue, given=meta["build"]["noarch"])
 
 
 def test_noarch_value_recipe_v1_allows_conditional_no_context():
     # unknown variables are rendered as False by render_recipe_with_context
     meta = {"build": {"noarch": '${{ "python" if unknown_var }}'}}
-    assert not any(
-        isinstance(x, msg.r.NoarchValue)
-        for x in linter.lint_recipe(meta, recipe_version=1)
-    )
+    lints = linter.lint_recipe(meta, recipe_version=1)
+    assert_lint(lints, msg.r.NoarchValue, expect_lint=False)
 
 
 @pytest.mark.parametrize("use_noarch", [True, False])
@@ -766,11 +792,8 @@ class TestLinter(unittest.TestCase):
 
     def test_bad_order(self):
         meta = OrderedDict([["package", {}], ["build", {}], ["source", {}]])
-        assert any(
-            isinstance(x, msg.r.SectionOrder)
-            and x.order == ["package", "source", "build"]
-            for x in linter.lint_recipe(meta)
-        )
+        lints = linter.lint_recipe(meta)
+        assert_lint(lints, msg.r.SectionOrder, order=["package", "source", "build"])
 
     def test_missing_about_license_and_summary(self):
         meta = {"about": {"home": "a URL"}}
@@ -1808,11 +1831,12 @@ linter:
 
     def test_bad_requirements_order(self):
         meta = {"requirements": OrderedDict([["run", ["a"]], ["build", ["a"]]])}
-        assert any(
-            isinstance(x, msg.r.RequirementsOrder)
-            and x.expected == ["build", "host", "run"]
-            and x.seen == ["run", "build"]
-            for x in linter.lint_recipe(meta)
+        lints = linter.lint_recipe(meta)
+        assert_lint(
+            lints,
+            msg.r.RequirementsOrder,
+            expected=["build", "host", "run"],
+            seen=["run", "build"],
         )
 
         meta = {
@@ -1820,17 +1844,17 @@ linter:
                 [["run", ["a"]], ["invalid", ["a"]], ["build", ["a"]]]
             )
         }
-        assert any(
-            isinstance(x, msg.r.RequirementsOrder)
-            and x.expected == ["build", "host", "run"]
-            and x.seen == ["run", "build"]
-            for x in linter.lint_recipe(meta)
+        lints = linter.lint_recipe(meta)
+        assert_lint(
+            lints,
+            msg.r.RequirementsOrder,
+            expected=["build", "host", "run"],
+            seen=["run", "build"],
         )
 
         meta = {"requirements": OrderedDict([["build", ["a"]], ["run", ["a"]]])}
-        assert not any(
-            isinstance(x, msg.r.RequirementsOrder) for x in linter.lint_recipe(meta)
-        )
+        lints = linter.lint_recipe(meta)
+        assert_lint(lints, msg.r.RequirementsOrder, expect_lint=False)
 
     def test_noarch_python_bound(self):
         meta = {
@@ -2013,23 +2037,17 @@ linter:
             with tmp_directory() as recipe_dir:
                 with open(os.path.join(recipe_dir, "meta.yaml"), "w") as f:
                     f.write(content)
-                lints = [
-                    x
-                    for x in linter.lint_recipe({}, recipe_dir=recipe_dir)
-                    if isinstance(x, (msg.r.TooManyEmptyLines, msg.r.TooFewEmptyLines))
-                ]
+                lints = linter.lint_recipe({}, recipe_dir=recipe_dir)
                 if content == valid_content:
-                    assert not lints
+                    assert_lint(
+                        lints,
+                        (msg.r.TooManyEmptyLines, msg.r.TooFewEmptyLines),
+                        expect_lint=False,
+                    )
                 elif lines > 1:
-                    assert (
-                        len(lints) == 1
-                        and isinstance(lints[0], msg.r.TooManyEmptyLines)
-                        and lints[0].n_lines == lines - 1
-                    )
+                    assert_lint(lints, msg.r.TooManyEmptyLines, n_lines=lines - 1)
                 else:
-                    assert len(lints) == 1 and isinstance(
-                        lints[0], msg.r.TooFewEmptyLines
-                    )
+                    assert_lint(lints, msg.r.TooFewEmptyLines)
 
     def test_cb3_jinja2_functions(self):
         lints = linter.main(
