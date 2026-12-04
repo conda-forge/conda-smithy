@@ -254,6 +254,13 @@ fi
 
 # Build the recipe
 echo Building recipe
+{%- if github_actions.attest_packages %}
+{#- only upload_package needs these, to sign and store attestations #}
+{%- set BUILD_CMD = "env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u GITHUB_TOKEN " ~ BUILD_CMD %}
+
+# The build doesn't get the tokens that conda-forge-ci-setup signs and
+# stores the package attestations with after the upload.
+{%- endif %}
 
 # differences between conda-build vs. rattler-build
 #   - recipe is positional vs. --recipe "${RECIPE_ROOT}"
