@@ -657,15 +657,14 @@ def assert_lint(
     types: type | tuple[type, ...],
     /,
     *,
-    present: bool = True,
+    _present: bool = True,
     **conditions: dict[str, Any],
 ):
     """
     Verify whether lints match the specified condition.
 
     Check whether the lints iterable contains at least one lint of the specified
-    type and attributes specified as kwargs. When present is True, assert
-    that at least one lint matched; otherwise assert that none matched.
+    type and having attributes specified as kwargs.
     """
 
     def match_conditions(lint: LinterMessage) -> bool:
@@ -674,7 +673,7 @@ def assert_lint(
     all_lints = list(lints)
     type_lints = [x for x in all_lints if isinstance(x, types)]
     cond_lints = [x for x in type_lints if match_conditions(x)]
-    if not present:
+    if not _present:
         assert not cond_lints, f"Lints unexpectedly matched: {cond_lints}"
     else:
         assert all_lints, "No lints produced"
@@ -682,6 +681,21 @@ def assert_lint(
         assert (
             cond_lints
         ), f"No lints have expected parameters: {conditions}; found {type_lints}"
+
+
+def assert_no_lint(
+    lints: Iterable[LinterMessage],
+    types: type | tuple[type, ...],
+    /,
+    **conditions: dict[str, Any],
+):
+    """
+    Verify whether no lints matching the specified condition were triggered.
+
+    Check whether the lints iterable contains no lints of the specified type
+    and having attributes specified as kwargs.
+    """
+    assert_lint(lints, types, _present=False, **conditions)
 
 
 @pytest.mark.parametrize("noarch_value", [True, "true", "foo", "null", "none"])
@@ -697,7 +711,7 @@ def test_noarch_value_invalid(recipe_version, noarch_value):
 def test_noarch_value_valid(recipe_version, noarch_value):
     meta = {"build": {"noarch": noarch_value}}
     lints = linter.lint_recipe(meta, recipe_version=recipe_version)
-    assert_lint(lints, msg.r.NoarchValue, present=False)
+    assert_no_lint(lints, msg.r.NoarchValue)
 
 
 def test_noarch_value_recipe_v0_rejects_conditional():
@@ -710,7 +724,7 @@ def test_noarch_value_recipe_v1_allows_conditional_no_context():
     # unknown variables are rendered as False by render_recipe_with_context
     meta = {"build": {"noarch": '${{ "python" if unknown_var }}'}}
     lints = linter.lint_recipe(meta, recipe_version=1)
-    assert_lint(lints, msg.r.NoarchValue, present=False)
+    assert_no_lint(lints, msg.r.NoarchValue)
 
 
 @pytest.mark.parametrize("use_noarch", [True, False])
@@ -1854,7 +1868,7 @@ linter:
 
         meta = {"requirements": OrderedDict([["build", ["a"]], ["run", ["a"]]])}
         lints = linter.lint_recipe(meta)
-        assert_lint(lints, msg.r.RequirementsOrder, present=False)
+        assert_no_lint(lints, msg.r.RequirementsOrder)
 
     def test_noarch_python_bound(self):
         meta = {
@@ -2039,10 +2053,9 @@ linter:
                     f.write(content)
                 lints = linter.lint_recipe({}, recipe_dir=recipe_dir)
                 if content == valid_content:
-                    assert_lint(
+                    assert_no_lint(
                         lints,
                         (msg.r.TooManyEmptyLines, msg.r.TooFewEmptyLines),
-                        present=False,
                     )
                 elif lines > 1:
                     assert_lint(lints, msg.r.TooManyEmptyLines, n_lines=lines - 1)
