@@ -657,14 +657,14 @@ def assert_lint(
     types: type | tuple[type, ...],
     /,
     *,
-    expect_lint: bool = True,
+    present: bool = True,
     **conditions: dict[str, Any],
 ):
     """
     Verify whether lints match the specified condition.
 
     Check whether the lints iterable contains at least one lint of the specified
-    type and attributes specified as kwargs. When expect_lint is True, assert
+    type and attributes specified as kwargs. When present is True, assert
     that at least one lint matched; otherwise assert that none matched.
     """
 
@@ -674,7 +674,7 @@ def assert_lint(
     all_lints = list(lints)
     type_lints = [x for x in all_lints if isinstance(x, types)]
     cond_lints = [x for x in type_lints if match_conditions(x)]
-    if not expect_lint:
+    if not present:
         assert not cond_lints, f"Lints unexpectedly matched: {cond_lints}"
     else:
         assert all_lints, "No lints produced"
@@ -697,7 +697,7 @@ def test_noarch_value_invalid(recipe_version, noarch_value):
 def test_noarch_value_valid(recipe_version, noarch_value):
     meta = {"build": {"noarch": noarch_value}}
     lints = linter.lint_recipe(meta, recipe_version=recipe_version)
-    assert_lint(lints, msg.r.NoarchValue, expect_lint=False)
+    assert_lint(lints, msg.r.NoarchValue, present=False)
 
 
 def test_noarch_value_recipe_v0_rejects_conditional():
@@ -710,7 +710,7 @@ def test_noarch_value_recipe_v1_allows_conditional_no_context():
     # unknown variables are rendered as False by render_recipe_with_context
     meta = {"build": {"noarch": '${{ "python" if unknown_var }}'}}
     lints = linter.lint_recipe(meta, recipe_version=1)
-    assert_lint(lints, msg.r.NoarchValue, expect_lint=False)
+    assert_lint(lints, msg.r.NoarchValue, present=False)
 
 
 @pytest.mark.parametrize("use_noarch", [True, False])
@@ -1854,7 +1854,7 @@ linter:
 
         meta = {"requirements": OrderedDict([["build", ["a"]], ["run", ["a"]]])}
         lints = linter.lint_recipe(meta)
-        assert_lint(lints, msg.r.RequirementsOrder, expect_lint=False)
+        assert_lint(lints, msg.r.RequirementsOrder, present=False)
 
     def test_noarch_python_bound(self):
         meta = {
@@ -2042,7 +2042,7 @@ linter:
                     assert_lint(
                         lints,
                         (msg.r.TooManyEmptyLines, msg.r.TooFewEmptyLines),
-                        expect_lint=False,
+                        present=False,
                     )
                 elif lines > 1:
                     assert_lint(lints, msg.r.TooManyEmptyLines, n_lines=lines - 1)
