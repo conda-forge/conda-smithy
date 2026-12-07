@@ -587,6 +587,192 @@ def test_cbc_osx_lints_variants_yaml(
             assert any(lint.startswith(exp_lint) for lint in lints)
 
 
+_FAKE_GLOBAL_COMPILERS = {
+    "linux": {
+        "c_compiler": ["gcc"],
+        "c_compiler_version": [15],
+        "cxx_compiler": ["gxx"],
+        "cxx_compiler_version": [15],
+    },
+    "osx": {
+        "c_compiler": ["clang"],
+        "c_compiler_version": [22],
+        "cxx_compiler": ["clangxx"],
+        "cxx_compiler_version": [22],
+    },
+    "win": {
+        "c_compiler": ["vs"],
+        "c_compiler_version": [2022],
+        "cxx_compiler": ["vs"],
+        "cxx_compiler_version": [2022],
+    },
+}
+
+
+@pytest.mark.parametrize(
+    "config_fn,config,expected_lints,expected_hints",
+    [
+        pytest.param(
+            "conda_build_config.yaml",
+            """
+            cxx_compiler:         # [win]
+              - clang-cl          # [win]
+            """,
+            ["`cxx_compiler` is overridden to `clang-cl` on win"],
+            [],
+            id="clang-cl-without-version",
+        ),
+        pytest.param(
+            "conda_build_config.yaml",
+            """
+            cxx_compiler:         # [win]
+              - clang-cl          # [win]
+            cxx_compiler_version: # [win]
+              - 22                # [win]
+            """,
+            [],
+            [],
+            id="clang-cl-with-version",
+        ),
+        pytest.param(
+            "conda_build_config.yaml",
+            """
+            c_compiler:
+              - clang             # [unix]
+              - vs2019            # [win]
+            c_compiler_version:
+              - 18                # [unix]
+            """,
+            ["`c_compiler` is overridden to `vs2019` on win"],
+            [],
+            id="version-only-for-other-platforms",
+        ),
+        pytest.param(
+            "conda_build_config.yaml",
+            """
+            c_compiler:           # [linux]
+              - clang             # [linux]
+            """,
+            ["`c_compiler` is overridden to `clang` on linux"],
+            [],
+            id="clang-on-linux-without-version",
+        ),
+        pytest.param(
+            "conda_build_config.yaml",
+            """
+            c_compiler:           # [win]
+              - vs                # [win]
+            """,
+            [],
+            ["`c_compiler` is overridden to `vs` on win"],
+            id="same-as-global",
+        ),
+        pytest.param(
+            "conda_build_config.yaml",
+            """
+            cxx_compiler:         # [linux]
+              - gxx               # [linux]
+            cxx_compiler_version: # [linux]
+              - 15                # [linux]
+            """,
+            [],
+            ["`cxx_compiler` is overridden to `gxx` on linux"],
+            id="same-as-global-with-same-version",
+        ),
+        pytest.param(
+            "conda_build_config.yaml",
+            """
+            cxx_compiler:         # [linux]
+              - gxx               # [linux]
+            cxx_compiler_version: # [linux]
+              - 14                # [linux]
+            """,
+            [],
+            [],
+            id="same-name-older-version",
+        ),
+        pytest.param(
+            "conda_build_config.yaml",
+            """
+            cxx_compiler:         # [win and cuda_compiler_version != "None"]
+              - clang-cl          # [win and cuda_compiler_version != "None"]
+            """,
+            # like conda-build, unknown variant keys in selectors count as False
+            ["`cxx_compiler` is overridden to `clang-cl` on win"],
+            [],
+            id="selector-on-variant-key",
+        ),
+        pytest.param(
+            "variants.yaml",
+            """
+            cxx_compiler:
+              - if: win
+                then: clang-cl
+            """,
+            ["`cxx_compiler` is overridden to `clang-cl` on win"],
+            [],
+            id="variants-yaml-without-version",
+        ),
+        pytest.param(
+            "variants.yaml",
+            """
+            cxx_compiler:
+              - if: win
+                then: clang-cl
+            cxx_compiler_version:
+              - if: win
+                then: 22
+            """,
+            [],
+            [],
+            id="variants-yaml-with-version",
+        ),
+    ],
+)
+def test_compiler_overrides(
+    config_fn, config, expected_lints, expected_hints, monkeypatch
+):
+    monkeypatch.setattr(
+        "conda_smithy.linter.lints.get_global_pinning_for_platform",
+        _FAKE_GLOBAL_COMPILERS.get,
+    )
+    with tmp_directory() as rdir:
+        rdir = Path(rdir)
+        if config_fn == "variants.yaml":
+            rdir.joinpath("recipe.yaml").write_text("package:\n  name: foo")
+            rdir.joinpath("conda-forge.yml").write_text(
+                "conda_build_tool: rattler-build"
+            )
+        else:
+            rdir.joinpath("meta.yaml").write_text("package:\n  name: foo")
+        rdir.joinpath(config_fn).write_text(textwrap.dedent(config))
+        lints, hints = linter.main(rdir, return_hints=True, conda_forge=True)
+
+    for kind, expected, found in [
+        ("lint", expected_lints, lints),
+        ("hint", expected_hints, hints),
+    ]:
+        found = [x for x in found if "` is overridden to `" in x]
+        assert len(found) == len(expected), (kind, found)
+        for slug in expected:
+            assert any(x.startswith(slug) for x in found), (kind, found)
+
+
+def test_compiler_overrides_without_global_pinning(monkeypatch):
+    monkeypatch.setattr(
+        "conda_smithy.linter.lints.get_global_pinning_for_platform",
+        lambda platform: None,
+    )
+    with tmp_directory() as rdir:
+        rdir = Path(rdir)
+        rdir.joinpath("meta.yaml").write_text("package:\n  name: foo")
+        rdir.joinpath("conda_build_config.yaml").write_text(
+            "cxx_compiler:  # [win]\n  - clang-cl  # [win]\n"
+        )
+        lints, hints = linter.main(rdir, return_hints=True, conda_forge=True)
+    assert not any("` is overridden to `" in x for x in lints + hints)
+
+
 def test_duplicated_recipes():
     recipe_content = "package:\n  name: foo"
     with tmp_directory() as recipe_dir:
