@@ -1112,7 +1112,7 @@
       "kind": "lint",
       "added_in": "2026.12",
       "deprecated_in": "",
-      "documentation": "The compiler package is built from two variant keys, e.g. `cxx_compiler`\n(the name) and `cxx_compiler_version`. If a recipe overrides only the name,\nthe version still comes from conda-forge's global pinning, where it belongs\nto the default compiler. This produces specs that cannot be solved, such as\n`clang-cl_win-64 2022.*` or `vs2019_win-64 2022`.\n\nSet both keys when overriding the compiler, e.g.:\n\n```yaml\ncxx_compiler:          # [win]\n  - clang-cl           # [win]\ncxx_compiler_version:  # [win]\n  - 22                 # [win]\n```\n\nVisual Studio versions are no longer part of the name: instead of\n`vs2019`, use `vs` with `c_compiler_version`/`cxx_compiler_version` set\nto `2019`.\n\nhttps://github.com/conda-forge/conda-smithy/issues/2778",
+      "documentation": "The compiler package is built from two variant keys, e.g. `cxx_compiler`\n(the name) and `cxx_compiler_version`. If a recipe overrides only the name,\nthe version still comes from conda-forge's global pinning, where it belongs\nto the default compiler. This produces specs that cannot be solved, such as\n`clang-cl_win-64 2022.*` or `vs2019_win-64 2022`.\n\nSet both keys when overriding the compiler, e.g.:\n\n```yaml\ncxx_compiler:          # [win]\n  - clang-cl           # [win]\ncxx_compiler_version:  # [win]\n  - 22                 # [win]\n```\n\nVisual Studio names with the year in them (`vs2019`, `vs2022`) are\nreported by `RC-006` instead.\n\nhttps://github.com/conda-forge/conda-smithy/issues/2778",
       "message": "`${key}` is overridden to `${value}` on ${platform} in ${recipe_config_file}, but `${key}_version` is not, so it gets the version of the global default compiler (`${default_version}`). Please set `${key}_version` as well.",
       "examples": [
         "`cxx_compiler` is overridden to `clang-cl` on win in conda_build_config.yaml, but `cxx_compiler_version` is not, so it gets the version of the global default compiler (`2022`). Please set `cxx_compiler_version` as well."
@@ -1130,6 +1130,20 @@
       "message": "`${key}` is overridden to `${value}` on ${platform} in ${recipe_config_file}, which is already the default in conda-forge's global pinning. Please remove the override.",
       "examples": [
         "`c_compiler` is overridden to `vs` on win in conda_build_config.yaml, which is already the default in conda-forge's global pinning. Please remove the override."
+      ],
+      "path": "recipe/(conda_build_config|variants).yaml"
+    },
+    {
+      "name": "VersionInCompilerName",
+      "identifier": "RC-006",
+      "category": "RC",
+      "kind": "lint",
+      "added_in": "2026.12",
+      "deprecated_in": "",
+      "documentation": "Visual Studio compilers are now selected with the `vs` compiler and the\nyear as the compiler version. Names with the year in them, like `vs2019`,\nrefer to the old `vs2019_win-64` packages, whose versions are `19.x`. With\nconda-forge's global pinning they get a version like `2022` (or your own\n`2019`), so the resulting spec (e.g. `vs2019_win-64 2019`) cannot be solved.\n\nUse `vs` and set the version instead:\n\n```yaml\nc_compiler:          # [win]\n  - vs               # [win]\nc_compiler_version:  # [win]\n  - 2019             # [win]\n```\n\nIf the year is the one in conda-forge's global pinning, remove both\noverrides instead.\n\nhttps://github.com/conda-forge/conda-smithy/issues/2778",
+      "message": "`${key}` is overridden to `${value}` on ${platform} in ${recipe_config_file}, but Visual Studio versions are no longer part of the compiler name. Please use `vs` and set `${key}_version` to `${year}` instead, or remove both if that is the global default (`${default_version}`).",
+      "examples": [
+        "`c_compiler` is overridden to `vs2019` on win in conda_build_config.yaml, but Visual Studio versions are no longer part of the compiler name. Please use `vs` and set `c_compiler_version` to `2019` instead, or remove both if that is the global default (`2022`)."
       ],
       "path": "recipe/(conda_build_config|variants).yaml"
     }

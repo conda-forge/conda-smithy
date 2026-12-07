@@ -110,9 +110,8 @@ class CompilerOverrideWithoutVersion(LinterMessage, _ConfigFileMessage):
       - 22                 # [win]
     ```
 
-    Visual Studio versions are no longer part of the name: instead of
-    `vs2019`, use `vs` with `c_compiler_version`/`cxx_compiler_version` set
-    to `2019`.
+    Visual Studio names with the year in them (`vs2019`, `vs2022`) are
+    reported by `RC-006` instead.
 
     https://github.com/conda-forge/conda-smithy/issues/2778
     """
@@ -178,6 +177,61 @@ class RedundantCompilerOverride(LinterMessage, _ConfigFileMessage):
                 key="c_compiler",
                 value="vs",
                 platform="win",
+            )
+        ]
+
+
+@dataclass(kw_only=True)
+class VersionInCompilerName(LinterMessage, _ConfigFileMessage):
+    """
+    Visual Studio compilers are now selected with the `vs` compiler and the
+    year as the compiler version. Names with the year in them, like `vs2019`,
+    refer to the old `vs2019_win-64` packages, whose versions are `19.x`. With
+    conda-forge's global pinning they get a version like `2022` (or your own
+    `2019`), so the resulting spec (e.g. `vs2019_win-64 2019`) cannot be solved.
+
+    Use `vs` and set the version instead:
+
+    ```yaml
+    c_compiler:          # [win]
+      - vs               # [win]
+    c_compiler_version:  # [win]
+      - 2019             # [win]
+    ```
+
+    If the year is the one in conda-forge's global pinning, remove both
+    overrides instead.
+
+    https://github.com/conda-forge/conda-smithy/issues/2778
+    """
+
+    kind = "lint"
+    identifier = "RC-006"
+    added_in = "2026.12"
+    message = (
+        "`${key}` is overridden to `${value}` on ${platform} in "
+        "${recipe_config_file}, but Visual Studio versions are no longer part "
+        "of the compiler name. Please use `vs` and set `${key}_version` to "
+        "`${year}` instead, or remove both if that is the global default "
+        "(`${default_version}`)."
+    )
+    recipe_config_file: str
+    key: str
+    value: str
+    platform: str
+    year: str
+    default_version: str
+
+    @classmethod
+    def examples(cls) -> list[Self]:
+        return [
+            cls(
+                recipe_config_file="conda_build_config.yaml",
+                key="c_compiler",
+                value="vs2019",
+                platform="win",
+                year="2019",
+                default_version="2022",
             )
         ]
 

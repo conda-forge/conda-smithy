@@ -820,6 +820,9 @@ def _lint_osx_pins(
             yield sdk_lint
 
 
+_VS_YEAR_RE = re.compile(r"^vs(20\d\d)$")
+
+
 def _as_str_list(value) -> list[str]:
     if value is None:
         return []
@@ -863,7 +866,18 @@ def _lint_compiler_overrides(
             default_names = _as_str_list(global_pinning.get(key))
             default_versions = _as_str_list(global_pinning.get(f"{key}_version"))
 
-            if set(names) <= set(default_names):
+            vs_years = [m.group(1) for n in names if (m := _VS_YEAR_RE.match(n))]
+            if vs_years:
+                # wrong with or without a version, so check this first
+                yield msg.rv.VersionInCompilerName(
+                    recipe_config_file=recipe_config_filename,
+                    key=key,
+                    value=", ".join(names),
+                    platform=platform,
+                    year=", ".join(vs_years),
+                    default_version=", ".join(default_versions),
+                )
+            elif set(names) <= set(default_names):
                 if set(versions) <= set(default_versions):
                     yield msg.rv.RedundantCompilerOverride(
                         recipe_config_file=recipe_config_filename,
