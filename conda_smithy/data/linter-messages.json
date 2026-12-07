@@ -1104,6 +1104,34 @@
       "message": "Found two recipe configuration files, but you may only use one! You may use `conda_build_config.yaml` for both v0 and v1 recipes, while `variants.yaml` may only be used with v1 recipes.",
       "examples": [],
       "path": "recipe/(conda_build_config|variants).yaml"
+    },
+    {
+      "name": "CompilerOverrideWithoutVersion",
+      "identifier": "RC-004",
+      "category": "RC",
+      "kind": "lint",
+      "added_in": "2026.12",
+      "deprecated_in": "",
+      "documentation": "The compiler package is built from two variant keys, e.g. `cxx_compiler`\n(the name) and `cxx_compiler_version`. If a recipe overrides only the name,\nthe version still comes from conda-forge's global pinning, where it belongs\nto the default compiler. This produces specs that cannot be solved, such as\n`clang-cl_win-64 2022.*` or `vs2019_win-64 2022`.\n\nSet both keys when overriding the compiler, e.g.:\n\n```yaml\ncxx_compiler:          # [win]\n  - clang-cl           # [win]\ncxx_compiler_version:  # [win]\n  - 22                 # [win]\n```\n\nVisual Studio versions are no longer part of the name: instead of\n`vs2019`, use `vs` with `c_compiler_version`/`cxx_compiler_version` set\nto `2019`.\n\nhttps://github.com/conda-forge/conda-smithy/issues/2778",
+      "message": "`${key}` is overridden to `${value}` on ${platform} in ${recipe_config_file}, but `${key}_version` is not, so it gets the version of the global default compiler (`${default_version}`). Please set `${key}_version` as well.",
+      "examples": [
+        "`cxx_compiler` is overridden to `clang-cl` on win in conda_build_config.yaml, but `cxx_compiler_version` is not, so it gets the version of the global default compiler (`2022`). Please set `cxx_compiler_version` as well."
+      ],
+      "path": "recipe/(conda_build_config|variants).yaml"
+    },
+    {
+      "name": "RedundantCompilerOverride",
+      "identifier": "RC-005",
+      "category": "RC",
+      "kind": "hint",
+      "added_in": "2026.12",
+      "deprecated_in": "",
+      "documentation": "The recipe sets a compiler (and possibly its version) to what\nconda-forge's global pinning already provides. Such overrides are\nredundant, and keep the feedstock on that compiler when the global\npinning moves on. Remove them, and only override the compiler (name and\nversion together) when the package needs a different one.\n\nhttps://github.com/conda-forge/conda-smithy/issues/2778",
+      "message": "`${key}` is overridden to `${value}` on ${platform} in ${recipe_config_file}, which is already the default in conda-forge's global pinning. Please remove the override.",
+      "examples": [
+        "`c_compiler` is overridden to `vs` on win in conda_build_config.yaml, which is already the default in conda-forge's global pinning. Please remove the override."
+      ],
+      "path": "recipe/(conda_build_config|variants).yaml"
     }
   ]
 }

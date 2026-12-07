@@ -3,6 +3,7 @@ Messages concerning variants configuration (`conda_build_config.yaml`, `variants
 """
 
 from dataclasses import dataclass
+from typing import Self
 
 from conda_smithy.linter.messages.base import LinterMessage
 
@@ -89,6 +90,96 @@ class MoreThanOneConfigFile(LinterMessage, _ConfigFileMessage):
         "You may use `conda_build_config.yaml` for both v0 and v1 recipes, "
         "while `variants.yaml` may only be used with v1 recipes."
     )
+
+
+@dataclass(kw_only=True)
+class CompilerOverrideWithoutVersion(LinterMessage, _ConfigFileMessage):
+    """
+    The compiler package is built from two variant keys, e.g. `cxx_compiler`
+    (the name) and `cxx_compiler_version`. If a recipe overrides only the name,
+    the version still comes from conda-forge's global pinning, where it belongs
+    to the default compiler. This produces specs that cannot be solved, such as
+    `clang-cl_win-64 2022.*` or `vs2019_win-64 2022`.
+
+    Set both keys when overriding the compiler, e.g.:
+
+    ```yaml
+    cxx_compiler:          # [win]
+      - clang-cl           # [win]
+    cxx_compiler_version:  # [win]
+      - 22                 # [win]
+    ```
+
+    Visual Studio versions are no longer part of the name: instead of
+    `vs2019`, use `vs` with `c_compiler_version`/`cxx_compiler_version` set
+    to `2019`.
+
+    https://github.com/conda-forge/conda-smithy/issues/2778
+    """
+
+    kind = "lint"
+    identifier = "RC-004"
+    added_in = "2026.12"
+    message = (
+        "`${key}` is overridden to `${value}` on ${platform} in "
+        "${recipe_config_file}, but `${key}_version` is not, so it gets the "
+        "version of the global default compiler (`${default_version}`). "
+        "Please set `${key}_version` as well."
+    )
+    recipe_config_file: str
+    key: str
+    value: str
+    platform: str
+    default_version: str
+
+    @classmethod
+    def examples(cls) -> list[Self]:
+        return [
+            cls(
+                recipe_config_file="conda_build_config.yaml",
+                key="cxx_compiler",
+                value="clang-cl",
+                platform="win",
+                default_version="2022",
+            )
+        ]
+
+
+@dataclass(kw_only=True)
+class RedundantCompilerOverride(LinterMessage, _ConfigFileMessage):
+    """
+    The recipe sets a compiler (and possibly its version) to what
+    conda-forge's global pinning already provides. Such overrides are
+    redundant, and keep the feedstock on that compiler when the global
+    pinning moves on. Remove them, and only override the compiler (name and
+    version together) when the package needs a different one.
+
+    https://github.com/conda-forge/conda-smithy/issues/2778
+    """
+
+    kind = "hint"
+    identifier = "RC-005"
+    added_in = "2026.12"
+    message = (
+        "`${key}` is overridden to `${value}` on ${platform} in "
+        "${recipe_config_file}, which is already the default in conda-forge's "
+        "global pinning. Please remove the override."
+    )
+    recipe_config_file: str
+    key: str
+    value: str
+    platform: str
+
+    @classmethod
+    def examples(cls) -> list[Self]:
+        return [
+            cls(
+                recipe_config_file="conda_build_config.yaml",
+                key="c_compiler",
+                value="vs",
+                platform="win",
+            )
+        ]
 
 
 # endregion
