@@ -727,6 +727,44 @@ _FAKE_GLOBAL_COMPILERS = {
             [],
             id="variants-yaml-with-version",
         ),
+        pytest.param(
+            "variants.yaml",
+            """
+            c_compiler:
+              - if: win
+                then: vs2022
+            """,
+            ["`c_compiler` is overridden to `vs2022` on win"],
+            [],
+            id="variants-yaml-vs2022",
+        ),
+        pytest.param(
+            "variants.yaml",
+            """
+            c_compiler:
+              - if: unix
+                then: clang
+              - if: win
+                then: vs2019
+            c_compiler_version:
+              - if: unix
+                then: 18
+            """,
+            ["`c_compiler` is overridden to `vs2019` on win"],
+            [],
+            id="variants-yaml-version-only-for-unix",
+        ),
+        pytest.param(
+            "variants.yaml",
+            """
+            c_compiler:
+              - if: win
+                then: vs
+            """,
+            [],
+            ["`c_compiler` is overridden to `vs` on win"],
+            id="variants-yaml-same-as-global",
+        ),
     ],
 )
 def test_compiler_overrides(
