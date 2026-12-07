@@ -618,7 +618,9 @@ _FAKE_GLOBAL_COMPILERS = {
             cxx_compiler:         # [win]
               - clang-cl          # [win]
             """,
-            ["`cxx_compiler` is overridden to `clang-cl` on win"],
+            [
+                "`cxx_compiler` is overridden to `clang-cl` on win in conda_build_config.yaml, but `cxx_compiler_version` is not"
+            ],
             [],
             id="clang-cl-without-version",
         ),
@@ -637,13 +639,47 @@ _FAKE_GLOBAL_COMPILERS = {
         pytest.param(
             "conda_build_config.yaml",
             """
+            c_compiler:           # [win]
+              - vs2019            # [win]
+            c_compiler_version:   # [win]
+              - 2019              # [win]
+            """,
+            [
+                "`c_compiler` is overridden to `vs2019` on win in "
+                "conda_build_config.yaml, but Visual Studio versions are no longer "
+                "part of the compiler name. Please use `vs` and set "
+                "`c_compiler_version` to `2019` instead"
+            ],
+            [],
+            id="vs2019-with-version",
+        ),
+        pytest.param(
+            "conda_build_config.yaml",
+            """
+            cxx_compiler:         # [win]
+              - vs2022            # [win]
+            cxx_compiler_version: # [win]
+              - 2022              # [win]
+            """,
+            [
+                "`cxx_compiler` is overridden to `vs2022` on win in "
+                "conda_build_config.yaml, but Visual Studio versions"
+            ],
+            [],
+            id="vs2022-with-version",
+        ),
+        pytest.param(
+            "conda_build_config.yaml",
+            """
             c_compiler:
               - clang             # [unix]
               - vs2019            # [win]
             c_compiler_version:
               - 18                # [unix]
             """,
-            ["`c_compiler` is overridden to `vs2019` on win"],
+            [
+                "`c_compiler` is overridden to `vs2019` on win in conda_build_config.yaml, but Visual Studio versions"
+            ],
             [],
             id="version-only-for-other-platforms",
         ),
@@ -653,7 +689,9 @@ _FAKE_GLOBAL_COMPILERS = {
             c_compiler:           # [linux]
               - clang             # [linux]
             """,
-            ["`c_compiler` is overridden to `clang` on linux"],
+            [
+                "`c_compiler` is overridden to `clang` on linux in conda_build_config.yaml, but `c_compiler_version` is not"
+            ],
             [],
             id="clang-on-linux-without-version",
         ),
@@ -698,7 +736,9 @@ _FAKE_GLOBAL_COMPILERS = {
               - clang-cl          # [win and cuda_compiler_version != "None"]
             """,
             # like conda-build, unknown variant keys in selectors count as False
-            ["`cxx_compiler` is overridden to `clang-cl` on win"],
+            [
+                "`cxx_compiler` is overridden to `clang-cl` on win in conda_build_config.yaml, but `cxx_compiler_version` is not"
+            ],
             [],
             id="selector-on-variant-key",
         ),
@@ -709,7 +749,9 @@ _FAKE_GLOBAL_COMPILERS = {
               - if: win
                 then: clang-cl
             """,
-            ["`cxx_compiler` is overridden to `clang-cl` on win"],
+            [
+                "`cxx_compiler` is overridden to `clang-cl` on win in variants.yaml, but `cxx_compiler_version` is not"
+            ],
             [],
             id="variants-yaml-without-version",
         ),
@@ -734,7 +776,9 @@ _FAKE_GLOBAL_COMPILERS = {
               - if: win
                 then: vs2022
             """,
-            ["`c_compiler` is overridden to `vs2022` on win"],
+            [
+                "`c_compiler` is overridden to `vs2022` on win in variants.yaml, but Visual Studio versions"
+            ],
             [],
             id="variants-yaml-vs2022",
         ),
@@ -750,7 +794,9 @@ _FAKE_GLOBAL_COMPILERS = {
               - if: unix
                 then: 18
             """,
-            ["`c_compiler` is overridden to `vs2019` on win"],
+            [
+                "`c_compiler` is overridden to `vs2019` on win in variants.yaml, but Visual Studio versions"
+            ],
             [],
             id="variants-yaml-version-only-for-unix",
         ),
