@@ -120,7 +120,7 @@ class CompilerOverrideWithoutVersion(LinterMessage, _ConfigFileMessage):
     identifier = "RC-004"
     added_in = "2026.12"
     message = (
-        "`${key}` is overridden to `${value}` on ${platform} in "
+        "`${key}` is overridden to `${value}` on ${subdirs} in "
         "${recipe_config_file}, but `${key}_version` is not, so it gets the "
         "version of the global default compiler (`${default_version}`). "
         "Please set `${key}_version` as well."
@@ -128,7 +128,7 @@ class CompilerOverrideWithoutVersion(LinterMessage, _ConfigFileMessage):
     recipe_config_file: str
     key: str
     value: str
-    platform: str
+    subdirs: str
     default_version: str
 
     @classmethod
@@ -138,7 +138,7 @@ class CompilerOverrideWithoutVersion(LinterMessage, _ConfigFileMessage):
                 recipe_config_file="conda_build_config.yaml",
                 key="cxx_compiler",
                 value="clang-cl",
-                platform="win",
+                subdirs="win-64, win-arm64",
                 default_version="2022",
             )
         ]
@@ -160,14 +160,14 @@ class RedundantCompilerOverride(LinterMessage, _ConfigFileMessage):
     identifier = "RC-005"
     added_in = "2026.12"
     message = (
-        "`${key}` is overridden to `${value}` on ${platform} in "
+        "`${key}` is overridden to `${value}` on ${subdirs} in "
         "${recipe_config_file}, which is already the default in conda-forge's "
         "global pinning. Please remove the override."
     )
     recipe_config_file: str
     key: str
     value: str
-    platform: str
+    subdirs: str
 
     @classmethod
     def examples(cls) -> list[Self]:
@@ -176,7 +176,7 @@ class RedundantCompilerOverride(LinterMessage, _ConfigFileMessage):
                 recipe_config_file="conda_build_config.yaml",
                 key="c_compiler",
                 value="vs",
-                platform="win",
+                subdirs="win-64, win-arm64",
             )
         ]
 
@@ -186,9 +186,10 @@ class VersionInCompilerName(LinterMessage, _ConfigFileMessage):
     """
     Visual Studio compilers are now selected with the `vs` compiler and the
     year as the compiler version. Names with the year in them, like `vs2019`,
-    refer to the old `vs2019_win-64` packages, whose versions are `19.x`. With
-    conda-forge's global pinning they get a version like `2022` (or your own
-    `2019`), so the resulting spec (e.g. `vs2019_win-64 2019`) cannot be solved.
+    refer to the old `vs2019_win-64` packages, whose versions are `19.x`.
+    Combined with a year as the version, whether from conda-forge's global
+    pinning (`2022`) or set in the recipe, this results in specs like
+    `vs2019_win-64 2022` or `vs2019_win-64 2019`, which cannot be solved.
 
     Use `vs` and set the version instead:
 
@@ -209,7 +210,7 @@ class VersionInCompilerName(LinterMessage, _ConfigFileMessage):
     identifier = "RC-006"
     added_in = "2026.12"
     message = (
-        "`${key}` is overridden to `${value}` on ${platform} in "
+        "`${key}` is overridden to `${value}` on ${subdirs} in "
         "${recipe_config_file}, but Visual Studio versions are no longer part "
         "of the compiler name. Please use `vs` and set `${key}_version` to "
         "`${year}` instead, or remove both if that is the global default "
@@ -218,7 +219,7 @@ class VersionInCompilerName(LinterMessage, _ConfigFileMessage):
     recipe_config_file: str
     key: str
     value: str
-    platform: str
+    subdirs: str
     year: str
     default_version: str
 
@@ -229,7 +230,7 @@ class VersionInCompilerName(LinterMessage, _ConfigFileMessage):
                 recipe_config_file="conda_build_config.yaml",
                 key="c_compiler",
                 value="vs2019",
-                platform="win",
+                subdirs="win-64, win-arm64",
                 year="2019",
                 default_version="2022",
             )

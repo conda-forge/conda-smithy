@@ -587,7 +587,7 @@ def test_cbc_osx_lints_variants_yaml(
             assert any(lint.startswith(exp_lint) for lint in lints)
 
 
-_FAKE_GLOBAL_COMPILERS = {
+_DUMMY_GLOBAL_COMPILERS = {
     "linux": {
         "c_compiler": ["gcc"],
         "c_compiler_version": [15],
@@ -619,7 +619,7 @@ _FAKE_GLOBAL_COMPILERS = {
               - clang-cl          # [win]
             """,
             [
-                "`cxx_compiler` is overridden to `clang-cl` on win in conda_build_config.yaml, but `cxx_compiler_version` is not"
+                "`cxx_compiler` is overridden to `clang-cl` on win-64, win-arm64 in conda_build_config.yaml, but `cxx_compiler_version` is not"
             ],
             [],
             id="clang-cl-without-version",
@@ -639,13 +639,26 @@ _FAKE_GLOBAL_COMPILERS = {
         pytest.param(
             "conda_build_config.yaml",
             """
+            cxx_compiler:         # [win and arm64]
+              - clang-cl          # [win and arm64]
+            """,
+            [
+                "`cxx_compiler` is overridden to `clang-cl` on win-arm64 in "
+                "conda_build_config.yaml, but `cxx_compiler_version` is not"
+            ],
+            [],
+            id="clang-cl-win-arm64-only",
+        ),
+        pytest.param(
+            "conda_build_config.yaml",
+            """
             c_compiler:           # [win]
               - vs2019            # [win]
             c_compiler_version:   # [win]
               - 2019              # [win]
             """,
             [
-                "`c_compiler` is overridden to `vs2019` on win in "
+                "`c_compiler` is overridden to `vs2019` on win-64, win-arm64 in "
                 "conda_build_config.yaml, but Visual Studio versions are no longer "
                 "part of the compiler name. Please use `vs` and set "
                 "`c_compiler_version` to `2019` instead"
@@ -662,7 +675,7 @@ _FAKE_GLOBAL_COMPILERS = {
               - 2022              # [win]
             """,
             [
-                "`cxx_compiler` is overridden to `vs2022` on win in "
+                "`cxx_compiler` is overridden to `vs2022` on win-64, win-arm64 in "
                 "conda_build_config.yaml, but Visual Studio versions"
             ],
             [],
@@ -678,7 +691,7 @@ _FAKE_GLOBAL_COMPILERS = {
               - 18                # [unix]
             """,
             [
-                "`c_compiler` is overridden to `vs2019` on win in conda_build_config.yaml, but Visual Studio versions"
+                "`c_compiler` is overridden to `vs2019` on win-64, win-arm64 in conda_build_config.yaml, but Visual Studio versions"
             ],
             [],
             id="version-only-for-other-platforms",
@@ -690,7 +703,7 @@ _FAKE_GLOBAL_COMPILERS = {
               - clang             # [linux]
             """,
             [
-                "`c_compiler` is overridden to `clang` on linux in conda_build_config.yaml, but `c_compiler_version` is not"
+                "`c_compiler` is overridden to `clang` on linux-64, linux-aarch64, linux-ppc64le, linux-riscv64, linux-s390x in conda_build_config.yaml, but `c_compiler_version` is not"
             ],
             [],
             id="clang-on-linux-without-version",
@@ -702,7 +715,7 @@ _FAKE_GLOBAL_COMPILERS = {
               - vs                # [win]
             """,
             [],
-            ["`c_compiler` is overridden to `vs` on win"],
+            ["`c_compiler` is overridden to `vs` on win-64, win-arm64 in "],
             id="same-as-global",
         ),
         pytest.param(
@@ -714,7 +727,9 @@ _FAKE_GLOBAL_COMPILERS = {
               - 15                # [linux]
             """,
             [],
-            ["`cxx_compiler` is overridden to `gxx` on linux"],
+            [
+                "`cxx_compiler` is overridden to `gxx` on linux-64, linux-aarch64, linux-ppc64le, linux-riscv64, linux-s390x in "
+            ],
             id="same-as-global-with-same-version",
         ),
         pytest.param(
@@ -737,7 +752,7 @@ _FAKE_GLOBAL_COMPILERS = {
             """,
             # like conda-build, unknown variant keys in selectors count as False
             [
-                "`cxx_compiler` is overridden to `clang-cl` on win in conda_build_config.yaml, but `cxx_compiler_version` is not"
+                "`cxx_compiler` is overridden to `clang-cl` on win-64, win-arm64 in conda_build_config.yaml, but `cxx_compiler_version` is not"
             ],
             [],
             id="selector-on-variant-key",
@@ -750,7 +765,7 @@ _FAKE_GLOBAL_COMPILERS = {
                 then: clang-cl
             """,
             [
-                "`cxx_compiler` is overridden to `clang-cl` on win in variants.yaml, but `cxx_compiler_version` is not"
+                "`cxx_compiler` is overridden to `clang-cl` on win-64, win-arm64 in variants.yaml, but `cxx_compiler_version` is not"
             ],
             [],
             id="variants-yaml-without-version",
@@ -777,7 +792,7 @@ _FAKE_GLOBAL_COMPILERS = {
                 then: vs2022
             """,
             [
-                "`c_compiler` is overridden to `vs2022` on win in variants.yaml, but Visual Studio versions"
+                "`c_compiler` is overridden to `vs2022` on win-64, win-arm64 in variants.yaml, but Visual Studio versions"
             ],
             [],
             id="variants-yaml-vs2022",
@@ -795,7 +810,7 @@ _FAKE_GLOBAL_COMPILERS = {
                 then: 18
             """,
             [
-                "`c_compiler` is overridden to `vs2019` on win in variants.yaml, but Visual Studio versions"
+                "`c_compiler` is overridden to `vs2019` on win-64, win-arm64 in variants.yaml, but Visual Studio versions"
             ],
             [],
             id="variants-yaml-version-only-for-unix",
@@ -808,7 +823,7 @@ _FAKE_GLOBAL_COMPILERS = {
                 then: vs
             """,
             [],
-            ["`c_compiler` is overridden to `vs` on win"],
+            ["`c_compiler` is overridden to `vs` on win-64, win-arm64 in "],
             id="variants-yaml-same-as-global",
         ),
     ],
@@ -817,8 +832,8 @@ def test_compiler_overrides(
     config_fn, config, expected_lints, expected_hints, monkeypatch
 ):
     monkeypatch.setattr(
-        "conda_smithy.linter.lints.get_global_pinning_for_platform",
-        _FAKE_GLOBAL_COMPILERS.get,
+        "conda_smithy.linter.lints._try_get_global_pinning_for_subdir",
+        lambda subdir: _DUMMY_GLOBAL_COMPILERS[subdir.split("-")[0]],
     )
     with tmp_directory() as rdir:
         rdir = Path(rdir)
@@ -844,8 +859,8 @@ def test_compiler_overrides(
 
 def test_compiler_overrides_without_global_pinning(monkeypatch):
     monkeypatch.setattr(
-        "conda_smithy.linter.lints.get_global_pinning_for_platform",
-        lambda platform: None,
+        "conda_smithy.linter.lints._try_get_global_pinning_for_subdir",
+        lambda subdir: None,
     )
     with tmp_directory() as rdir:
         rdir = Path(rdir)

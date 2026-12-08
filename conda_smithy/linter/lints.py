@@ -14,6 +14,7 @@ from rattler_build_conda_compat.jinja.jinja import render_recipe_with_context
 from rattler_build_conda_compat.loader import parse_recipe_config_file
 from ruamel.yaml import CommentedSeq
 
+from conda_smithy.configure_feedstock import ALL_PLATFORMS
 from conda_smithy.deprecations import deprecated
 from conda_smithy.feedstock_io import get_repo
 from conda_smithy.linter import conda_recipe_v1_linter
@@ -29,14 +30,14 @@ from conda_smithy.linter.utils import (
     _get_section,
     _lint_package_version_str,
     _lint_recipe_name_str,
+    _try_get_global_pinning_for_subdir,
+    _try_load_recipe_config_for_subdir,
     _wrap_hint,
     _wrap_lint,
     flatten_v1_if_else,
-    get_global_pinning_for_platform,
     get_version_independent,
     is_selector_line,
     jinja_lines,
-    load_recipe_config_for_platform,
     selector_lines,
 )
 from conda_smithy.utils import (
@@ -846,13 +847,16 @@ def _lint_compiler_overrides(
     if not os.path.exists(recipe_config_file):
         return
 
-    for platform in ("linux", "osx", "win"):
-        local = load_recipe_config_for_platform(recipe_config_file, platform)
+    # the same finding usually applies to several subdirs; report it once
+    findings: dict[tuple, list[str]] = {}
+    for platform in ALL_PLATFORMS:
+        subdir = platform.replace("_", "-")
+        local = _try_load_recipe_config_for_subdir(recipe_config_file, subdir)
         if not local or not any(
             f"{lang}_compiler" in local for lang in ("c", "cxx", "fortran")
         ):
             continue
-        global_pinning = get_global_pinning_for_platform(platform)
+        global_pinning = _try_get_global_pinning_for_subdir(subdir)
         if global_pinning is None:
             # cannot compare against the global pinning; don't guess
             return
@@ -865,34 +869,44 @@ def _lint_compiler_overrides(
             versions = _as_str_list(local.get(f"{key}_version"))
             default_names = _as_str_list(global_pinning.get(key))
             default_versions = _as_str_list(global_pinning.get(f"{key}_version"))
+            value = ", ".join(names)
+            default_version = ", ".join(default_versions)
 
             vs_years = [m.group(1) for n in names if (m := _VS_YEAR_RE.match(n))]
             if vs_years:
                 # wrong with or without a version, so check this first
-                yield msg.rv.VersionInCompilerName(
-                    recipe_config_file=recipe_config_filename,
-                    key=key,
-                    value=", ".join(names),
-                    platform=platform,
-                    year=", ".join(vs_years),
-                    default_version=", ".join(default_versions),
+                finding = (
+                    msg.rv.VersionInCompilerName,
+                    key,
+                    value,
+                    (
+                        ("year", ", ".join(vs_years)),
+                        ("default_version", default_version),
+                    ),
                 )
             elif set(names) <= set(default_names):
-                if set(versions) <= set(default_versions):
-                    yield msg.rv.RedundantCompilerOverride(
-                        recipe_config_file=recipe_config_filename,
-                        key=key,
-                        value=", ".join(names),
-                        platform=platform,
-                    )
+                if not set(versions) <= set(default_versions):
+                    continue
+                finding = (msg.rv.RedundantCompilerOverride, key, value, ())
             elif not versions and default_versions:
-                yield msg.rv.CompilerOverrideWithoutVersion(
-                    recipe_config_file=recipe_config_filename,
-                    key=key,
-                    value=", ".join(names),
-                    platform=platform,
-                    default_version=", ".join(default_versions),
+                finding = (
+                    msg.rv.CompilerOverrideWithoutVersion,
+                    key,
+                    value,
+                    (("default_version", default_version),),
                 )
+            else:
+                continue
+            findings.setdefault(finding, []).append(subdir)
+
+    for (message_cls, key, value, extra), subdirs in findings.items():
+        yield message_cls(
+            recipe_config_file=recipe_config_filename,
+            key=key,
+            value=value,
+            subdirs=", ".join(subdirs),
+            **dict(extra),
+        )
 
 
 def _lint_stdlib(
