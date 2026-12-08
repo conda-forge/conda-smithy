@@ -671,16 +671,18 @@ def assert_lint(
         return all(getattr(lint, key) == value for key, value in conditions.items())
 
     all_lints = list(lints)
-    type_lints = [x for x in all_lints if isinstance(x, types)]
-    cond_lints = [x for x in type_lints if match_conditions(x)]
+    lints_by_type = [x for x in all_lints if isinstance(x, types)]
+    lints_by_condition = [x for x in lints_by_type if match_conditions(x)]
     if not _present:
-        assert not cond_lints, f"Lints unexpectedly matched: {cond_lints}"
+        assert (
+            not lints_by_condition
+        ), f"Lints unexpectedly matched: {lints_by_condition}"
     else:
         assert all_lints, "No lints produced"
-        assert type_lints, f"No lints are of {types} types; found {all_lints}"
+        assert lints_by_type, f"No lints are of {types} types; found {all_lints}"
         assert (
-            cond_lints
-        ), f"No lints have expected parameters: {conditions}; found {type_lints}"
+            lints_by_condition
+        ), f"No lints have expected parameters: {conditions}; found {lints_by_type}"
 
 
 def assert_no_lint(
