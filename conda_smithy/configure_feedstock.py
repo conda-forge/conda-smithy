@@ -1691,19 +1691,21 @@ def _github_actions_specific_setup(jinja_env, forge_config, forge_dir, platform)
                     label += ";container.privileged=true;container.mount-scratch=true"
             data["gha_runs_on"].append(label)
 
-        # Note that win-arm64 runners do not have D:
-        on_hosted_win_64_runner = {
+        # All hosted GHA runners have D:
+        on_hosted_win_runner = {
             "windows-latest",
             "windows-2022",
             "windows-2025",
             "windows-2025-vs2026",
+            "windows-11-arm",
+            "windows-11-vs2026-arm",
         }.intersection(data["gha_runs_on"])
         fill_workflow_settings_defaults(
             workflow_settings,
             "github_actions",
             platform,
             data["build_platform"],
-            "D:" if on_hosted_win_64_runner or on_namespace else "C:",
+            "D:" if on_hosted_win_runner or on_namespace else "C:",
         )
         data.update(workflow_settings)
         # support scripts are all executable, and may also be templates (for artifact creation)
