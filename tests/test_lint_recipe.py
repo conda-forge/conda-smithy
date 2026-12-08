@@ -463,10 +463,8 @@ def test_license_file_required(recipe_version: int):
             "license": "MIT",
         }
     }
-    assert any(
-        isinstance(x, msg.r.LicenseFamily)
-        for x in linter.lint_recipe(meta, recipe_version=recipe_version)
-    )
+    lints = linter.lint_recipe(meta, recipe_version=recipe_version)
+    assert_lint(lints, msg.r.LicenseFamily)
 
 
 @pytest.mark.parametrize("recipe_version", [0, 1])
@@ -480,10 +478,8 @@ def test_license_file_empty(recipe_version: int):
             "license_file": None,
         }
     }
-    assert any(
-        isinstance(x, msg.r.LicenseFamily)
-        for x in linter.lint_recipe(meta, recipe_version=recipe_version)
-    )
+    lints = linter.lint_recipe(meta, recipe_version=recipe_version)
+    assert_lint(lints, msg.r.LicenseFamily)
 
 
 @pytest.mark.parametrize(
@@ -736,10 +732,8 @@ def test_noarch_value_recipe_v1_allows_rendered_conditional(use_noarch, value):
         "context": {"use_noarch": use_noarch},
         "build": {"noarch": f'${{{{ "python" if use_noarch else "{value}" }}}}'},
     }
-    assert not any(
-        isinstance(x, msg.r.NoarchValue)
-        for x in linter.lint_recipe(meta, recipe_version=1)
-    )
+    lints = linter.lint_recipe(meta, recipe_version=1)
+    assert_no_lint(lints, msg.r.NoarchValue)
 
 
 @pytest.mark.parametrize("use_noarch", [True, False])
@@ -751,10 +745,8 @@ def test_noarch_value_recipe_v1_allows_rendered_conditional_value_not_quoted(
         "context": {"use_noarch": use_noarch},
         "build": {"noarch": f'${{{{ "python" if use_noarch else {value} }}}}'},
     }
-    assert not any(
-        isinstance(x, msg.r.NoarchValue)
-        for x in linter.lint_recipe(meta, recipe_version=1)
-    )
+    lints = linter.lint_recipe(meta, recipe_version=1)
+    assert_no_lint(lints, msg.r.NoarchValue)
 
 
 @pytest.mark.parametrize("use_noarch", [True, False])
@@ -763,10 +755,8 @@ def test_noarch_value_recipe_v1_allows_rendered_conditional_no_else(use_noarch):
         "context": {"use_noarch": use_noarch},
         "build": {"noarch": '${{ "python" if use_noarch }}'},
     }
-    assert not any(
-        isinstance(x, msg.r.NoarchValue)
-        for x in linter.lint_recipe(meta, recipe_version=1)
-    )
+    lints = linter.lint_recipe(meta, recipe_version=1)
+    assert_no_lint(lints, msg.r.NoarchValue)
 
 
 def test_noarch_value_recipe_v1_rejects_invalid_rendered_conditional():
@@ -774,37 +764,29 @@ def test_noarch_value_recipe_v1_rejects_invalid_rendered_conditional():
         "context": {"use_noarch": True},
         "build": {"noarch": '${{ "banana" if use_noarch else none }}'},
     }
-    assert any(
-        isinstance(x, msg.r.NoarchValue) and x.given == meta["build"]["noarch"]
-        for x in linter.lint_recipe(meta, recipe_version=1)
-    )
+    lints = linter.lint_recipe(meta, recipe_version=1)
+    assert_lint(lints, msg.r.NoarchValue, given=meta["build"]["noarch"])
 
 
 @pytest.mark.parametrize("recipe_version", [0, 1])
 def test_bad_top_level(recipe_version: int):
     meta = OrderedDict([["package", {}], ["build", {}], ["sources", {}]])
-    assert any(
-        isinstance(x, msg.r.UnexpectedSection) and x.section == "sources"
-        for x in linter.lint_recipe(meta, recipe_version=recipe_version)
-    )
+    lints = linter.lint_recipe(meta, recipe_version=recipe_version)
+    assert_lint(lints, msg.r.UnexpectedSection, section="sources")
 
 
 class TestLinter(unittest.TestCase):
     def test_recipe_v1_bad_top_level_single_output(self):
         meta = OrderedDict([["recipe", {}], ["build", {}], ["source", {}]])
-        assert any(
-            isinstance(x, msg.r.UnexpectedSection) and x.section == "recipe"
-            for x in linter.lint_recipe(meta, recipe_version=1)
-        )
+        lints = linter.lint_recipe(meta, recipe_version=1)
+        assert_lint(lints, msg.r.UnexpectedSection, section="recipe")
 
     def test_recipe_v1_bad_top_level_multi_output(self):
         meta = OrderedDict(
             [["package", {}], ["build", {}], ["source", {}], ["outputs", []]]
         )
-        assert any(
-            isinstance(x, msg.r.UnexpectedSection) and x.section == "package"
-            for x in linter.lint_recipe(meta, recipe_version=1)
-        )
+        lints = linter.lint_recipe(meta, recipe_version=1)
+        assert_lint(lints, msg.r.UnexpectedSection, section="package")
 
     def test_bad_order(self):
         meta = OrderedDict([["package", {}], ["build", {}], ["source", {}]])
@@ -813,11 +795,9 @@ class TestLinter(unittest.TestCase):
 
     def test_missing_about_license_and_summary(self):
         meta = {"about": {"home": "a URL"}}
-        assert {
-            x.item
-            for x in linter.lint_recipe(meta)
-            if isinstance(x, msg.r.MissingAboutItem)
-        } == {"license", "summary"}
+        lints = list(linter.lint_recipe(meta))
+        assert_lint(lints, msg.r.MissingAboutItem, item="license")
+        assert_lint(lints, msg.r.MissingAboutItem, item="summary")
 
     def test_bad_about_license(self):
         meta = {
@@ -827,9 +807,8 @@ class TestLinter(unittest.TestCase):
                 "license": "unknown",
             }
         }
-        assert any(
-            isinstance(x, msg.r.UnknownLicense) for x in linter.lint_recipe(meta)
-        )
+        lints = linter.lint_recipe(meta)
+        assert_lint(lints, msg.r.UnknownLicense)
 
     def test_bad_about_license_family(self):
         meta = {
@@ -840,57 +819,44 @@ class TestLinter(unittest.TestCase):
                 "license_family": "BSD3",
             }
         }
-        assert any(
-            isinstance(x, msg.r.InvalidLicenseFamily) and x.license_family == "BSD3"
-            for x in linter.lint_recipe(meta)
-        )
+        lints = linter.lint_recipe(meta)
+        assert_lint(lints, msg.r.InvalidLicenseFamily, license_family="BSD3")
 
     def test_missing_about_home(self):
         meta = {"about": {"license": "BSD", "summary": "A test summary"}}
-        assert any(
-            isinstance(x, msg.r.MissingAboutItem) and x.item == "home"
-            for x in linter.lint_recipe(meta)
-        )
+        lints = linter.lint_recipe(meta)
+        assert_lint(lints, msg.r.MissingAboutItem, item="home")
 
     def test_missing_about_homepage_empty(self):
         meta = {"about": {"homepage": "", "summary": "", "license": ""}}
-        assert {
-            x.item
-            for x in linter.lint_recipe(meta, recipe_version=1)
-            if isinstance(x, msg.r.MissingAboutItem)
-        } == {"homepage", "license", "summary"}
+        lints = list(linter.lint_recipe(meta, recipe_version=1))
+        assert_lint(lints, msg.r.MissingAboutItem, item="homepage")
+        assert_lint(lints, msg.r.MissingAboutItem, item="license")
+        assert_lint(lints, msg.r.MissingAboutItem, item="summary")
 
     def test_missing_about_home_empty(self):
         meta = {"about": {"home": "", "summary": "", "license": ""}}
-        assert {
-            x.item
-            for x in linter.lint_recipe(meta)
-            if isinstance(x, msg.r.MissingAboutItem)
-        } == {"home", "license", "summary"}
+        lints = list(linter.lint_recipe(meta))
+        assert_lint(lints, msg.r.MissingAboutItem, item="home")
+        assert_lint(lints, msg.r.MissingAboutItem, item="license")
+        assert_lint(lints, msg.r.MissingAboutItem, item="summary")
 
     def test_maintainers_section(self):
-        assert any(
-            isinstance(x, msg.r.NoMaintainers)
-            for x in linter.lint_recipe({"extra": {"recipe-maintainers": []}})
-        )
+        lints = linter.lint_recipe({"extra": {"recipe-maintainers": []}})
+        assert_lint(lints, msg.r.NoMaintainers)
 
         # No extra section at all.
-        assert any(isinstance(x, msg.r.NoMaintainers) for x in linter.lint_recipe({}))
+        lints = linter.lint_recipe({})
+        assert_lint(lints, msg.r.NoMaintainers)
 
-        assert not any(
-            isinstance(x, msg.r.NoMaintainers)
-            for x in linter.lint_recipe({"extra": {"recipe-maintainers": ["a"]}})
-        )
+        lints = linter.lint_recipe({"extra": {"recipe-maintainers": ["a"]}})
+        assert_no_lint(lints, msg.r.NoMaintainers)
 
-        assert any(
-            isinstance(x, msg.r.SectionHasInvalidType) and x.name == "extra"
-            for x in linter.lint_recipe({"extra": ["recipe-maintainers"]})
-        )
+        lints = linter.lint_recipe({"extra": ["recipe-maintainers"]})
+        assert_lint(lints, msg.r.SectionHasInvalidType, name="extra")
 
-        assert any(
-            isinstance(x, msg.r.MaintainersMustBeList)
-            for x in linter.lint_recipe({"extra": {"recipe-maintainers": "Luke"}})
-        )
+        lints = linter.lint_recipe({"extra": {"recipe-maintainers": "Luke"}})
+        assert_lint(lints, msg.r.MaintainersMustBeList)
 
     def test_feedstock_name_endswith_feedstock(self):
         # Should lint when feedstock-name ends with "-feedstock"
