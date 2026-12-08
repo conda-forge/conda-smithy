@@ -1859,7 +1859,7 @@ def _azure_specific_setup(jinja_env, forge_config, forge_dir, platform):
             if docker_image := data.get("config", {}).get("docker_image"):
                 config_rendered["DOCKER_IMAGE"] = docker_image[-1]
         elif platform == "win":
-            config_rendered["build_platform"] = data["build_platform"]
+            config_rendered["CF_BUILD_PLATFORM"] = data["build_platform"]
         elif platform != "osx":
             raise ValueError(f"Unknown build platform: '{data['build_platform']}'")
 

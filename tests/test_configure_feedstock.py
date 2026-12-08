@@ -261,6 +261,7 @@ def test_upload_on_branch_azure(upload_on_branch_recipe, jinja_env):
     upload_on_branch_recipe.config["provider"]["linux"] = "azure"
     upload_on_branch_recipe.config["provider"]["osx"] = "azure"
     upload_on_branch_recipe.config["provider"]["win"] = "azure"
+    upload_on_branch_recipe.config["test"] = "native"
 
     configure_feedstock.render_azure(
         jinja_env=jinja_env,
@@ -298,6 +299,11 @@ def test_upload_on_branch_azure(upload_on_branch_recipe, jinja_env):
         if step["displayName"] == "Run Windows build"
     )
     assert win_build_step["env"]["UPLOAD_ON_BRANCH"] == "foo-branch"
+    assert "BUILD_PLATFORM" not in {key.upper() for key in win_build_step["env"]}
+    assert win_build_step["env"]["CF_BUILD_PLATFORM"] == "$(CF_BUILD_PLATFORM)"
+    for row in content_win["jobs"][0]["strategy"]["matrix"].values():
+        assert row["CF_BUILD_PLATFORM"].startswith("win-")
+        assert "build_platform" not in row
     with open(
         os.path.join(
             upload_on_branch_recipe.recipe,
@@ -306,6 +312,11 @@ def test_upload_on_branch_azure(upload_on_branch_recipe, jinja_env):
         )
     ) as fp:
         build_script_win = fp.read()
+    before_setup, _, after_setup = build_script_win.partition(
+        "CALL run_conda_forge_build_setup"
+    )
+    assert 'set "BUILD_PLATFORM=%CF_BUILD_PLATFORM%"' in before_setup
+    assert 'if not "%CF_HOST_PLATFORM%" == "%CF_BUILD_PLATFORM%" (' in after_setup
     assert "BUILD_SOURCEBRANCHNAME" in build_script_win
 
     with open(
@@ -368,6 +379,8 @@ def test_upload_on_branch_github_actions(upload_on_branch_recipe, jinja_env):
         if step["name"] == "Build on windows"
     )
     assert win_build_step["env"]["UPLOAD_ON_BRANCH"] == "foo-branch"
+    assert "BUILD_PLATFORM" not in {key.upper() for key in win_build_step["env"]}
+    assert win_build_step["env"]["CF_BUILD_PLATFORM"] == "${{ matrix.build_platform }}"
     with open(
         os.path.join(
             upload_on_branch_recipe.recipe,
@@ -376,6 +389,12 @@ def test_upload_on_branch_github_actions(upload_on_branch_recipe, jinja_env):
         )
     ) as fp:
         build_script_win = fp.read()
+    if upload_on_branch_recipe.config["conda_build_tool"] == "rattler-build":
+        _, _, after_setup = build_script_win.partition(
+            "CALL run_conda_forge_build_setup"
+        )
+        assert 'set "CF_HOST_PLATFORM=%HOST_PLATFORM%"' in after_setup
+        assert "--target-platform %CF_HOST_PLATFORM%" in after_setup
     assert r"%GITHUB_REF_NAME%" in build_script_win
 
 

@@ -90,7 +90,7 @@ jobs:
 {%- endif %}
         UPLOAD_PACKAGES: $(UPLOAD_PACKAGES)
         UPLOAD_TEMP: $(UPLOAD_TEMP)
-        build_platform: $(build_platform)
+        CF_BUILD_PLATFORM: $(CF_BUILD_PLATFORM)
         flow_run_id: azure_$(Build.BuildNumber).$(System.JobAttempt)
         remote_url: $(Build.Repository.Uri)
         sha: $(Build.SourceVersion)

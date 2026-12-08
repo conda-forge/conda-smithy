@@ -203,8 +203,17 @@ if !errorlevel! neq 0 exit /b !errorlevel!
 
 {%- if build_setup -%}
 echo Running build setup
+:: CI setup before 4.27 reads the unprefixed runner override.
+set "_SMITHY_BUILD_PLATFORM=%BUILD_PLATFORM%"
+if defined CF_BUILD_PLATFORM set "BUILD_PLATFORM=%CF_BUILD_PLATFORM%"
 {{ build_setup }}
 if !errorlevel! neq 0 exit /b !errorlevel!
+if defined CF_BUILD_PLATFORM (
+    set "BUILD_PLATFORM=%_SMITHY_BUILD_PLATFORM%"
+) else (
+    set "CF_BUILD_PLATFORM=%BUILD_PLATFORM%"
+)
+set "_SMITHY_BUILD_PLATFORM="
 {%- endif %}
 
 call :end_group
@@ -214,13 +223,15 @@ if EXIST %FEEDSTOCK_ROOT%\LICENSE.txt (
     copy "%FEEDSTOCK_ROOT%\\LICENSE.txt" "%RECIPE_ROOT%\\recipe-scripts-license.txt"
 )
 
+:: Older or custom CI setup scripts may only set the unprefixed host platform.
+if not defined CF_HOST_PLATFORM set "CF_HOST_PLATFORM=%HOST_PLATFORM%"
 {%- if test == "native" %}
-if NOT [%HOST_PLATFORM%] == [%BUILD_PLATFORM%] (
+if not "%CF_HOST_PLATFORM%" == "%CF_BUILD_PLATFORM%" (
     set "EXTRA_CB_OPTIONS=%EXTRA_CB_OPTIONS% {{ NO_TEST_FLAG }}"
 )
 {%- endif %}
 {%- if test == "native_and_emulated" %}
-if NOT [%HOST_PLATFORM%] == [%BUILD_PLATFORM%] (
+if not "%CF_HOST_PLATFORM%" == "%CF_BUILD_PLATFORM%" (
     if [%CROSSCOMPILING_EMULATOR%] == [] (
         set "EXTRA_CB_OPTIONS=%EXTRA_CB_OPTIONS% {{ NO_TEST_FLAG }}"
     )
@@ -251,7 +262,7 @@ echo Building recipe
     --recipe "%RECIPE_ROOT%" ^
     -m %CONFIG_FILE% ^
     %EXTRA_CB_OPTIONS% ^
-    --target-platform %HOST_PLATFORM%
+    --target-platform %CF_HOST_PLATFORM%
 
 {%- endif %}
 

@@ -236,8 +236,8 @@ jobs:
         set "sha=%GITHUB_SHA%"
         call ".scripts\run_win_build.bat"
       env:
-        {#- BUILD_PLATFORM needed to distinguish emulated/native builds #}
-        BUILD_PLATFORM: {% raw %}${{ matrix.build_platform }}{% endraw %}
+        {#- Windows CI setup uses CF_BUILD_PLATFORM to distinguish emulated/native builds #}
+        CF_BUILD_PLATFORM: {% raw %}${{ matrix.build_platform }}{% endraw %}
         CI: github_actions
         CONDA_BLD_PATH: {% raw %}${{ matrix.build_workspace_dir }}{% endraw %}
         CONFIG: {% raw %}${{ matrix.CONFIG }}{% endraw %}
