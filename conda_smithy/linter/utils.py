@@ -319,7 +319,7 @@ def load_linter_toml_metadata():
     return tomllib.loads(hints_toml_str)
 
 
-def _get_global_pinning_yaml() -> Optional[str]:
+def _try_get_global_pinning_yaml() -> Optional[str]:
     """conda-forge's global pinning file, or None if it cannot be fetched."""
     url = f"{PINNING_FEEDSTOCK_RAW}/recipe/conda_build_config.yaml"
     return _try_fetch_url_content_cached(url)
@@ -328,7 +328,7 @@ def _get_global_pinning_yaml() -> Optional[str]:
 def get_global_pinning_python_min() -> Optional[str]:
     """The default `python_min` from conda-forge's global pinning, as a
     string, or None if it cannot be fetched."""
-    if (pinning_yaml := _get_global_pinning_yaml()) is None:
+    if (pinning_yaml := _try_get_global_pinning_yaml()) is None:
         return None
     python_min = get_yaml().load(pinning_yaml).get("python_min")
     if isinstance(python_min, Sequence) and not isinstance(python_min, str):
@@ -338,9 +338,10 @@ def get_global_pinning_python_min() -> Optional[str]:
     return str(python_min) if python_min is not None else None
 
 
-def _selector_namespace(platform: str) -> dict[str, Any]:
-    """Selector namespace for the x86_64 flavour of `platform` (linux, osx, win)."""
-    return get_selectors(Config(host_platform=platform, host_arch="64"))
+def _get_selector_namespace(subdir: str) -> dict[str, Any]:
+    """Selector namespace for `subdir`, e.g. `win-arm64`."""
+    platform, arch = subdir.split("-", 1)
+    return get_selectors(Config(host_platform=platform, host_arch=arch))
 
 
 def _drop_empty_values(variant_config: Any) -> dict[str, Any]:
@@ -350,39 +351,36 @@ def _drop_empty_values(variant_config: Any) -> dict[str, Any]:
     return {k: v for k, v in variant_config.items() if v is not None}
 
 
-def load_recipe_config_for_platform(
-    recipe_config_file: str, platform: str
+def _try_load_recipe_config_for_subdir(
+    recipe_config_file: str, subdir: str
 ) -> Optional[dict[str, Any]]:
     """Variant config of `recipe/{conda_build_config,variants}.yaml` with the
-    selectors evaluated for `platform`, or None if the file cannot be parsed.
+    selectors evaluated for `subdir`, or None if the file cannot be parsed.
 
     As in conda-build, variant keys used in selectors count as False."""
-    namespace = _selector_namespace(platform)
+    namespace = _get_selector_namespace(subdir)
     try:
         if os.path.basename(recipe_config_file) == "variants.yaml":
-            content = rattler_loader.parse_recipe_config_file(
+            return rattler_loader.parse_recipe_config_file(
                 recipe_config_file, namespace, allow_missing_selector=True
             )
-        else:
-            with open(recipe_config_file, encoding="utf-8") as fh:
-                text = fh.read()
-            content = get_yaml().load(
-                select_lines(text, namespace, variants_in_place=False)
-            )
-    except Exception as e:
-        logger.debug(
-            "Could not evaluate %s for %s: %r", recipe_config_file, platform, e
+        with open(recipe_config_file, encoding="utf-8") as fh:
+            text = fh.read()
+        content = get_yaml().load(
+            select_lines(text, namespace, variants_in_place=False)
         )
+    except Exception as e:
+        logger.debug("Could not evaluate %s for %s: %r", recipe_config_file, subdir, e)
         return None
     return _drop_empty_values(content)
 
 
-def get_global_pinning_for_platform(platform: str) -> Optional[dict[str, Any]]:
+def _try_get_global_pinning_for_subdir(subdir: str) -> Optional[dict[str, Any]]:
     """conda-forge's global pinning with the selectors evaluated for
-    `platform`, or None if it cannot be fetched."""
-    if (pinning_yaml := _get_global_pinning_yaml()) is None:
+    `subdir`, or None if it cannot be fetched."""
+    if (pinning_yaml := _try_get_global_pinning_yaml()) is None:
         return None
-    namespace = _selector_namespace(platform)
+    namespace = _get_selector_namespace(subdir)
     return _drop_empty_values(
         get_yaml().load(select_lines(pinning_yaml, namespace, variants_in_place=False))
     )
