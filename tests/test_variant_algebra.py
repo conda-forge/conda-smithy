@@ -350,6 +350,49 @@ def test_no_ordering():
     assert res["xyz"] == ["2"]
 
 
+def test_no_ordering_value_already_present():
+    start = parse_variant(dedent("""\
+    pythia8:
+        - 8.311
+        - 8.312
+        - 8.318
+    """))
+
+    mig = parse_variant(dedent("""\
+    __migrator:
+        kind:
+            version
+        migration_number:
+            1
+    pythia8:
+        - 8.318
+    """))
+
+    res = variant_add(start, mig)
+    assert res["pythia8"] == ["8.311", "8.312", "8.318"]
+
+
+def test_no_ordering_value_not_present():
+    start = parse_variant(dedent("""\
+    pythia8:
+        - 8.311
+        - 8.312
+    """))
+
+    mig = parse_variant(dedent("""\
+    __migrator:
+        kind:
+            version
+        migration_number:
+            1
+    pythia8:
+        - 8.318
+    """))
+
+    res = variant_add(start, mig)
+    assert res["pythia8"] == ["8.318", "8.312"]
+
+
 def test_ordering_downgrade():
     start = parse_variant(dedent("""\
     jpeg:

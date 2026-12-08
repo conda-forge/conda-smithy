@@ -420,11 +420,23 @@ def variant_add(v1: dict, v2: dict) -> dict[str, Any]:
         already_handled |= pk_group
 
     # all other keys
+    zipped_keys = {k for g in zip_key_groups for k in g}
     for k in joint - already_handled:
         v_left, v_right = ensure_list(v1[k]), ensure_list(v2[k])
-        joint_variant[k] = variant_key_add(
-            k, v_left, v_right, ordering=ordering.get(k, None)
-        )
+        k_ordering = ordering.get(k, None)
+        if (
+            k_ordering is None
+            and k not in zipped_keys
+            and len(v_right) <= len(v_left)
+            and set(v_right) <= set(v_left)
+        ):
+            # Every value of the migration is already present, e.g. because the
+            # recipe lists it explicitly next to older values. The positional
+            # merge in variant_key_add would overwrite the first entry with the
+            # migrated value and silently drop it, so keep the values as they are.
+            joint_variant[k] = v_left
+            continue
+        joint_variant[k] = variant_key_add(k, v_left, v_right, ordering=k_ordering)
 
     out = {
         **tlz.keyfilter(lambda k: k in left, v1),
