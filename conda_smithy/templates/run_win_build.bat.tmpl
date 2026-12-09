@@ -34,6 +34,7 @@ set CONFIG_FILE=%CI_SUPPORT%\%CONFIG%.yaml
 
 set "MICROMAMBA_VERSION=2.10.0-0"
 set "MINIFORGE_VERSION=26.9.4-2"
+set "PIXI_VERSION=0.86.0-0"
 {#- PROCESSOR_ARCHITECTURE is set by the OS and either AMD64 or ARM64 #}
 {#- yet other conventions for micromamba and miniforge #}
 if "%PROCESSOR_ARCHITECTURE%"=="AMD64" (
@@ -41,11 +42,13 @@ if "%PROCESSOR_ARCHITECTURE%"=="AMD64" (
     set "full_arch=x86_64"
     set "MICROMAMBA_SHA256=f8b4284bd4eb1134122eaf93b3ea6c7be567e596de5829e1a6f478e34e41974a"
     set "MINIFORGE_SHA256=9d83983669bc5d3b5dd4c631454bf953c3caf4ac78b9c9ada9971e5b021d83c3"
+    set "PIXI_SHA256=ab1daee0a4e3c327124705318d2ccdb5389f65164d6ad8c2211832eb3db4dc98"
 ) else (
     set "short_arch=arm64"
     set "full_arch=arm64"
     set "MICROMAMBA_SHA256=1fcb3463c684d02366a3d447c153d00922decb16999eef7fb4634d0942a9093e"
     set "MINIFORGE_SHA256=4cbb52ff0239488723f5e7ed0f362d393fc471a733dcd5ee9b03c74f188010c4"
+    set "PIXI_SHA256=6dbbe259f742856d84251154628f8824e18b37146268f9d19e5dd163dfae3c81"
 )
 
 {%- if conda_install_tool == "micromamba" %}
@@ -53,7 +56,7 @@ if "%PROCESSOR_ARCHITECTURE%"=="AMD64" (
 call :start_group "Provisioning base env with micromamba"
 
 set "MAMBA_ROOT_PREFIX=%MINIFORGE_HOME%-micromamba-%RANDOM%"
-set "MICROMAMBA_URL=https://github.com/mamba-org/micromamba-releases/releases/download/%MICROMAMBA_VERSION%/micromamba-win-%short_arch%"
+set "MICROMAMBA_URL=https://github.com/conda-forge/micromamba-pixi-releases/releases/download/%MICROMAMBA_VERSION%/micromamba-win-%short_arch%.exe"
 set "MICROMAMBA_TMPDIR=%TMP%\micromamba-%RANDOM%"
 set "MICROMAMBA_EXE=%MICROMAMBA_TMPDIR%\micromamba.exe"
 
@@ -85,13 +88,19 @@ call :end_group
 
 call :start_group "Provisioning base env with pixi"
 
-echo Installing pixi
-set "PIXI_INSTALLER=%TMP%\pixi-install-%RANDOM%.ps1"
-call :download "https://pixi.sh/install.ps1" "%PIXI_INSTALLER%"
+set "PIXI_URL=https://github.com/conda-forge/micromamba-pixi-releases/releases/download/pixi-%PIXI_VERSION%/pixi-win-%short_arch%.exe"
+set "PIXI_BIN_DIR=%USERPROFILE%\.pixi\bin"
+set "PIXI_EXE=%PIXI_BIN_DIR%\pixi.exe"
+
+echo Downloading pixi %PIXI_VERSION% from %PIXI_URL%
+if not exist "%PIXI_BIN_DIR%" mkdir "%PIXI_BIN_DIR%"
+call :download "%PIXI_URL%" "%PIXI_EXE%"
 if !errorlevel! neq 0 exit /b !errorlevel!
-powershell -NoProfile -ExecutionPolicy Bypass -File "%PIXI_INSTALLER%"
+
+if "%PIXI_SHA256%"=="" exit /b 1
+powershell -ExecutionPolicy Bypass -Command "$h = Get-FileHash '%PIXI_EXE%' -ErrorAction Stop; if ($h.Hash -ne $env:PIXI_SHA256) { Write-Error "SHA256 mismatch:`n  Expected: $env:PIXI_SHA256`n  Actual:   $($h.Hash)"; exit 1 }"
 if !errorlevel! neq 0 exit /b !errorlevel!
-set "PATH=%USERPROFILE%\.pixi\bin;%PATH%"
+set "PATH=%PIXI_BIN_DIR%;%PATH%"
 
 echo Installing environment
 if "%PIXI_CACHE_DIR%"=="%MINIFORGE_HOME%" (

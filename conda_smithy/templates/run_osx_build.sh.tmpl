@@ -30,14 +30,17 @@ export RATTLER_CACHE_DIR="${CONDA_BLD_PATH}/pkg_cache"
 arch=$(uname -m)
 MICROMAMBA_VERSION="2.10.0-0"
 MINIFORGE_VERSION="26.9.4-2"
+PIXI_VERSION="0.86.0-0"
 if [[ "${arch}" == "x86_64" ]]; then
   arch="64"
   MICROMAMBA_SHA256="8421462a1ef1df9f7acd114f9e2a24c1332ce4f4e29f44465b4acb44e2755172"
   MINIFORGE_SHA256="30e82ce68875fc50b917a3a541ea0516272866584187f7ea980ce8eaf715807d"
+  PIXI_SHA256="eab062cdb2de4c77b0d68c494b6734bee06126097fdc5797f6f65cea0a8ba587"
 else
   # arch is already correct
   MICROMAMBA_SHA256="c547639f5caf742236641c362746abb4a3505774753ecd08fe341643670c4c01"
   MINIFORGE_SHA256="fb567612b76f4ef46de326f04425dbe381b6afc6a66c545f5043255a5ef34258"
+  PIXI_SHA256="2aaded20a18add4b9eb567fb1416a280cff548ae423d3127e7a073c1ac544442"
 fi
 
 {%- if conda_install_tool == "micromamba" %}
@@ -45,7 +48,7 @@ fi
 ( startgroup "Provisioning base env with micromamba" ) 2> /dev/null
 
 MAMBA_ROOT_PREFIX="${MINIFORGE_HOME}-micromamba-$(date +%s)"
-MICROMAMBA_URL="https://github.com/mamba-org/micromamba-releases/releases/download/${MICROMAMBA_VERSION}/micromamba-osx-${arch}"
+MICROMAMBA_URL="https://github.com/conda-forge/micromamba-pixi-releases/releases/download/${MICROMAMBA_VERSION}/micromamba-osx-${arch}"
 MICROMAMBA_TMPDIR=$(mktemp -d)
 MICROMAMBA_EXE=${MICROMAMBA_TMPDIR}/micromamba
 
@@ -62,7 +65,7 @@ echo "Moving pkgs cache from ${MAMBA_ROOT_PREFIX} to ${MINIFORGE_HOME}"
 mv "${MAMBA_ROOT_PREFIX}/pkgs" "${MINIFORGE_HOME}"
 
 echo Cleaning up micromamba
-rm -rf "${MAMBA_ROOT_PREFIX}" "${MICROMAMBA_EXE}" || :
+rm -rf "${MAMBA_ROOT_PREFIX}" "${MICROMAMBA_TMPDIR}" || :
 
 ( endgroup "Provisioning base env with micromamba" ) 2> /dev/null
 
@@ -70,12 +73,16 @@ rm -rf "${MAMBA_ROOT_PREFIX}" "${MICROMAMBA_EXE}" || :
 
 ( startgroup "Provisioning base env with pixi" ) 2> /dev/null
 
-echo Installing pixi
-PIXI_INSTALLER="$(mktemp)"
-curl --fail --retry 5 --retry-delay 5 -sSL -o "${PIXI_INSTALLER}" https://pixi.sh/install.sh
-bash "${PIXI_INSTALLER}"
-rm -f "${PIXI_INSTALLER}"
-export PATH="~/.pixi/bin:$PATH"
+PIXI_URL="https://github.com/conda-forge/micromamba-pixi-releases/releases/download/pixi-${PIXI_VERSION}/pixi-osx-${arch}"
+PIXI_BIN_DIR="${HOME}/.pixi/bin"
+PIXI_EXE="${PIXI_BIN_DIR}/pixi"
+
+echo "Downloading pixi ${PIXI_VERSION}"
+mkdir -p "${PIXI_BIN_DIR}"
+curl --fail --retry 5 --retry-delay 5 -L -o "${PIXI_EXE}" "${PIXI_URL}"
+echo "${PIXI_SHA256} *${PIXI_EXE}" | shasum -a 256 -c
+chmod +x "${PIXI_EXE}"
+export PATH="${PIXI_BIN_DIR}:$PATH"
 
 pushd "${FEEDSTOCK_ROOT}"
 echo Installing environment
