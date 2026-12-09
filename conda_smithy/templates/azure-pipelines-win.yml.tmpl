@@ -80,9 +80,10 @@ jobs:
         call ".scripts\run_win_build.bat"
       displayName: Run Windows build
       env:
+        CF_BUILD_PLATFORM: $(CF_BUILD_PLATFORM)
         CI: azure
-        CONFIG: $(CONFIG)
         CONDA_BLD_PATH: $(build_workspace_dir)
+        CONFIG: $(CONFIG)
         MINIFORGE_HOME: $(tools_install_dir)
         PYTHONUNBUFFERED: 1
 {%- if upload_on_branch %}
@@ -90,7 +91,6 @@ jobs:
 {%- endif %}
         UPLOAD_PACKAGES: $(UPLOAD_PACKAGES)
         UPLOAD_TEMP: $(UPLOAD_TEMP)
-        CF_BUILD_PLATFORM: $(CF_BUILD_PLATFORM)
         flow_run_id: azure_$(Build.BuildNumber).$(System.JobAttempt)
         remote_url: $(Build.Repository.Uri)
         sha: $(Build.SourceVersion)
