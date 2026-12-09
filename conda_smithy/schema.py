@@ -61,7 +61,7 @@ class CIservices(StrEnum):
     disable = "None"
 
 
-class Lints(StrEnum):
+class LegacyLints(StrEnum):
     LINT_CHECK_USAGE_OF_WHLS = "lint_check_usage_of_whls"
     LINT_NOARCH_SELECTORS = "lint_noarch_selectors"
     LINT_STDLIB = "lint_stdlib"
@@ -382,7 +382,7 @@ class CondaBuildConfig(BaseModel):
 
 
 class LinterConfig(BaseModel):
-    skip: Optional[list[Lints]] = Field(
+    skip: Optional[list[LegacyLints]] = Field(
         default_factory=list,
         description="List of lints to skip",
     )
