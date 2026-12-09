@@ -393,6 +393,73 @@ def test_no_ordering_value_not_present():
     assert res["pythia8"] == ["8.318", "8.312"]
 
 
+def test_ordering_value_already_present():
+    # With an ordering the merge is done by value, so the existing values are
+    # kept by variant_key_add itself rather than by the shortcut for unordered keys
+    start = parse_variant(dedent("""\
+    pythia8:
+        - 8.311
+        - 8.312
+        - 8.318
+    """))
+
+    mig = parse_variant(dedent("""\
+    __migrator:
+        kind:
+            version
+        migration_number:
+            1
+        ordering:
+            pythia8:
+                - 8.311
+                - 8.312
+                - 8.318
+    pythia8:
+        - 8.318
+    """))
+
+    res = variant_add(start, mig)
+    assert res["pythia8"] == ["8.311", "8.312", "8.318"]
+
+
+def test_no_ordering_value_already_present_zipped():
+    # pythia8 is zipped with hepmc3, so its values must be merged position by
+    # position like the hepmc3 values. Keeping the existing pythia8 values would
+    # pair 8.311 with the migrated hepmc3 3.3.
+    start = parse_variant(dedent("""\
+    pythia8:
+        - 8.311
+        - 8.312
+        - 8.318
+    hepmc3:
+        - 3.2.5
+        - 3.2.6
+        - 3.2.7
+    zip_keys:
+        - - pythia8
+          - hepmc3
+    """))
+
+    mig = parse_variant(dedent("""\
+    __migrator:
+        kind:
+            version
+        migration_number:
+            1
+    pythia8:
+        - 8.318
+    hepmc3:
+        - 3.3
+    zip_keys:
+        - - pythia8
+          - hepmc3
+    """))
+
+    res = variant_add(start, mig)
+    assert res["pythia8"] == ["8.318", "8.312", "8.318"]
+    assert res["hepmc3"] == ["3.3", "3.2.6", "3.2.7"]
+
+
 def test_ordering_downgrade():
     start = parse_variant(dedent("""\
     jpeg:
