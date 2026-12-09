@@ -1676,30 +1676,25 @@ def _github_actions_specific_setup(jinja_env, forge_config, forge_dir, platform)
 
         data["gha_runs_on"] = []
         with_gpu = False
+        on_hosted_win_runner = False
         on_namespace = False
         for label in labels:
             if label.startswith("cirun-"):
                 # Patch Cirun runners to add some extra debug info
                 label += "--${{ github.run_id }}-" + data["config_name_short"]
+            elif label.startswith("namespace-profile-"):
+                on_namespace = True
+                if "-on-linux-" in label:
+                    label += ";container.privileged=true;container.mount-scratch=true"
+            # All non-hosted GHA runners use a provider-* prefix.
+            elif label.startswith("windows-"):
+                on_hosted_win_runner = True
             if "gpu" in label.lower():
                 # Having 'gpu' in one label name is enough to trigger
                 # the extra docker args needed on Linux
                 with_gpu = True
-            if label.startswith("namespace-profile-"):
-                on_namespace = True
-                if "-on-linux-" in label:
-                    label += ";container.privileged=true;container.mount-scratch=true"
             data["gha_runs_on"].append(label)
 
-        # All hosted GHA runners have D:
-        on_hosted_win_runner = {
-            "windows-latest",
-            "windows-2022",
-            "windows-2025",
-            "windows-2025-vs2026",
-            "windows-11-arm",
-            "windows-11-vs2026-arm",
-        }.intersection(data["gha_runs_on"])
         fill_workflow_settings_defaults(
             workflow_settings,
             "github_actions",
