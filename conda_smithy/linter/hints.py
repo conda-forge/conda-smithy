@@ -513,9 +513,9 @@ def _hint_python_version_independent_test_latest(
             return
 
 
-# LICENSE, LICENSE.txt, LICENSE-MIT, LICENCES.md, COPYING.LESSER, NOTICE, ...
+# LICENSE, LICENSE.txt, LICENSE-MIT, LICENSE_1_0.txt, COPYING.LESSER, NOTICE, ...
 UPSTREAM_LICENSE_FILE_RE = re.compile(
-    r"^(?:LICEN[CS]E|COPYING|NOTICE)S?(?:[-.][A-Z0-9.-]*)?$", re.IGNORECASE
+    r"^(?:LICEN[CS]E|COPYING|NOTICE)S?(?:[-._][A-Z0-9._-]*)?$", re.IGNORECASE
 )
 # ... but not license headers, binary-distribution variants or source/config files
 NOT_A_LICENSE_TEXT_RE = re.compile(
@@ -566,7 +566,7 @@ def _github_repos_for_recipe(about_section, sources_section) -> list[str]:
         if (
             owner.lower() in GITHUB_NON_REPO_OWNERS
             or (owner.lower() == "conda-forge" and name.lower().endswith("-feedstock"))
-            or re.match(r"tree/[^/]+/.", rest)
+            or re.match(r"(?:tree|blob)/[^/]+/.", rest)
         ):
             continue
         repo = f"{owner}/{name}"
