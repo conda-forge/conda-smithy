@@ -6511,23 +6511,18 @@ def test_run_conda_forge_specific_routes_unverified_to_lints(monkeypatch):
     monkeypatch.setattr(linter, "_maintainer_exists", lambda m: None)
     monkeypatch.setattr(linter, "load_linter_toml_metadata", lambda: {})
     meta = {"extra": {"recipe-maintainers": ["chrisburr"]}}
-    lints, hints = [], []
-    linter.run_conda_forge_specific(meta, None, lints, hints)
-    assert not any("does not exist" in lint for lint in lints)
-    assert any(
-        'Could not verify that recipe maintainer "chrisburr" exists' in lint
-        for lint in lints
-    )
+    lints = list(linter._run_conda_forge_specific(meta, None))
+    assert_no_lint(lints, msg.cf.MaintainerMissing)
+    assert_lint(lints, msg.cf.InconclusiveMaintainerCheck, maintainer="chrisburr")
 
 
 def test_run_conda_forge_specific_routes_missing_to_lints(monkeypatch):
     monkeypatch.setattr(linter, "_maintainer_exists", lambda m: False)
     monkeypatch.setattr(linter, "load_linter_toml_metadata", lambda: {})
     meta = {"extra": {"recipe-maintainers": ["nope"]}}
-    lints, hints = [], []
-    linter.run_conda_forge_specific(meta, None, lints, hints)
-    assert any('Recipe maintainer "nope" does not exist' in lint for lint in lints)
-    assert not any("Could not verify" in hint for hint in hints)
+    lints = list(linter._run_conda_forge_specific(meta, None))
+    assert_lint(lints, msg.cf.MaintainerMissing, maintainer="nope")
+    assert_no_lint(lints, msg.cf.InconclusiveMaintainerCheck)
 
 
 def test_run_conda_forge_specific_missing_linter_hints_table(monkeypatch):
@@ -6536,12 +6531,7 @@ def test_run_conda_forge_specific_missing_linter_hints_table(monkeypatch):
         "package": {"name": "foo"},
         "requirements": {"run": ["python"]},
     }
-    lints, hints = [], []
-
-    linter.run_conda_forge_specific(meta, None, lints, hints)
-
-    assert lints == []
-    assert hints == []
+    assert list(linter._run_conda_forge_specific(meta, None)) == []
 
 
 def test_invalid_workflow_settings(tmp_path):
