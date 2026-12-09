@@ -2490,14 +2490,6 @@ class TestCliRecipeLint(unittest.TestCase):
             linter.main(recipe_dir)
 
     def test_jinja_variable_def(self):
-        expected_message = (
-            "Jinja2 variable definitions are suggested to "
-            "take a ``{%<one space>set<one space>"
-            "<variable name><one space>=<one space>"
-            "<expression><one space>%}`` form. See lines "
-            f"{[2]}"
-        )
-
         with tmp_directory() as recipe_dir:
 
             def assert_jinja(jinja_var, is_good=True):
@@ -2506,19 +2498,11 @@ class TestCliRecipeLint(unittest.TestCase):
                              {{% set name = "conda-smithy" %}}
                              {jinja_var}
                              """)
-                lints, hints = linter.lintify_meta_yaml({}, recipe_dir)
+                lints = linter.lint_recipe({}, recipe_dir)
                 if is_good:
-                    message = (
-                        "Found lints when there shouldn't have been a "
-                        f"lint for '{jinja_var}'."
-                    )
+                    assert_no_lint(lints, msg.r.JinjaDefinitions)
                 else:
-                    message = f"Expecting lints for '{jinja_var}', but didn't get any."
-                self.assertEqual(
-                    not is_good,
-                    any(lint.startswith(expected_message) for lint in lints),
-                    message,
-                )
+                    assert_lint(lints, msg.r.JinjaDefinitions, lines=[2])
 
             assert_jinja('{% set version = "0.27.3" %}')
             assert_jinja('{% set version="0.27.3" %}', is_good=False)
