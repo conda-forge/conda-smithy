@@ -210,7 +210,7 @@ echo Setting up configuration
 setup_conda_rc "%FEEDSTOCK_ROOT%" "%RECIPE_ROOT%" "%CONFIG_FILE%"
 if !errorlevel! neq 0 exit /b !errorlevel!
 
-{%- if build_setup -%}
+{%- if build_setup %}
 echo Running build setup
 {{ build_setup }}
 if !errorlevel! neq 0 exit /b !errorlevel!

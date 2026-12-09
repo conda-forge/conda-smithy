@@ -307,6 +307,7 @@ def test_upload_on_branch_azure(upload_on_branch_recipe, jinja_env):
     ) as fp:
         build_script_win = fp.read()
     assert "BUILD_SOURCEBRANCHNAME" in build_script_win
+    assert "echo Running build setup" in build_script_win.splitlines()
 
     with open(
         os.path.join(
@@ -2710,7 +2711,7 @@ def test_tools_build_paths_gha(py_recipe, jinja_env, win64_label: str, cross: bo
     expected = {
         target_built_on_linux_64: ("~/miniforge3", "build_artifacts"),
         target_built_on_osx_arm64: ("~/miniforge3", "~/miniforge3/conda-bld"),
-        target_built_on_win_arm64: (r"C:\Miniforge", r"C:\\bld\\"),
+        target_built_on_win_arm64: (r"D:\Miniforge", r"D:\\bld\\"),
         target_built_on_win_64: (
             (r"C:\Miniforge", r"C:\\bld\\")
             if (win64_label or "").startswith("blacksmith")
