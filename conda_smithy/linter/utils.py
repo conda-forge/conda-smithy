@@ -362,7 +362,11 @@ def _python_tests_cover_latest(tests_section, run_reqs):
     ``run_reqs`` caps the test environment, so a single version is enough then.
     """
     for req in flatten_v1_if_else(run_reqs or []):
-        if isinstance(req, str) and req.split()[:1] == ["python"] and "<" in req:
+        if (
+            isinstance(req, str)
+            and re.match(r"python(?:\s|[<>=!~,]|$)", req.strip())
+            and "<" in req
+        ):
             return True
 
     for test in tests_section or []:
