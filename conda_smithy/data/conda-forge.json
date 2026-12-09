@@ -1008,13 +1008,25 @@
       "title": "GithubConfig",
       "type": "object"
     },
+    "LegacyLints": {
+      "enum": [
+        "lint_check_usage_of_whls",
+        "lint_noarch_selectors",
+        "lint_stdlib",
+        "hint_os_version",
+        "hint_pip_no_build_backend",
+        "hint_python_min"
+      ],
+      "title": "LegacyLints",
+      "type": "string"
+    },
     "LinterConfig": {
       "properties": {
         "skip": {
           "anyOf": [
             {
               "items": {
-                "$ref": "#/$defs/Lints"
+                "$ref": "#/$defs/LegacyLints"
               },
               "type": "array"
             },
@@ -1028,18 +1040,6 @@
       },
       "title": "LinterConfig",
       "type": "object"
-    },
-    "Lints": {
-      "enum": [
-        "lint_check_usage_of_whls",
-        "lint_noarch_selectors",
-        "lint_stdlib",
-        "hint_os_version",
-        "hint_pip_no_build_backend",
-        "hint_python_min"
-      ],
-      "title": "Lints",
-      "type": "string"
     },
     "Literal__skip____quick____max__": {
       "properties": {
