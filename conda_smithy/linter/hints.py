@@ -6,7 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator, Mapping, Sequence
 from fnmatch import fnmatchcase
 from glob import glob
 from typing import Any
@@ -513,17 +513,36 @@ def _hint_python_version_independent_test_latest(
             return
 
 
-UPSTREAM_LICENSE_FILE_RE = re.compile(r"^(LICEN[CS]E|NOTICE|COPYING)", re.IGNORECASE)
-GITHUB_REPO_RE = re.compile(
-    r"^(?:git\+)?https?://(?:www\.)?github\.com/"
-    r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[/#?]|$)"
+# LICENSE, LICENSE.txt, LICENSE-MIT, LICENCES.md, COPYING.LESSER, NOTICE, ...
+UPSTREAM_LICENSE_FILE_RE = re.compile(
+    r"^(?:LICEN[CS]E|COPYING|NOTICE)S?(?:[-.][A-Z0-9.-]*)?$", re.IGNORECASE
 )
+# ... but not license headers, binary-distribution variants or source/config files
+NOT_A_LICENSE_TEXT_RE = re.compile(
+    r"HEADER|BINARY|\.(?:PY|TOML|YML|YAML|JSON|CFG|INI|SH|JS|TS|GO|RS|C|H|CPP|HPP)$",
+    re.IGNORECASE,
+)
+GITHUB_REPO_RE = re.compile(
+    r"^(?:(?:git\+)?(?:https?|git|ssh)://(?:git@)?(?:www\.)?github\.com/"
+    r"|git@github\.com:)"
+    r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[/#?@]|$)",
+    re.IGNORECASE,
+)
+GITHUB_NON_REPO_OWNERS = {"orgs", "sponsors", "users", "apps", "marketplace"}
 
 
-def _github_repo_for_recipe(about_section, sources_section) -> str | None:
-    """Find the upstream GitHub ``owner/repo`` of a recipe, if any.
+def _is_upstream_license_file(name: str) -> bool:
+    return bool(
+        UPSTREAM_LICENSE_FILE_RE.match(name) and not NOT_A_LICENSE_TEXT_RE.search(name)
+    )
 
-    URLs that still contain templating in the owner or repo name don't match.
+
+def _github_repos_for_recipe(about_section, sources_section) -> list[str]:
+    """Find candidate upstream GitHub ``owner/repo`` names of a recipe.
+
+    Most specific candidates come first. URLs that still contain templating in
+    the owner or repo name, point at a conda-forge feedstock, or point into a
+    subdirectory of a repository (e.g. monorepos) are ignored.
     """
     candidates = [about_section.get("repository"), about_section.get("dev_url")]
     for source in sources_section or []:
@@ -534,42 +553,67 @@ def _github_repo_for_recipe(about_section, sources_section) -> str | None:
         candidates.extend([source.get("git"), source.get("git_url")])
     candidates.extend([about_section.get("homepage"), about_section.get("home")])
 
+    repos = []
     for candidate in candidates:
         if not isinstance(candidate, str):
             continue
-        match = GITHUB_REPO_RE.match(candidate.strip())
-        if match:
-            return f"{match.group(1)}/{match.group(2)}"
-    return None
+        candidate = candidate.strip()
+        match = GITHUB_REPO_RE.match(candidate)
+        if not match:
+            continue
+        owner, name = match.groups()
+        rest = candidate[match.end() :]
+        if (
+            owner.lower() in GITHUB_NON_REPO_OWNERS
+            or (owner.lower() == "conda-forge" and name.lower().endswith("-feedstock"))
+            or re.match(r"tree/[^/]+/.", rest)
+        ):
+            continue
+        repo = f"{owner}/{name}"
+        if repo.lower() not in (r.lower() for r in repos):
+            repos.append(repo)
+    return repos
+
+
+def _license_files_of(about_section) -> list:
+    if not isinstance(about_section, Mapping):
+        return []
+    license_files = about_section.get("license_file") or []
+    if not isinstance(license_files, list):
+        license_files = [license_files]
+    return flatten_v1_if_else(license_files)
 
 
 def _hint_license_files_missing_upstream(
     about_section,
     sources_section,
-    list_upstream_license_files: Callable[[str], list[str] | None],
+    outputs_section,
+    list_upstream_files: Callable[[str], Sequence[str] | None],
 ) -> Generator[LinterMessage]:
-    license_files = about_section.get("license_file")
+    if not isinstance(about_section, Mapping):
+        return
+    license_files = _license_files_of(about_section)
+    for output in outputs_section or []:
+        if isinstance(output, Mapping):
+            license_files.extend(_license_files_of(output.get("about")))
     if not license_files:
         return
-    if isinstance(license_files, str):
-        license_files = [license_files]
-    license_files = flatten_v1_if_else(license_files)
     if any(not isinstance(f, str) or "{{" in f for f in license_files):
         # can't tell what templated entries resolve to
         return
     patterns = [os.path.basename(f.rstrip("/")).upper() for f in license_files]
 
-    repo = _github_repo_for_recipe(about_section, sources_section)
-    if repo is None:
-        return
-    upstream = list_upstream_license_files(repo)
-    if not upstream:
+    for repo in _github_repos_for_recipe(about_section, sources_section):
+        upstream = list_upstream_files(repo)
+        if upstream is not None:
+            break
+    else:
         return
 
     missing = [
         name
         for name in upstream
-        if UPSTREAM_LICENSE_FILE_RE.match(name)
+        if _is_upstream_license_file(name)
         and not any(fnmatchcase(name.upper(), pattern) for pattern in patterns)
     ]
     if not missing:
@@ -581,7 +625,7 @@ def _hint_license_files_missing_upstream(
         missing=missing,
         apache_notice=(
             isinstance(license_, str)
-            and "APACHE" in license_.upper()
+            and "APACHE-2.0" in license_.upper()
             and any(name.upper().startswith("NOTICE") for name in missing)
         ),
     )

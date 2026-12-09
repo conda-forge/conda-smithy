@@ -1176,20 +1176,24 @@ class LicenseFileMissingUpstream(LinterMessage, _AnyRecipeMessage):
     dual-licensed projects, and `COPYING*` files.
 
     This hint lists the top-level `LICENSE*`, `LICENCE*`, `NOTICE*` and
-    `COPYING*` files of the upstream GitHub repository and reports those not
-    matched by any `license_file` entry. It only runs when the upstream
-    repository can be found on GitHub and queried. If a file isn't part of the
-    source archive, it can be added as an extra source pinned to the release
-    tag.
+    `COPYING*` files on the default branch of the upstream GitHub repository
+    and reports those not matched by any `license_file` entry (top-level or of
+    any output). It only runs on conda-forge's linting, when the upstream
+    repository can be found on GitHub and queried. The default branch may
+    differ from the packaged release, so check the release first. If a file
+    isn't part of the source archive, it can be added as an extra source
+    pinned to the release tag.
+
+    Skip it with `hint_license_files_missing_upstream` in `conda-forge.yml`.
     """
 
     kind = "hint"
     identifier = "R-054"
     added_in = "2026.12"
     message = (
-        "The upstream repository `${repo}` ships license files that "
-        "`license_file` does not list: ${missing}. Consider adding them "
-        "to `license_file`.${notice}"
+        "The default branch of the upstream repository `${repo}` has license "
+        "files that `license_file` does not list: ${missing}. If the packaged "
+        "release ships them too, consider adding them to `license_file`.${notice}"
     )
     repo: str
     missing: list[str]

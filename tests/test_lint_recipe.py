@@ -16,7 +16,9 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+import github
 import pytest
+import requests
 
 import conda_smithy.lint_recipe as linter
 from conda_smithy.linter import hints
@@ -6827,17 +6829,26 @@ def test_invalid_type_lint_message():
 
 
 UPSTREAM_FILES = ("README.md", "LICENSE", "NOTICE", "pyproject.toml")
+_real_upstream_top_level_files = linter._upstream_top_level_files
 
 
-def _license_hints(about, sources=(), upstream=UPSTREAM_FILES):
+@pytest.fixture(autouse=True)
+def _no_upstream_file_listing(monkeypatch):
+    # keep the linter tests off the GitHub API, even when GH_TOKEN is set in CI
+    monkeypatch.setattr(linter, "_upstream_top_level_files", lambda repo: None)
+
+
+def _license_hints(about, sources=(), outputs=(), upstream=UPSTREAM_FILES):
     calls = []
 
     def lister(repo):
         calls.append(repo)
-        return upstream
+        return upstream(repo) if callable(upstream) else upstream
 
     found = list(
-        hints._hint_license_files_missing_upstream(about, list(sources), lister)
+        hints._hint_license_files_missing_upstream(
+            about, list(sources), list(outputs), lister
+        )
     )
     return found, calls
 
@@ -6856,11 +6867,11 @@ def _license_hints(about, sources=(), upstream=UPSTREAM_FILES):
             ["NOTICE"],
             True,
         ),
-        # same, non-Apache license: no extra NOTICE wording
+        # same, non-Apache-2.0 license: no extra NOTICE wording
         (
             {
                 "homepage": "https://github.com/foo/bar",
-                "license": "MIT",
+                "license": "Apache-1.1",
                 "license_file": ["LICENSE"],
             },
             [],
@@ -6904,6 +6915,16 @@ def _license_hints(about, sources=(), upstream=UPSTREAM_FILES):
             ["NOTICE"],
             False,
         ),
+        # conda-forge feedstock as repository is skipped, source url is used
+        (
+            {
+                "repository": "https://github.com/conda-forge/bar-feedstock",
+                "license_file": "LICENSE",
+            },
+            [{"url": "https://github.com/foo/bar/releases/download/v1/bar.tar.gz"}],
+            ["NOTICE"],
+            False,
+        ),
     ],
 )
 def test_hint_license_files_missing_upstream(about, sources, missing, apache_notice):
@@ -6919,6 +6940,73 @@ def test_hint_license_files_missing_upstream(about, sources, missing, apache_not
             missing=missing,
             apache_notice=apache_notice,
         )
+
+
+@pytest.mark.parametrize(
+    "url,repo",
+    [
+        ("https://github.com/foo/bar", "foo/bar"),
+        ("https://github.com/foo/bar/", "foo/bar"),
+        ("https://www.github.com/foo/bar.git", "foo/bar"),
+        ("https://GitHub.com/Foo/bar", "Foo/bar"),
+        ("git+https://github.com/foo/bar.git@v1", "foo/bar"),
+        ("git://github.com/foo/bar.git", "foo/bar"),
+        ("git@github.com:foo/bar.git", "foo/bar"),
+        ("https://github.com/foo/bar/archive/refs/tags/v1.tar.gz", "foo/bar"),
+        ("https://github.com/foo/bar/tree/main", "foo/bar"),
+        ("https://github.com/foo/bar/tree/main/python", None),
+        ("https://github.com/orgs/foo", None),
+        ("https://github.com/conda-forge/bar-feedstock", None),
+        ("https://github.com/${{ name }}/bar", None),
+        ("https://pypi.org/project/bar", None),
+    ],
+)
+def test_github_repos_for_recipe(url, repo):
+    assert hints._github_repos_for_recipe({"homepage": url}, []) == (
+        [repo] if repo else []
+    )
+
+
+@pytest.mark.parametrize(
+    "name,expected",
+    [
+        ("LICENSE", True),
+        ("LICENSE.txt", True),
+        ("license.md", True),
+        ("LICENCE", True),
+        ("LICENSES.rst", True),
+        ("LICENSE-MIT", True),
+        ("COPYING.LESSER", True),
+        ("NOTICE", True),
+        ("LICENSE_HEADER", False),
+        ("license-header.txt", False),
+        ("licenserc.toml", False),
+        ("license.py", False),
+        ("NOTICE-binary", False),
+        ("README.md", False),
+    ],
+)
+def test_is_upstream_license_file(name, expected):
+    assert hints._is_upstream_license_file(name) == expected
+
+
+def test_hint_license_files_missing_upstream_outputs():
+    # license files listed only in outputs count too
+    found, _ = _license_hints(
+        {"repository": "https://github.com/foo/bar", "license_file": "LICENSE"},
+        outputs=[{"about": {"license_file": ["LICENSE", "NOTICE"]}}, "junk"],
+    )
+    assert found == []
+
+
+def test_hint_license_files_missing_upstream_falls_back_to_next_repo():
+    found, calls = _license_hints(
+        {"repository": "https://github.com/old/bar", "license_file": "LICENSE"},
+        sources=[{"url": "https://github.com/foo/bar/archive/v1.tar.gz"}],
+        upstream=lambda repo: None if repo == "old/bar" else UPSTREAM_FILES,
+    )
+    assert calls == ["old/bar", "foo/bar"]
+    assert_lint(found, msg.r.LicenseFileMissingUpstream, repo="foo/bar")
 
 
 @pytest.mark.parametrize(
@@ -6944,6 +7032,8 @@ def test_hint_license_files_missing_upstream(about, sources, missing, apache_not
             },
             [],
         ),
+        # malformed about
+        (None, []),
     ],
 )
 def test_hint_license_files_missing_upstream_not_checked(about, sources):
@@ -6961,38 +7051,98 @@ def test_hint_license_files_missing_upstream_listing_unavailable():
     assert found == []
 
 
+@pytest.mark.parametrize(
+    "recipe_version,text",
+    [
+        (
+            1,
+            """
+            package:
+              name: bar
+              version: "1.0"
+
+            source:
+              url: https://github.com/foo/bar/archive/v1.0.tar.gz
+
+            about:
+              license: Apache-2.0
+              license_file: LICENSE
+            """,
+        ),
+        (
+            0,
+            """
+            package:
+              name: bar
+              version: 1.0
+
+            source:
+              url: https://github.com/foo/bar/archive/v1.0.tar.gz
+
+            about:
+              license: Apache-2.0
+              license_file: LICENSE
+            """,
+        ),
+    ],
+)
 @pytest.mark.parametrize("skip", [False, True])
-def test_lint_recipe_license_files_missing_upstream(monkeypatch, tmp_path, skip):
+def test_lint_recipe_license_files_missing_upstream(
+    monkeypatch, tmp_path, recipe_version, text, skip
+):
     monkeypatch.setattr(linter, "_upstream_top_level_files", lambda repo: ("NOTICE",))
+    recipe_dir = tmp_path / "recipe"
+    recipe_dir.mkdir()
+    fname = "recipe.yaml" if recipe_version == 1 else "meta.yaml"
+    (recipe_dir / fname).write_text(textwrap.dedent(text))
     if skip:
         (tmp_path / "conda-forge.yml").write_text(
             "linter:\n  skip:\n    - hint_license_files_missing_upstream\n"
         )
-    meta = get_yaml(preserve_quotes=True).load(textwrap.dedent("""
-        package:
-          name: bar
-          version: "1.0"
-
-        source:
-          url: https://github.com/foo/bar/archive/v1.0.tar.gz
-
-        about:
-          license: Apache-2.0
-          license_file: LICENSE
-        """))
-    found = linter.lint_recipe(meta, str(tmp_path), conda_forge=True, recipe_version=1)
-    if skip:
-        assert_no_lint(found, msg.r.LicenseFileMissingUpstream)
-    else:
-        assert_lint(
-            found, msg.r.LicenseFileMissingUpstream, missing=["NOTICE"], repo="foo/bar"
-        )
+    # go through main() so conda-forge.yml is validated too
+    lints, hints_ = linter.main(str(recipe_dir), conda_forge=True, return_hints=True)
+    assert not any("conda-forge.yml" in lint for lint in lints), lints
+    has_hint = any("`foo/bar`" in hint and "`NOTICE`" in hint for hint in hints_)
+    assert has_hint == (not skip), hints_
 
 
 def test_upstream_top_level_files_needs_token(monkeypatch):
     monkeypatch.delenv("GH_TOKEN", raising=False)
-    linter._upstream_top_level_files.cache_clear()
-    assert linter._upstream_top_level_files("foo/bar") is None
+    assert _real_upstream_top_level_files("foo/bar") is None
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        github.UnknownObjectException(404),
+        github.GithubException(500),
+        requests.ConnectionError(),
+    ],
+)
+def test_upstream_top_level_files_errors(monkeypatch, exc):
+    monkeypatch.setenv("GH_TOKEN", "dummy")
+
+    def boom(token, repo):
+        raise exc
+
+    monkeypatch.setattr(linter, "_cached_upstream_top_level_files", boom)
+    assert _real_upstream_top_level_files("foo/bar") is None
+
+
+def test_upstream_top_level_files_lists_files_only(monkeypatch):
+    monkeypatch.setenv("GH_TOKEN", "dummy")
+    linter._cached_upstream_top_level_files.cache_clear()
+    gh = mock.Mock()
+    gh.get_repo.return_value.get_contents.return_value = [
+        mock.Mock(type="file"),
+        mock.Mock(type="dir"),
+    ]
+    gh.get_repo.return_value.get_contents.return_value[0].name = "LICENSE"
+    gh.get_repo.return_value.get_contents.return_value[1].name = "LICENSES"
+    monkeypatch.setattr(linter, "_cached_gh_with_token", lambda token: gh)
+    assert _real_upstream_top_level_files("foo/bar") == ("LICENSE",)
+    gh.get_repo.assert_called_once_with("foo/bar", lazy=True)
+    linter._cached_upstream_top_level_files.cache_clear()
 
 
 if __name__ == "__main__":

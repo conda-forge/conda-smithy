@@ -700,6 +700,14 @@ def _team_exists(org_team: str) -> Optional[bool]:
 
 
 @lru_cache(maxsize=32)
+def _cached_upstream_top_level_files(token: str, repo: str) -> tuple[str, ...]:
+    # only successful listings get cached; errors propagate
+    contents = _cached_gh_with_token(token).get_repo(repo, lazy=True).get_contents("")
+    if not isinstance(contents, list):
+        contents = [contents]
+    return tuple(c.name for c in contents if c.type == "file")
+
+
 def _upstream_top_level_files(repo: str) -> Optional[tuple[str, ...]]:
     """List the top-level file names of a GitHub repository's default branch.
 
@@ -709,15 +717,12 @@ def _upstream_top_level_files(repo: str) -> Optional[tuple[str, ...]]:
     if "GH_TOKEN" not in os.environ:
         return None
     try:
-        contents = _cached_gh().get_repo(repo).get_contents("")
+        return _cached_upstream_top_level_files(os.environ["GH_TOKEN"], repo)
     except github.UnknownObjectException:
         return None
     except (github.GithubException, requests.RequestException) as exc:
         LOGGER.warning("Could not list files of upstream repo %r: %r", repo, exc)
         return None
-    if not isinstance(contents, list):
-        contents = [contents]
-    return tuple(c.name for c in contents if c.type == "file")
 
 
 def _run_conda_forge_specific(
@@ -915,6 +920,7 @@ def _run_conda_forge_specific(
             build_section,
             recipe_version,
         )
+
     # 10d: abi3 recipes no longer need the manual cross-python
     # `ignore_run_exports` workaround; rattler-build handles it natively
     if (
@@ -943,6 +949,7 @@ def _run_conda_forge_specific(
         yield from _hint_license_files_missing_upstream(
             _get_section(meta, "about", [], recipe_version),
             _get_section(meta, "source", [], recipe_version),
+            outputs_section,
             _upstream_top_level_files,
         )
 
