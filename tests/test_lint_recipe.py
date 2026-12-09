@@ -3278,8 +3278,28 @@ linter:
                     - python
                 """),
             [
-                "python {{ python_min }}",
-                "python >={{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        (
+                            "`host`",
+                            "the recipe",
+                            "`python {{ python_min }}`",
+                            "`python`",
+                        ),
+                        (
+                            "`run`",
+                            "the recipe",
+                            "`python >={{ python_min }}`",
+                            "`python`",
+                        ),
+                        (
+                            "`test.requires`",
+                            "the recipe",
+                            "`python {{ python_min }}`",
+                            "`python`",
+                        ),
+                    ]
+                ),
             ],
         ),
         (
@@ -3295,8 +3315,28 @@ linter:
                     - python
                 """),
             [
-                "python {{ python_min }}",
-                "python >={{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        (
+                            "`host`",
+                            "the recipe",
+                            "`python {{ python_min }}`",
+                            "`python`",
+                        ),
+                        (
+                            "`run`",
+                            "the recipe",
+                            "`python >={{ python_min }}`",
+                            "`python`",
+                        ),
+                        (
+                            "`test.requires`",
+                            "the recipe",
+                            "`python {{ python_min }}`",
+                            "`python`",
+                        ),
+                    ]
+                ),
             ],
         ),
         (
@@ -3312,8 +3352,28 @@ linter:
                     - python
                 """),
             [
-                "python {{ python_min }}",
-                "python >={{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        (
+                            "`host`",
+                            "the recipe",
+                            "`python {{ python_min }}`",
+                            "`python`",
+                        ),
+                        (
+                            "`run`",
+                            "the recipe",
+                            "`python >={{ python_min }}`",
+                            "`python`",
+                        ),
+                        (
+                            "`test.requires`",
+                            "the recipe",
+                            "`python {{ python_min }}`",
+                            "`python`",
+                        ),
+                    ]
+                ),
             ],
         ),
         (
@@ -3329,7 +3389,22 @@ linter:
                     - python >={{ python_min }}
                 """),
             [
-                "python {{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        (
+                            "`host`",
+                            "the recipe",
+                            "`python {{ python_min }}`",
+                            "`python`",
+                        ),
+                        (
+                            "`test.requires`",
+                            "the recipe",
+                            "`python {{ python_min }}`",
+                            "`python`",
+                        ),
+                    ]
+                ),
             ],
         ),
         (
@@ -3347,7 +3422,16 @@ linter:
                     - python >={{ python_min }}
                 """),
             [
-                "python {{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        (
+                            "`test.requires`",
+                            "the recipe",
+                            "`python {{ python_min }}`",
+                            "`python`",
+                        ),
+                    ]
+                ),
             ],
         ),
         (
@@ -3365,7 +3449,16 @@ linter:
                     - python >={{ python_min }}
                 """),
             [
-                "python {{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        (
+                            "`test.requires`",
+                            "the recipe",
+                            "`python {{ python_min }}`",
+                            "`python`",
+                        ),
+                    ]
+                ),
             ],
         ),
         (
@@ -3383,7 +3476,16 @@ linter:
                     - python >={{ python_min }}
                 """),
             [
-                "python {{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        (
+                            "`test.requires`",
+                            "the recipe",
+                            "`python {{ python_min }}`",
+                            "`python`",
+                        ),
+                    ]
+                ),
             ],
         ),
         (
@@ -3424,7 +3526,18 @@ linter:
                   requires:
                     - python {{ python_min }}
                 """),
-            ["python >={{ python_min }}"],
+            [
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        (
+                            "`run`",
+                            "the recipe",
+                            "`python >={{ python_min }}`",
+                            "`python`",
+                        ),
+                    ]
+                ),
+            ],
         ),
         (
             textwrap.dedent("""
@@ -3444,7 +3557,18 @@ linter:
                   requires:
                     - python ={{ python_min }}
                 """),
-            ["python >={{ python_min }}"],
+            [
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        (
+                            "`run`",
+                            "the recipe",
+                            "`python >={{ python_min }}`",
+                            "`python`",
+                        ),
+                    ]
+                ),
+            ],
         ),
         (
             textwrap.dedent("""
@@ -3464,7 +3588,18 @@ linter:
                   requires:
                     - python =={{ python_min }}
                 """),
-            ["python >={{ python_min }}"],
+            [
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        (
+                            "`run`",
+                            "the recipe",
+                            "`python >={{ python_min }}`",
+                            "`python`",
+                        ),
+                    ]
+                ),
+            ],
         ),
         (
             textwrap.dedent("""
@@ -3552,7 +3687,18 @@ linter:
                       requires:
                         - python {{ python_min }}
                 """),
-            ["python >={{ python_min }}"],
+            [
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        (
+                            "`run`",
+                            "`<output 0` output",
+                            "`python >={{ python_min }}`",
+                            "`python`",
+                        ),
+                    ]
+                ),
+            ],
         ),
         (
             textwrap.dedent("""
@@ -3584,7 +3730,30 @@ linter:
                       requires:
                         - python
                 """),
-            ["python {{ python_min }}"],
+            [
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        (
+                            "`host`",
+                            "`<output 1` output",
+                            "`python {{ python_min }}`",
+                            "`python`",
+                        ),
+                        (
+                            "`run`",
+                            "`<output 1` output",
+                            "`python >={{ python_min }}`",
+                            "`python`",
+                        ),
+                        (
+                            "`test.requires`",
+                            "`<output 1` output",
+                            "`python {{ python_min }}`",
+                            "`python`",
+                        ),
+                    ]
+                ),
+            ],
         ),
         (
             textwrap.dedent("""
@@ -3623,12 +3792,13 @@ linter:
 )
 @pytest.mark.parametrize("skip", [False, True])
 def test_hint_noarch_python_use_python_min(
-    meta_str,
-    expected_hints,
-    skip,
-    tmp_path,
+    meta_str: str,
+    expected_hints: list[LinterMessage],
+    skip: bool,
+    tmp_path: Path,
 ):
     if skip:
+        expected_hints = []
         with open(tmp_path / "conda-forge.yml", "w") as fh:
             fh.write("""
 linter:
@@ -3637,22 +3807,14 @@ linter:
 """)
 
     meta = get_yaml().load(render_meta_yaml(meta_str))
-    lints = []
-    hints = []
-    linter.run_conda_forge_specific(
-        meta,
-        str(tmp_path),
-        lints,
-        hints,
-        recipe_version=0,
+    lints = list(
+        linter._run_conda_forge_specific(
+            meta,
+            str(tmp_path),
+            recipe_version=0,
+        )
     )
-
-    # make sure we have the expected hints
-    if expected_hints and not skip:
-        for expected_hint in expected_hints:
-            assert any(expected_hint in hint for hint in hints), hints
-    else:
-        assert all("python_min" not in hint for hint in hints)
+    assert lints == expected_hints
 
 
 @pytest.mark.parametrize(
