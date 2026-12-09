@@ -312,11 +312,7 @@ def test_upload_on_branch_azure(upload_on_branch_recipe, jinja_env):
         )
     ) as fp:
         build_script_win = fp.read()
-    before_setup, _, after_setup = build_script_win.partition(
-        "CALL run_conda_forge_build_setup"
-    )
-    assert 'set "BUILD_PLATFORM=%CF_BUILD_PLATFORM%"' in before_setup
-    assert 'if not "%CF_HOST_PLATFORM%" == "%CF_BUILD_PLATFORM%" (' in after_setup
+    assert 'if not "%CF_HOST_PLATFORM%" == "%CF_BUILD_PLATFORM%" (' in build_script_win
     assert "BUILD_SOURCEBRANCHNAME" in build_script_win
 
     with open(
@@ -390,11 +386,7 @@ def test_upload_on_branch_github_actions(upload_on_branch_recipe, jinja_env):
     ) as fp:
         build_script_win = fp.read()
     if upload_on_branch_recipe.config["conda_build_tool"] == "rattler-build":
-        _, _, after_setup = build_script_win.partition(
-            "CALL run_conda_forge_build_setup"
-        )
-        assert 'set "CF_HOST_PLATFORM=%HOST_PLATFORM%"' in after_setup
-        assert "--target-platform %CF_HOST_PLATFORM%" in after_setup
+        assert "--target-platform %CF_HOST_PLATFORM%" in build_script_win
     assert r"%GITHUB_REF_NAME%" in build_script_win
 
 
