@@ -6,7 +6,8 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
+from fnmatch import fnmatchcase
 from glob import glob
 from typing import Any
 
@@ -510,6 +511,80 @@ def _hint_python_version_independent_test_latest(
         ) and not _python_tests_cover_latest(tests, run):
             yield msg.r.PythonVersionIndependentTestLatest()
             return
+
+
+UPSTREAM_LICENSE_FILE_RE = re.compile(r"^(LICEN[CS]E|NOTICE|COPYING)", re.IGNORECASE)
+GITHUB_REPO_RE = re.compile(
+    r"^(?:git\+)?https?://(?:www\.)?github\.com/"
+    r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[/#?]|$)"
+)
+
+
+def _github_repo_for_recipe(about_section, sources_section) -> str | None:
+    """Find the upstream GitHub ``owner/repo`` of a recipe, if any.
+
+    URLs that still contain templating in the owner or repo name don't match.
+    """
+    candidates = [about_section.get("repository"), about_section.get("dev_url")]
+    for source in sources_section or []:
+        if not isinstance(source, Mapping):
+            continue
+        urls = source.get("url")
+        candidates.extend(urls if isinstance(urls, list) else [urls])
+        candidates.extend([source.get("git"), source.get("git_url")])
+    candidates.extend([about_section.get("homepage"), about_section.get("home")])
+
+    for candidate in candidates:
+        if not isinstance(candidate, str):
+            continue
+        match = GITHUB_REPO_RE.match(candidate.strip())
+        if match:
+            return f"{match.group(1)}/{match.group(2)}"
+    return None
+
+
+def _hint_license_files_missing_upstream(
+    about_section,
+    sources_section,
+    list_upstream_license_files: Callable[[str], list[str] | None],
+) -> Generator[LinterMessage]:
+    license_files = about_section.get("license_file")
+    if not license_files:
+        return
+    if isinstance(license_files, str):
+        license_files = [license_files]
+    license_files = flatten_v1_if_else(license_files)
+    if any(not isinstance(f, str) or "{{" in f for f in license_files):
+        # can't tell what templated entries resolve to
+        return
+    patterns = [os.path.basename(f.rstrip("/")).upper() for f in license_files]
+
+    repo = _github_repo_for_recipe(about_section, sources_section)
+    if repo is None:
+        return
+    upstream = list_upstream_license_files(repo)
+    if not upstream:
+        return
+
+    missing = [
+        name
+        for name in upstream
+        if UPSTREAM_LICENSE_FILE_RE.match(name)
+        and not any(fnmatchcase(name.upper(), pattern) for pattern in patterns)
+    ]
+    if not missing:
+        return
+
+    license_ = about_section.get("license") or ""
+    yield msg.r.LicenseFileMissingUpstream(
+        repo=repo,
+        missing=missing,
+        apache_notice=(
+            isinstance(license_, str)
+            and "APACHE" in license_.upper()
+            and any(name.upper().startswith("NOTICE") for name in missing)
+        ),
+    )
 
 
 CROSS_PYTHON_RE = re.compile(r"^cross-python(?:_|\s|$)")

@@ -6826,5 +6826,174 @@ def test_invalid_type_lint_message():
     )
 
 
+UPSTREAM_FILES = ("README.md", "LICENSE", "NOTICE", "pyproject.toml")
+
+
+def _license_hints(about, sources=(), upstream=UPSTREAM_FILES):
+    calls = []
+
+    def lister(repo):
+        calls.append(repo)
+        return upstream
+
+    found = list(
+        hints._hint_license_files_missing_upstream(about, list(sources), lister)
+    )
+    return found, calls
+
+
+@pytest.mark.parametrize(
+    "about,sources,missing,apache_notice",
+    [
+        # NOTICE missing from an Apache recipe
+        (
+            {
+                "repository": "https://github.com/foo/bar",
+                "license": "Apache-2.0",
+                "license_file": "LICENSE",
+            },
+            [],
+            ["NOTICE"],
+            True,
+        ),
+        # same, non-Apache license: no extra NOTICE wording
+        (
+            {
+                "homepage": "https://github.com/foo/bar",
+                "license": "MIT",
+                "license_file": ["LICENSE"],
+            },
+            [],
+            ["NOTICE"],
+            False,
+        ),
+        # repo found from a templated source url, case-insensitive match
+        (
+            {"license": "Apache-2.0", "license_file": ["license", "notice"]},
+            [{"url": "https://github.com/foo/bar/archive/v${{ version }}.tar.gz"}],
+            None,
+            False,
+        ),
+        # globs cover everything
+        (
+            {
+                "dev_url": "https://github.com/foo/bar",
+                "license_file": ["LICENSE*", "NOTICE"],
+            },
+            [],
+            None,
+            False,
+        ),
+        # v1 conditional license_file
+        (
+            {
+                "repository": "https://github.com/foo/bar.git",
+                "license_file": [
+                    "LICENSE",
+                    {"if": "unix", "then": "NOTICE", "else": "NOTICE"},
+                ],
+            },
+            [],
+            None,
+            False,
+        ),
+        # git source
+        (
+            {"license_file": "LICENSE"},
+            [{"git": "https://github.com/foo/bar.git", "tag": "v1"}],
+            ["NOTICE"],
+            False,
+        ),
+    ],
+)
+def test_hint_license_files_missing_upstream(about, sources, missing, apache_notice):
+    found, calls = _license_hints(about, sources)
+    assert calls == ["foo/bar"]
+    if missing is None:
+        assert_no_lint(found, msg.r.LicenseFileMissingUpstream)
+    else:
+        assert_lint(
+            found,
+            msg.r.LicenseFileMissingUpstream,
+            repo="foo/bar",
+            missing=missing,
+            apache_notice=apache_notice,
+        )
+
+
+@pytest.mark.parametrize(
+    "about,sources",
+    [
+        # not on GitHub
+        (
+            {"homepage": "https://example.com", "license_file": "LICENSE"},
+            [{"url": "https://pypi.org/packages/source/b/bar/bar-1.0.tar.gz"}],
+        ),
+        # owner/repo templated -> no repo
+        (
+            {"license_file": "LICENSE"},
+            [{"url": "https://github.com/${{ name }}/bar/archive/v1.tar.gz"}],
+        ),
+        # no license_file at all (handled by another lint)
+        ({"repository": "https://github.com/foo/bar"}, []),
+        # templated license_file entry
+        (
+            {
+                "repository": "https://github.com/foo/bar",
+                "license_file": "${{ name }}/LICENSE",
+            },
+            [],
+        ),
+    ],
+)
+def test_hint_license_files_missing_upstream_not_checked(about, sources):
+    found, calls = _license_hints(about, sources)
+    assert calls == []
+    assert found == []
+
+
+def test_hint_license_files_missing_upstream_listing_unavailable():
+    found, calls = _license_hints(
+        {"repository": "https://github.com/foo/bar", "license_file": "LICENSE"},
+        upstream=None,
+    )
+    assert calls == ["foo/bar"]
+    assert found == []
+
+
+@pytest.mark.parametrize("skip", [False, True])
+def test_lint_recipe_license_files_missing_upstream(monkeypatch, tmp_path, skip):
+    monkeypatch.setattr(linter, "_upstream_top_level_files", lambda repo: ("NOTICE",))
+    if skip:
+        (tmp_path / "conda-forge.yml").write_text(
+            "linter:\n  skip:\n    - hint_license_files_missing_upstream\n"
+        )
+    meta = get_yaml(preserve_quotes=True).load(textwrap.dedent("""
+        package:
+          name: bar
+          version: "1.0"
+
+        source:
+          url: https://github.com/foo/bar/archive/v1.0.tar.gz
+
+        about:
+          license: Apache-2.0
+          license_file: LICENSE
+        """))
+    found = linter.lint_recipe(meta, str(tmp_path), conda_forge=True, recipe_version=1)
+    if skip:
+        assert_no_lint(found, msg.r.LicenseFileMissingUpstream)
+    else:
+        assert_lint(
+            found, msg.r.LicenseFileMissingUpstream, missing=["NOTICE"], repo="foo/bar"
+        )
+
+
+def test_upstream_top_level_files_needs_token(monkeypatch):
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    linter._upstream_top_level_files.cache_clear()
+    assert linter._upstream_top_level_files("foo/bar") is None
+
+
 if __name__ == "__main__":
     unittest.main()

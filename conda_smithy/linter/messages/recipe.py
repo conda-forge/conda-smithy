@@ -1167,6 +1167,53 @@ class Abi3MissingAbi3Audit(LinterMessage, _AnyRecipeMessage):
     )
 
 
+@dataclass(kw_only=True)
+class LicenseFileMissingUpstream(LinterMessage, _AnyRecipeMessage):
+    """
+    `license_file` should list every license-related file the upstream project
+    ships, not just `LICENSE`. Commonly missed are `NOTICE` files (which
+    Apache-2.0 requires to be redistributed), extra `LICENSE-*` files of
+    dual-licensed projects, and `COPYING*` files.
+
+    This hint lists the top-level `LICENSE*`, `LICENCE*`, `NOTICE*` and
+    `COPYING*` files of the upstream GitHub repository and reports those not
+    matched by any `license_file` entry. It only runs when the upstream
+    repository can be found on GitHub and queried. If a file isn't part of the
+    source archive, it can be added as an extra source pinned to the release
+    tag.
+    """
+
+    kind = "hint"
+    identifier = "R-054"
+    added_in = "2026.12"
+    message = (
+        "The upstream repository `${repo}` ships license files that "
+        "`license_file` does not list: ${missing}. Consider adding them "
+        "to `license_file`.${notice}"
+    )
+    repo: str
+    missing: list[str]
+    apache_notice: bool = False
+
+    def _render_attributes(self):
+        return {
+            "repo": self.repo,
+            "missing": ", ".join(f"`{f}`" for f in self.missing),
+            "notice": (
+                " Apache-2.0 requires the `NOTICE` file to be redistributed."
+                if self.apache_notice
+                else ""
+            ),
+        }
+
+    @classmethod
+    def examples(cls) -> list[Self]:
+        return [
+            cls(repo="example/project", missing=["NOTICE"], apache_notice=True),
+            cls(repo="example/project", missing=["LICENSE-MIT", "COPYING"]),
+        ]
+
+
 # endregion
 # region Recipe v0
 

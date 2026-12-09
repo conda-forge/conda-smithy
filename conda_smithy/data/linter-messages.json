@@ -850,6 +850,21 @@
       "path": "recipe/(meta|recipe).yaml"
     },
     {
+      "name": "LicenseFileMissingUpstream",
+      "identifier": "R-054",
+      "category": "R",
+      "kind": "hint",
+      "added_in": "2026.12",
+      "deprecated_in": "",
+      "documentation": "`license_file` should list every license-related file the upstream project\nships, not just `LICENSE`. Commonly missed are `NOTICE` files (which\nApache-2.0 requires to be redistributed), extra `LICENSE-*` files of\ndual-licensed projects, and `COPYING*` files.\n\nThis hint lists the top-level `LICENSE*`, `LICENCE*`, `NOTICE*` and\n`COPYING*` files of the upstream GitHub repository and reports those not\nmatched by any `license_file` entry. It only runs when the upstream\nrepository can be found on GitHub and queried. If a file isn't part of the\nsource archive, it can be added as an extra source pinned to the release\ntag.",
+      "message": "The upstream repository `${repo}` ships license files that `license_file` does not list: ${missing}. Consider adding them to `license_file`.${notice}",
+      "examples": [
+        "The upstream repository `example/project` ships license files that `license_file` does not list: `NOTICE`. Consider adding them to `license_file`. Apache-2.0 requires the `NOTICE` file to be redistributed.",
+        "The upstream repository `example/project` ships license files that `license_file` does not list: `LICENSE-MIT`, `COPYING`. Consider adding them to `license_file`."
+      ],
+      "path": "recipe/(meta|recipe).yaml"
+    },
+    {
       "name": "FormattedSelectors",
       "identifier": "R0-001",
       "category": "R0",
