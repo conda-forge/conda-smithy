@@ -35,6 +35,7 @@ from conda_smithy.linter.utils import (
     get_version_independent,
     is_selector_line,
     jinja_lines,
+    python_tests_cover_latest,
     selector_lines,
 )
 from conda_smithy.utils import (
@@ -1239,6 +1240,41 @@ def _lint_feedstock_name(
         yield msg.cf.MismatchedFeedstockName(
             current=feedstock_name, expected=expected_name
         )
+
+
+def _lint_noarch_python_test_latest(
+    tests_section,
+    run_reqs,
+    outputs_section,
+    noarch_value,
+    recipe_version,
+) -> Generator[LinterMessage]:
+    if recipe_version != 1:
+        return
+
+    scopes = []
+    if outputs_section:
+        for output in outputs_section:
+            requirements = output.get("requirements", {})
+            output_run_reqs = (
+                requirements.get("run")
+                if isinstance(requirements, Mapping)
+                else requirements
+            )
+            scopes.append(
+                (
+                    output.get("tests"),
+                    output_run_reqs,
+                    output.get("build", {}).get("noarch"),
+                )
+            )
+    else:
+        scopes.append((tests_section, run_reqs, noarch_value))
+
+    for tests, run, noarch in scopes:
+        if noarch == "python" and not python_tests_cover_latest(tests, run):
+            yield msg.r.NoarchPythonTestLatest()
+            return
 
 
 lint_section_order = _wrap_lint(_lint_section_order, args_after_lints_hints=1)

@@ -24,6 +24,7 @@ from conda_smithy.linter.utils import (
     get_global_pinning_python_min,
     get_version_independent,
     is_selector_line,
+    python_tests_cover_latest,
 )
 from conda_smithy.utils import get_yaml
 
@@ -418,63 +419,6 @@ def _hint_redundant_python_min(
         yield msg.r.RedundantPythonMin(value=declared)
 
 
-def _python_tests_cover_latest(tests_section, run_reqs):
-    """Whether ``tests.*.python`` include a "latest" Python.
-
-    Checking ``python_min`` is handled separately.
-    """
-    for req in flatten_v1_if_else(run_reqs or []):
-        if isinstance(req, str) and req.strip().split()[0] == "python" and "<" in req:
-            return True
-
-    for test in tests_section or []:
-        if not isinstance(test, Mapping) or "python" not in test:
-            continue
-        python_version = test["python"].get("python_version", [])
-        if isinstance(python_version, str):
-            python_version = [python_version]
-        if len(set(flatten_v1_if_else(python_version))) < 2:
-            return False
-        if all("python_min" in pv for pv in python_version):
-            return False
-    return True
-
-
-def _hint_noarch_python_test_latest(
-    tests_section,
-    run_reqs,
-    outputs_section,
-    noarch_value,
-    recipe_version,
-) -> Generator[LinterMessage]:
-    if recipe_version != 1:
-        return
-
-    scopes = []
-    if outputs_section:
-        for output in outputs_section:
-            requirements = output.get("requirements", {})
-            output_run_reqs = (
-                requirements.get("run")
-                if isinstance(requirements, Mapping)
-                else requirements
-            )
-            scopes.append(
-                (
-                    output.get("tests"),
-                    output_run_reqs,
-                    output.get("build", {}).get("noarch"),
-                )
-            )
-    else:
-        scopes.append((tests_section, run_reqs, noarch_value))
-
-    for tests, run, noarch in scopes:
-        if noarch == "python" and not _python_tests_cover_latest(tests, run):
-            yield msg.r.NoarchPythonTestLatest()
-            return
-
-
 def _hint_python_version_independent_test_latest(
     tests_section,
     run_reqs,
@@ -507,7 +451,7 @@ def _hint_python_version_independent_test_latest(
     for tests, run, build in scopes:
         if get_version_independent(
             build or {}, "python", recipe_version
-        ) and not _python_tests_cover_latest(tests, run):
+        ) and not python_tests_cover_latest(tests, run):
             yield msg.r.PythonVersionIndependentTestLatest()
             return
 
@@ -927,7 +871,6 @@ hint_check_spdx = _wrap_hint(_hint_check_spdx)
 hint_pip_no_build_backend = _wrap_hint(_hint_pip_no_build_backend)
 hint_noarch_python_use_python_min = _wrap_hint(_hint_noarch_python_use_python_min)
 hint_redundant_python_min = _wrap_hint(_hint_redundant_python_min)
-hint_noarch_python_test_latest = _wrap_hint(_hint_noarch_python_test_latest)
 hint_python_version_independent_test_latest = _wrap_hint(
     _hint_python_version_independent_test_latest
 )
