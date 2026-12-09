@@ -21,7 +21,7 @@ import pytest
 import conda_smithy.lint_recipe as linter
 from conda_smithy.linter import hints
 from conda_smithy.linter import messages as msg
-from conda_smithy.linter.conda_recipe_v1_linter import lint_recipe_tests
+from conda_smithy.linter.conda_recipe_v1_linter import _lint_recipe_tests
 from conda_smithy.linter.messages.base import LinterMessage
 from conda_smithy.linter.utils import (
     CONDA_BUILD_TOOL,
@@ -2944,17 +2944,16 @@ def test_v1_lint_recipe_tests_skips_staging_outputs():
             "tests": [{"script": ["test -f $PREFIX/lib/libfoo.so"]}],
         },
     ]
-    lints: list[str] = []
-    hints: list[str] = []
-    lint_recipe_tests(
-        recipe_dir=None,
-        test_section=[],
-        outputs_section=outputs,
-        lints=lints,
-        hints=hints,
+    assert (
+        list(
+            _lint_recipe_tests(
+                recipe_dir=None,
+                test_section=[],
+                outputs_section=outputs,
+            )
+        )
+        == []
     )
-    assert lints == []
-    assert hints == []
 
 
 def test_v1_lint_recipe_tests_still_flags_missing_tests_on_package_outputs():
@@ -2963,17 +2962,13 @@ def test_v1_lint_recipe_tests_still_flags_missing_tests_on_package_outputs():
         {"package": {"name": "libfoo"}},
         {"package": {"name": "libfoo-dev"}, "tests": [{"script": ["true"]}]},
     ]
-    lints: list[str] = []
-    hints: list[str] = []
-    lint_recipe_tests(
-        recipe_dir=None,
-        test_section=[],
-        outputs_section=outputs,
-        lints=lints,
-        hints=hints,
-    )
-    assert len(hints) == 1
-    assert "'libfoo'" in str(hints[0])
+    assert list(
+        _lint_recipe_tests(
+            recipe_dir=None,
+            test_section=[],
+            outputs_section=outputs,
+        )
+    ) == [msg.r.RecommendedTests(output="libfoo")]
 
 
 def test_v1_package_name_version():
