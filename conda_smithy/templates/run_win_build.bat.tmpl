@@ -237,6 +237,15 @@ if NOT [%flow_run_id%] == [] (
 
 :: Build the recipe
 echo Building recipe
+{%- if github_actions.attest_packages %}
+
+:: The build doesn't get the tokens that conda-forge-ci-setup signs and
+:: stores the package attestations with after the upload.
+setlocal
+set "ACTIONS_ID_TOKEN_REQUEST_TOKEN="
+set "ACTIONS_ID_TOKEN_REQUEST_URL="
+set "GITHUB_TOKEN="
+{%- endif %}
 {%- if conda_build_tool != "rattler-build" %}
 
 {{ BUILD_CMD }} ^
@@ -256,6 +265,9 @@ echo Building recipe
 {%- endif %}
 
 if !errorlevel! neq 0 exit /b !errorlevel!
+{%- if github_actions.attest_packages %}
+endlocal
+{%- endif %}
 
 call :start_group "Inspecting artifacts"
 
