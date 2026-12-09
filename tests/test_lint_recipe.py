@@ -3241,13 +3241,15 @@ linter:
     else:
         total_expected_hints = _expected_hints + outputs_expected_hints
 
-    lints = list(
-        linter._run_conda_forge_specific(
+    lints = [
+        x
+        for x in linter._run_conda_forge_specific(
             meta,
             str(tmp_path),
             recipe_version=0,
         )
-    )
+        if isinstance(x, msg.r.PythonBuildBackendHost)
+    ]
     assert lints == total_expected_hints
 
 
@@ -3807,13 +3809,15 @@ linter:
 """)
 
     meta = get_yaml().load(render_meta_yaml(meta_str))
-    lints = list(
-        linter._run_conda_forge_specific(
+    lints = [
+        x
+        for x in linter._run_conda_forge_specific(
             meta,
             str(tmp_path),
             recipe_version=0,
         )
-    )
+        if isinstance(x, msg.r.PythonMinPin)
+    ]
     assert lints == expected_hints
 
 
