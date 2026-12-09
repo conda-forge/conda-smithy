@@ -876,7 +876,6 @@ def _run_conda_forge_specific(
     if (
         "lint_noarch_python_test_latest" not in lints_to_skip
         and "hint_noarch_python_test_latest" not in lints_to_skip
-        and recipe_version == 1
     ):
         yield from _lint_noarch_python_test_latest(
             test_section,

@@ -992,7 +992,7 @@
       "kind": "lint",
       "added_in": "2026.8",
       "deprecated_in": "",
-      "documentation": "`noarch: python` packages install on every Python version at or above\n`python_min`, so some test must cover both ends of that range.",
+      "documentation": "`noarch: python` packages install on every Python version at or above\n`python_min`, so every `python` test must cover both ends of that range.\nA single version is fine when `python` in `run` has an upper bound, since\nthat caps the test environment anyway.",
       "message": "`noarch: python` packages install on every Python version at or above `python_min`, but at least one `python` test only runs against a single `python_version`. Test against both the minimum and a latest supported Python:\n\n```yaml\ntests:\n  - python:\n      python_version:\n        - ${{ python_min }}.*\n        - \"*\"\n```",
       "examples": [],
       "path": "recipe/recipe.yaml"

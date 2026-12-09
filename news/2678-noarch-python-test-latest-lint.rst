@@ -1,23 +1,8 @@
-**Added:**
-
-* <news item>
-
 **Changed:**
 
-* ``noarch: python`` v1 recipes whose ``python`` tests don't cover both ``python_min`` and a latest Python now fail linting instead of getting a hint. The old ``hint_noarch_python_test_latest`` skip name still works. (#2678)
-
-**Deprecated:**
-
-* <news item>
-
-**Removed:**
-
-* Removed the deprecated ``conda_smithy.linter.hints.hint_noarch_python_test_latest`` wrapper, since the check is a lint now. (#2678)
+* ``R1-004`` (``noarch: python`` v1 recipes whose ``python`` tests don't cover both ``python_min`` and a latest Python) is now a lint instead of a hint. Skip it with ``lint_noarch_python_test_latest``; the old ``hint_noarch_python_test_latest`` name still works. (#2678 via #2790)
 
 **Fixed:**
 
-* <news item>
-
-**Security:**
-
-* <news item>
+* ``R1-004`` no longer crashes on unquoted ``python_version`` values and now also applies to outputs that inherit a top-level ``noarch: python``. (#2790)
+* The noarch python test-latest skip names are now accepted in ``conda-forge.yml``. (#2790)

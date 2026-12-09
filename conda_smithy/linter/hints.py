@@ -12,19 +12,20 @@ from typing import Any
 
 from conda.models.version import VersionOrder
 
+from conda_smithy.deprecations import deprecated
 from conda_smithy.linter import conda_recipe_v1_linter
 from conda_smithy.linter import messages as msg
 from conda_smithy.linter.messages.base import LinterMessage
 from conda_smithy.linter.utils import (
     VALID_PYTHON_BUILD_BACKENDS,
     _get_all_test_requirements,
+    _python_tests_cover_latest,
     _wrap_hint,
     find_local_config_file,
     flatten_v1_if_else,
     get_global_pinning_python_min,
     get_version_independent,
     is_selector_line,
-    python_tests_cover_latest,
 )
 from conda_smithy.utils import get_yaml
 
@@ -451,7 +452,7 @@ def _hint_python_version_independent_test_latest(
     for tests, run, build in scopes:
         if get_version_independent(
             build or {}, "python", recipe_version
-        ) and not python_tests_cover_latest(tests, run):
+        ) and not _python_tests_cover_latest(tests, run):
             yield msg.r.PythonVersionIndependentTestLatest()
             return
 
@@ -884,3 +885,22 @@ hint_dependency_pins = _wrap_hint(_hint_dependency_pins, args_after_hints=1)
 hint_deprecated_environment_variables = _wrap_hint(
     _hint_deprecated_environment_variables
 )
+
+
+@deprecated(
+    "2026.11",
+    "2027.2",
+    addendum="Please use 'conda_smithy.lint_recipe.lint_recipe' to get all the lints and hints for a recipe.",
+)
+def hint_noarch_python_test_latest(
+    tests_section, run_reqs, outputs_section, noarch_value, recipe_version, hints
+):
+    # this check is a lint now; keep reporting it as a hint for legacy callers
+    from conda_smithy.linter.lints import _lint_noarch_python_test_latest
+
+    hints.extend(
+        x.as_string()
+        for x in _lint_noarch_python_test_latest(
+            tests_section, run_reqs, outputs_section, noarch_value, recipe_version
+        )
+    )

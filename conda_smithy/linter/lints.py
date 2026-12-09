@@ -29,13 +29,13 @@ from conda_smithy.linter.utils import (
     _get_section,
     _lint_package_version_str,
     _lint_recipe_name_str,
+    _python_tests_cover_latest,
     _wrap_hint,
     _wrap_lint,
     flatten_v1_if_else,
     get_version_independent,
     is_selector_line,
     jinja_lines,
-    python_tests_cover_latest,
     selector_lines,
 )
 from conda_smithy.utils import (
@@ -1255,24 +1255,28 @@ def _lint_noarch_python_test_latest(
     scopes = []
     if outputs_section:
         for output in outputs_section:
-            requirements = output.get("requirements", {})
+            if not isinstance(output, Mapping):
+                continue
+            requirements = output.get("requirements") or {}
             output_run_reqs = (
                 requirements.get("run")
                 if isinstance(requirements, Mapping)
                 else requirements
             )
+            build = output.get("build") or {}
             scopes.append(
                 (
                     output.get("tests"),
                     output_run_reqs,
-                    output.get("build", {}).get("noarch"),
+                    # top-level build settings are merged into outputs
+                    build.get("noarch", noarch_value),
                 )
             )
     else:
         scopes.append((tests_section, run_reqs, noarch_value))
 
     for tests, run, noarch in scopes:
-        if noarch == "python" and not python_tests_cover_latest(tests, run):
+        if noarch == "python" and not _python_tests_cover_latest(tests, run):
             yield msg.r.NoarchPythonTestLatest()
             return
 
