@@ -307,6 +307,7 @@ def test_upload_on_branch_azure(upload_on_branch_recipe, jinja_env):
     ) as fp:
         build_script_win = fp.read()
     assert "BUILD_SOURCEBRANCHNAME" in build_script_win
+    assert "echo Running build setup" in build_script_win.splitlines()
 
     with open(
         os.path.join(
