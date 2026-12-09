@@ -97,6 +97,7 @@ from conda_smithy.linter.utils import (
     _get_all_test_requirements,
     _get_section,
     _lint_recipe_name_str,
+    filter_lints,
     find_local_config_file,
     flatten_v1_if_else,
     load_linter_toml_metadata,
@@ -1116,13 +1117,17 @@ def main(recipe_dir, conda_forge=False, return_hints=False, feedstock_dir=None):
         recipe_dir=recipe_dir, feedstock_config=feedstock_config
     )
 
+    lints_to_skip = feedstock_config.get("linter", {}).get("skip", [])
     lints, hints = split_lints_hints(
-        lint_recipe(
-            meta,
-            recipe_dir,
-            conda_forge,
-            recipe_version=recipe_version,
-            feedstock_config=feedstock_config,
+        filter_lints(
+            lint_recipe(
+                meta,
+                recipe_dir,
+                conda_forge,
+                recipe_version=recipe_version,
+                feedstock_config=feedstock_config,
+            ),
+            lints_to_skip,
         )
     )
 
