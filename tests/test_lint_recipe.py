@@ -3015,9 +3015,7 @@ def test_v1_package_name_version():
                     run:
                       - python
                 """),
-            [
-                "No valid build backend found for Python recipe for package `python-output`"
-            ],
+            [msg.r.PythonBuildBackendHost(package_name="python-output")],
         ),
         (
             textwrap.dedent("""
@@ -3032,9 +3030,7 @@ def test_v1_package_name_version():
                     run:
                       - python
                 """),
-            [
-                "No valid build backend found for Python recipe for package `python-output`"
-            ],
+            [msg.r.PythonBuildBackendHost(package_name="python-output")],
         ),
         (
             textwrap.dedent("""
@@ -3047,9 +3043,7 @@ def test_v1_package_name_version():
                     run:
                       - python
                 """),
-            [
-                "No valid build backend found for Python recipe for package `python-output`"
-            ],
+            [msg.r.PythonBuildBackendHost(package_name="python-output")],
         ),
         (
             textwrap.dedent("""
@@ -3079,9 +3073,7 @@ def test_v1_package_name_version():
                     run:
                       - python
                 """),
-            [
-                "No valid build backend found for Python recipe for package `python-output2`"
-            ],
+            [msg.r.PythonBuildBackendHost(package_name="python-output2")],
         ),
         (
             textwrap.dedent("""
@@ -3099,8 +3091,8 @@ def test_v1_package_name_version():
                       - python
                 """),
             [
-                "No valid build backend found for Python recipe for package `python-output2`",
-                "No valid build backend found for Python recipe for package `python-output`",
+                msg.r.PythonBuildBackendHost(package_name="python-output"),
+                msg.r.PythonBuildBackendHost(package_name="python-output2"),
             ],
         ),
         (
@@ -3150,7 +3142,7 @@ def test_v1_package_name_version():
                   run:
                     - python
                 """),
-            ["No valid build backend found for Python recipe for package `python`"],
+            [msg.r.PythonBuildBackendHost(package_name="python")],
         ),
         (
             textwrap.dedent("""
@@ -3165,7 +3157,7 @@ def test_v1_package_name_version():
                   run:
                     - python
                 """),
-            ["No valid build backend found for Python recipe for package `python`"],
+            [msg.r.PythonBuildBackendHost(package_name="python")],
         ),
         (
             textwrap.dedent("""
@@ -3208,20 +3200,20 @@ def test_v1_package_name_version():
                   run:
                     - python
                 """),
-            ["No valid build backend found for Python recipe for package `python`"],
+            [msg.r.PythonBuildBackendHost(package_name="python")],
         ),
     ],
 )
 @pytest.mark.parametrize("skip", [False, True])
 def test_hint_pip_no_build_backend(
-    meta_str,
-    expected_hints,
-    backend,
-    outputs_to_add,
-    outputs_expected_hints,
-    remove_top_level,
-    skip,
-    tmp_path,
+    meta_str: str,
+    expected_hints: list[LinterMessage],
+    backend: str,
+    outputs_to_add: str,
+    outputs_expected_hints: list[LinterMessage],
+    remove_top_level: bool,
+    skip: bool,
+    tmp_path: Path,
 ):
     if skip:
         with open(tmp_path / "conda-forge.yml", "w") as fh:
@@ -3249,32 +3241,14 @@ linter:
     else:
         total_expected_hints = _expected_hints + outputs_expected_hints
 
-    lints = []
-    hints = []
-    linter.run_conda_forge_specific(
-        meta,
-        str(tmp_path),
-        lints,
-        hints,
-        recipe_version=0,
+    lints = list(
+        linter._run_conda_forge_specific(
+            meta,
+            str(tmp_path),
+            recipe_version=0,
+        )
     )
-
-    # make sure we have the expected hints
-    for expected_hint in total_expected_hints:
-        assert any(hint.startswith(expected_hint) for hint in hints), hints
-
-    # in this case we should not hint at all
-    if not total_expected_hints:
-        assert all(
-            "No valid build backend found for Python recipe for package" not in hint
-            for hint in hints
-        ), hints
-
-    # it is not a lint
-    assert all(
-        "No valid build backend found for Python recipe for package" not in lint
-        for lint in lints
-    ), lints
+    assert lints == total_expected_hints
 
 
 @pytest.mark.parametrize(
