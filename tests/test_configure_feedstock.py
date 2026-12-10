@@ -298,11 +298,6 @@ def test_upload_on_branch_azure(upload_on_branch_recipe, jinja_env):
         if step["displayName"] == "Run Windows build"
     )
     assert win_build_step["env"]["UPLOAD_ON_BRANCH"] == "foo-branch"
-    assert "BUILD_PLATFORM" not in {key.upper() for key in win_build_step["env"]}
-    assert win_build_step["env"]["CF_BUILD_PLATFORM"] == "$(CF_BUILD_PLATFORM)"
-    for row in content_win["jobs"][0]["strategy"]["matrix"].values():
-        assert row["CF_BUILD_PLATFORM"].startswith("win-")
-        assert "build_platform" not in row
     with open(
         os.path.join(
             upload_on_branch_recipe.recipe,
@@ -325,6 +320,45 @@ def test_upload_on_branch_azure(upload_on_branch_recipe, jinja_env):
         'UPLOAD_ON_BRANCH="foo-branch"' in content_lin["jobs"][0]["steps"][1]["script"]
     )
     assert "BUILD_SOURCEBRANCHNAME" in content_lin["jobs"][0]["steps"][1]["script"]
+
+
+@pytest.mark.parametrize("provider", ["azure", "github_actions"])
+def test_windows_build_platform(py_recipe, jinja_env, provider):
+    config = py_recipe.config
+    config["provider"]["win"] = provider
+    config["build_platform"]["win_arm64"] = "win_64"
+    root = Path(py_recipe.recipe)
+    render = getattr(configure_feedstock, f"render_{provider}")
+    render(jinja_env=jinja_env, forge_config=config, forge_dir=py_recipe.recipe)
+
+    if provider == "azure":
+        workflow = yaml.safe_load(
+            (root / ".azure-pipelines/azure-pipelines-win.yml").read_text()
+        )
+        job = workflow["jobs"][0]
+        rows = job["strategy"]["matrix"].values()
+        step = next(s for s in job["steps"] if s["displayName"] == "Run Windows build")
+        platform_key = "CF_BUILD_PLATFORM"
+        platform_ref = "$(CF_BUILD_PLATFORM)"
+    else:
+        workflow = yaml.safe_load(
+            (root / ".github/workflows/conda-build.yml").read_text()
+        )
+        job = workflow["jobs"]["build"]
+        rows = job["strategy"]["matrix"]["include"]
+        step = next(s for s in job["steps"] if s["name"] == "Build on windows")
+        platform_key = "build_platform"
+        platform_ref = "${{ matrix.build_platform }}"
+
+    cross_builds = [row for row in rows if row["CONFIG"].startswith("win_arm64")]
+    assert {row[platform_key] for row in cross_builds} == {"win-64"}
+    assert step["env"]["CF_BUILD_PLATFORM"] == platform_ref
+    assert "BUILD_PLATFORM" not in {name.upper() for name in step["env"]}
+    if provider == "azure":
+        assert all("build_platform" not in row for row in cross_builds)
+    if config["conda_build_tool"] == "rattler-build":
+        script = (root / ".scripts/run_win_build.bat").read_text()
+        assert "--target-platform %CF_HOST_PLATFORM%" in script
 
 
 @pytest.mark.parametrize("test_mode", ["native", "native_and_emulated"])
@@ -384,8 +418,6 @@ def test_upload_on_branch_github_actions(upload_on_branch_recipe, jinja_env):
         if step["name"] == "Build on windows"
     )
     assert win_build_step["env"]["UPLOAD_ON_BRANCH"] == "foo-branch"
-    assert "BUILD_PLATFORM" not in {key.upper() for key in win_build_step["env"]}
-    assert win_build_step["env"]["CF_BUILD_PLATFORM"] == "${{ matrix.build_platform }}"
     with open(
         os.path.join(
             upload_on_branch_recipe.recipe,
@@ -394,8 +426,6 @@ def test_upload_on_branch_github_actions(upload_on_branch_recipe, jinja_env):
         )
     ) as fp:
         build_script_win = fp.read()
-    if upload_on_branch_recipe.config["conda_build_tool"] == "rattler-build":
-        assert "--target-platform %CF_HOST_PLATFORM%" in build_script_win
     assert r"%GITHUB_REF_NAME%" in build_script_win
 
 
