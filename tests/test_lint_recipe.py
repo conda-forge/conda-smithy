@@ -6830,11 +6830,13 @@ def test_invalid_type_lint_message():
 def test_filter_lints():
     test_lints = [
         msg.r.LicenseFamily(),
+        msg.cf.NoCustomGhaWorkflows(),
         msg.r.UnexpectedSection(section="sources"),
         msg.r.UnexpectedSubsection(section="build", subsection="ski"),
         msg.r.UnexpectedSubsection(section="source", subsection="urll"),
     ]
     assert list(filter_lints(iter(test_lints), [])) == test_lints
+    assert list(filter_lints(iter(test_lints), ["NoCustomGhaWorkflows"])) == test_lints
     assert list(filter_lints(iter(test_lints), ["LicenseFamily"])) == test_lints[1:]
     assert (
         list(filter_lints(iter(test_lints), ["UnexpectedSubsection"]))
@@ -6846,7 +6848,7 @@ def test_filter_lints():
                 iter(test_lints), ["UnexpectedSection", "UnexpectedSubsection"]
             )
         )
-        == test_lints[0:1]
+        == test_lints[:-3]
     )
 
 

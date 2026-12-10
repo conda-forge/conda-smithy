@@ -1054,7 +1054,6 @@
         "InconclusiveMaintainerCheck",
         "MaintainerMissing",
         "MismatchedFeedstockName",
-        "NoCustomGhaWorkflows",
         "NoEmptyVariantsFile",
         "NoVariantConfigs",
         "PackageToAvoid",

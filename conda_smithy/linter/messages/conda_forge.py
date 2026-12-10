@@ -112,6 +112,7 @@ class NoCustomGhaWorkflows(LinterMessage):
         "consider rerendering your feedstock to remove deprecated workflows."
     )
     path: str = ".github/workflows/*.y*ml"
+    skippable = False
 
 
 @dataclass(kw_only=True)
