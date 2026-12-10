@@ -10,8 +10,7 @@ def generate_docs(write: bool = True) -> dict[str, object]:
     - `categories`: maps category identifiers to descriptions:
     - `messages`: an array of `LinterMessage.dump()` dicts.
     """
-    from conda_smithy.linter.messages import all_modules
-    from conda_smithy.linter.messages.base import LinterMessage
+    from conda_smithy.linter.messages import _collect_messages
     from conda_smithy.linter.messages.conda_forge import (
         CATEGORIES as CONDA_FORGE_CATEGORIES,
     )
@@ -23,18 +22,6 @@ def generate_docs(write: bool = True) -> dict[str, object]:
         CATEGORIES as RECIPE_CONFIG_CATEGORIES,
     )
 
-    def collect_messages():
-        for module in all_modules:
-            for obj_name in dir(module):
-                if obj_name.startswith("_") or obj_name == "LinterMessage":
-                    continue
-                try:
-                    obj = getattr(module, obj_name)
-                    if issubclass(obj, LinterMessage):
-                        yield obj
-                except TypeError:
-                    pass
-
     dumped = {
         "categories": {
             **CONDA_FORGE_CATEGORIES,
@@ -44,7 +31,9 @@ def generate_docs(write: bool = True) -> dict[str, object]:
         },
         "messages": [
             MessageCls.dump()
-            for MessageCls in sorted(collect_messages(), key=lambda msg: msg.identifier)
+            for MessageCls in sorted(
+                _collect_messages(), key=lambda msg: msg.identifier
+            )
         ],
     }
     if write:

@@ -27,6 +27,7 @@ from conda_smithy.linter.utils import (
     CONDA_BUILD_TOOL,
     RATTLER_BUILD_TOOL,
     VALID_PYTHON_BUILD_BACKENDS,
+    filter_lints,
 )
 from conda_smithy.utils import get_yaml, render_meta_yaml
 
@@ -6823,6 +6824,31 @@ def test_invalid_type_lint_message():
     assert (
         str(section_invalid)
         == 'The "section-name" section was expected to be a dictionary, str or a list, but got a wrong.type.'
+    )
+
+
+def test_filter_lints():
+    test_lints = [
+        msg.r.LicenseFamily(),
+        msg.cf.NoCustomGhaWorkflows(),
+        msg.r.UnexpectedSection(section="sources"),
+        msg.r.UnexpectedSubsection(section="build", subsection="ski"),
+        msg.r.UnexpectedSubsection(section="source", subsection="urll"),
+    ]
+    assert list(filter_lints(iter(test_lints), [])) == test_lints
+    assert list(filter_lints(iter(test_lints), ["NoCustomGhaWorkflows"])) == test_lints
+    assert list(filter_lints(iter(test_lints), ["LicenseFamily"])) == test_lints[1:]
+    assert (
+        list(filter_lints(iter(test_lints), ["UnexpectedSubsection"]))
+        == test_lints[:-2]
+    )
+    assert (
+        list(
+            filter_lints(
+                iter(test_lints), ["UnexpectedSection", "UnexpectedSubsection"]
+            )
+        )
+        == test_lints[:-3]
     )
 
 

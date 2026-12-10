@@ -490,3 +490,12 @@ def _wrap_hint(func, *, args_after_hints: int = 0):
     return _wrap_lint(
         func, lints=False, hints=True, args_after_lints_hints=args_after_hints
     )
+
+
+def filter_lints(
+    lints: Iterable[LinterMessage], lints_to_skip: list[str]
+) -> Generator[LinterMessage, None, None]:
+    """Remove ``LinterMessage`` classes listed in ``lints_to_skip``"""
+    for x in lints:
+        if not x.skippable or x.__class__.__name__ not in lints_to_skip:
+            yield x

@@ -97,6 +97,7 @@ from conda_smithy.linter.utils import (
     _get_all_test_requirements,
     _get_section,
     _lint_recipe_name_str,
+    filter_lints,
     find_local_config_file,
     flatten_v1_if_else,
     load_linter_toml_metadata,
@@ -155,10 +156,13 @@ def _get_recipe_config_keys(recipe_dir: Optional[str] = None) -> dict:
     return recipe_config_keys
 
 
-def lintify_forge_yaml(recipe_dir: Optional[str] = None) -> (list, list):
-    feedstock_config_keys = _get_feedstock_config(recipe_dir)
+def lintify_forge_yaml(
+    recipe_dir: Optional[str] = None, feedstock_config: Any = None
+) -> (list, list):
+    if feedstock_config is None:
+        feedstock_config = _get_feedstock_config(recipe_dir)
     # This is where we validate against the jsonschema and execute our custom validators.
-    return validate_json_schema(feedstock_config_keys)
+    return validate_json_schema(feedstock_config)
 
 
 def lint_recipe(
@@ -166,10 +170,12 @@ def lint_recipe(
     recipe_dir: Optional[str] = None,
     conda_forge: bool = False,
     recipe_version: int = 0,
+    feedstock_config: Any = None,
 ) -> Generator[LinterMessage]:
     major_sections = list(meta.keys())
-    feedstock_config_keys = _get_feedstock_config(recipe_dir)
-    lints_to_skip = feedstock_config_keys.get("linter", {}).get("skip", [])
+    if feedstock_config is None:
+        feedstock_config = _get_feedstock_config(recipe_dir)
+    lints_to_skip = feedstock_config.get("linter", {}).get("skip", [])
 
     # If the recipe_dir exists (no guarantee within this function),
     # find the recipe(s) within it.
@@ -333,7 +339,7 @@ def lint_recipe(
             meta,
             recipe_dir,
             recipe_version=recipe_version,
-            feedstock_config=feedstock_config_keys,
+            feedstock_config=feedstock_config,
         )
 
     # 15: Check if we are using legacy patterns
@@ -356,7 +362,7 @@ def lint_recipe(
     recipe_config_keys = _get_recipe_config_keys(recipe_dir)
 
     # 18: noarch doesn't work with selectors for runtime dependencies
-    noarch_platforms = len(feedstock_config_keys.get("noarch_platforms", [])) > 1
+    noarch_platforms = len(feedstock_config.get("noarch_platforms", [])) > 1
     if "lint_noarch_selectors" not in lints_to_skip:
         if recipe_version == 1:
             raw_requirements_section = meta.get("requirements", {})
@@ -372,7 +378,7 @@ def lint_recipe(
             yield from _lint_noarch_and_runtime_dependencies(
                 noarch_value,
                 recipe_fname,
-                feedstock_config_keys,
+                feedstock_config,
                 recipe_config_keys["conda_build_config.yaml"],
             )
 
@@ -485,9 +491,7 @@ def lint_recipe(
     )
 
     # 3: suggest fixing all recipe/*.sh shellcheck findings
-    yield from _hint_shellcheck_usage(
-        recipe_dir, feedstock_config=feedstock_config_keys
-    )
+    yield from _hint_shellcheck_usage(recipe_dir, feedstock_config=feedstock_config)
 
     # 4: Check for SPDX
     yield from _hint_check_spdx(
@@ -511,7 +515,7 @@ def lint_recipe(
     # 7. check for obsolete os_version
     if "hint_os_version" not in lints_to_skip:
         yield from _hint_os_version(
-            feedstock_config_keys,
+            feedstock_config,
         )
 
     # 8. check for bld.bat with rattler-build
@@ -1102,15 +1106,29 @@ def main(recipe_dir, conda_forge=False, return_hints=False, feedstock_dir=None):
 
     recipe_version = 1 if build_tool == RATTLER_BUILD_TOOL else 0
 
+    feedstock_config = _get_feedstock_config(recipe_dir)
+
     # this call to lint the confa-forge.yml has to come before the
     # actual recipe linter is called
     # rattler-build-conda-compat
     # is setting a global option to force yaml to be parsed as a string
     # see https://github.com/prefix-dev/rattler-build-conda-compat/issues/88
-    validation_errors, validation_hints = lintify_forge_yaml(recipe_dir=recipe_dir)
+    validation_errors, validation_hints = lintify_forge_yaml(
+        recipe_dir=recipe_dir, feedstock_config=feedstock_config
+    )
 
+    lints_to_skip = feedstock_config.get("linter", {}).get("skip", [])
     lints, hints = split_lints_hints(
-        lint_recipe(meta, recipe_dir, conda_forge, recipe_version=recipe_version)
+        filter_lints(
+            lint_recipe(
+                meta,
+                recipe_dir,
+                conda_forge,
+                recipe_version=recipe_version,
+                feedstock_config=feedstock_config,
+            ),
+            lints_to_skip,
+        )
     )
 
     results = [x.as_string() for x in lints]

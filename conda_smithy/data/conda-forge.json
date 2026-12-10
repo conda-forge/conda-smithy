@@ -1008,13 +1008,32 @@
       "title": "GithubConfig",
       "type": "object"
     },
+    "LegacyLints": {
+      "enum": [
+        "lint_check_usage_of_whls",
+        "lint_noarch_selectors",
+        "lint_stdlib",
+        "hint_os_version",
+        "hint_pip_no_build_backend",
+        "hint_python_min"
+      ],
+      "title": "LegacyLints",
+      "type": "string"
+    },
     "LinterConfig": {
       "properties": {
         "skip": {
           "anyOf": [
             {
               "items": {
-                "$ref": "#/$defs/Lints"
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/LegacyLints"
+                  },
+                  {
+                    "$ref": "#/$defs/Lints"
+                  }
+                ]
               },
               "type": "array"
             },
@@ -1031,12 +1050,95 @@
     },
     "Lints": {
       "enum": [
-        "lint_check_usage_of_whls",
-        "lint_noarch_selectors",
-        "lint_stdlib",
-        "hint_os_version",
-        "hint_pip_no_build_backend",
-        "hint_python_min"
+        "DeprecatedEnvironmentVariable",
+        "InconclusiveMaintainerCheck",
+        "MaintainerMissing",
+        "MismatchedFeedstockName",
+        "NoEmptyVariantsFile",
+        "NoVariantConfigs",
+        "PackageToAvoid",
+        "PinnedDependencyOverridden",
+        "WorkflowSettingsNonPlatformSpecificPath",
+        "WorkflowSettingsOverlappingEntries",
+        "WorkflowSettingsPlatformOsMismatch",
+        "WorkflowSettingsSpecificEntryTooLoose",
+        "NoDuplicateKeys",
+        "OsVersionLower",
+        "Abi3CrossPythonRunExports",
+        "Abi3MissingAbi3Audit",
+        "BuildNumberMissing",
+        "CompiledWheelsNotAllowed",
+        "DuplicateRecipes",
+        "ExtraFeedstockNameSuffix",
+        "FormattedSelectors",
+        "GoLicenses",
+        "InvalidLicenseException",
+        "InvalidLicenseFamily",
+        "InvalidPackageName",
+        "InvalidVersion",
+        "JinjaDefinitions",
+        "JinjaExpression",
+        "LanguageHostRun",
+        "LanguageHostRunUnpinned",
+        "LegacyPypiUrl",
+        "LegacyToolchain",
+        "LicenseFamily",
+        "LicenseFieldMentionsLicense",
+        "LicenseSpdx",
+        "MaintainersMustBeList",
+        "MalformedSectionV1",
+        "MissingAboutItem",
+        "MissingVersion",
+        "NoCommentSelectors",
+        "NoMaintainers",
+        "NoarchPythonTestLatest",
+        "NoarchSelectorsV0",
+        "NoarchSelectorsV1",
+        "NoarchValue",
+        "NotParsableHint",
+        "NotParsableLint",
+        "OldPythonSelectorsHint",
+        "OldPythonSelectorsLint",
+        "PinSubpackagePinCompatible",
+        "PinnedNumpy",
+        "PureWheelsNotAllowed",
+        "PureWheelsNotAllowedNoarch",
+        "PythonBuildBackendHost",
+        "PythonIsAbi3Bool",
+        "PythonLowerBound",
+        "PythonMinPin",
+        "PythonVersionIndependentTestLatest",
+        "RattlerBldBat",
+        "RattlerSpdir",
+        "RecommendedTests",
+        "RedundantPythonMin",
+        "RequiredTests",
+        "RequirementJoinVersionOperator",
+        "RequirementSeparateNameVersion",
+        "RequirementsOrder",
+        "RustLicenses",
+        "ScriptShellcheckFailure",
+        "ScriptShellcheckReport",
+        "SectionHasInvalidType",
+        "SectionOrder",
+        "SourceHash",
+        "SpaceSeparatedSpecs",
+        "StdlibJinja",
+        "StdlibMacos",
+        "StdlibSysroot",
+        "SuggestNoarch",
+        "TooFewEmptyLines",
+        "TooManyEmptyLines",
+        "UnexpectedSection",
+        "UnexpectedSubsection",
+        "UnknownLicense",
+        "UnsupportedSchemaVersion",
+        "UsePip",
+        "VersionParsedAsFloat",
+        "MacosDeploymentTargetRename",
+        "MacosSdkBelowStdlib",
+        "MacosStdlibBelowPinning",
+        "MoreThanOneConfigFile"
       ],
       "title": "Lints",
       "type": "string"

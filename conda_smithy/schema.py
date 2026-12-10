@@ -19,6 +19,7 @@ from .configure_feedstock import (  # noqa: TID252
     DEFAULT_PLATFORMS,
     DEFAULT_PROVIDERS,
 )
+from .linter.messages import _collect_messages  # noqa: TID252
 from .validate_schema import (  # noqa: TID252
     CONDA_FORGE_YAML_DEFAULTS_FILE,
     CONDA_FORGE_YAML_SCHEMA_FILE,
@@ -61,13 +62,23 @@ class CIservices(StrEnum):
     disable = "None"
 
 
-class Lints(StrEnum):
+class LegacyLints(StrEnum):
     LINT_CHECK_USAGE_OF_WHLS = "lint_check_usage_of_whls"
     LINT_NOARCH_SELECTORS = "lint_noarch_selectors"
     LINT_STDLIB = "lint_stdlib"
     HINT_OS_VERSION = "hint_os_version"
     HINT_PIP_NO_BUILD_BACKEND = "hint_pip_no_build_backend"
     HINT_PYTHON_MIN = "hint_python_min"
+
+
+Lints = StrEnum(
+    "Lints",
+    [
+        (msg.__name__.upper(), msg.__name__)
+        for msg in _collect_messages()
+        if msg.skippable
+    ],
+)
 
 
 ##############################################
@@ -382,7 +393,7 @@ class CondaBuildConfig(BaseModel):
 
 
 class LinterConfig(BaseModel):
-    skip: Optional[list[Lints]] = Field(
+    skip: Optional[list[LegacyLints | Lints]] = Field(
         default_factory=list,
         description="List of lints to skip",
     )
