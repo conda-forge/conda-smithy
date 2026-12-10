@@ -323,6 +323,61 @@ def test_upload_on_branch_azure(upload_on_branch_recipe, jinja_env):
     assert "BUILD_SOURCEBRANCHNAME" in content_lin["jobs"][0]["steps"][1]["script"]
 
 
+@pytest.mark.parametrize("provider", ["azure", "github_actions"])
+def test_windows_build_platform(py_recipe, jinja_env, provider):
+    """
+    Test to ensure `target_platform` isn't used as a variable in the build scripts.
+
+    Using `target_platform` as a variable can lead to issues, due to the way that
+    environment variables on unix are case-sensitive (so $FOO and $foo are different),
+    whereas on windows (and through Python's os.environ that's used by conda-build),
+    they may coincide. This can lead to spuriously undefined values, see #2679.
+    """
+    config = py_recipe.config
+    config["provider"]["win"] = provider
+    config["build_platform"]["win_arm64"] = "win_64"
+    root = Path(py_recipe.recipe)
+    render = getattr(configure_feedstock, f"render_{provider}")
+    render(jinja_env=jinja_env, forge_config=config, forge_dir=py_recipe.recipe)
+
+    if provider == "azure":
+        workflow = yaml.safe_load(
+            (root / ".azure-pipelines/azure-pipelines-win.yml").read_text()
+        )
+        job = workflow["jobs"][0]
+        rows = job["strategy"]["matrix"].values()
+        step = next(s for s in job["steps"] if s["displayName"] == "Run Windows build")
+        platform_ref = "$(CF_BUILD_PLATFORM)"
+    else:
+        workflow = yaml.safe_load(
+            (root / ".github/workflows/conda-build.yml").read_text()
+        )
+        job = workflow["jobs"]["build"]
+        rows = job["strategy"]["matrix"]["include"]
+        step = next(s for s in job["steps"] if s["name"] == "Build on windows")
+        platform_ref = "${{ matrix.CF_BUILD_PLATFORM }}"
+
+    cross_builds = [row for row in rows if row["CONFIG"].startswith("win_arm64")]
+    assert {row["CF_BUILD_PLATFORM"] for row in cross_builds} == {"win-64"}
+    assert step["env"]["CF_BUILD_PLATFORM"] == platform_ref
+    assert "BUILD_PLATFORM" not in {name.upper() for name in step["env"]}
+    assert all("build_platform" not in row for row in cross_builds)
+    if config["conda_build_tool"] == "rattler-build":
+        script = (root / ".scripts/run_win_build.bat").read_text()
+        assert "--target-platform %CF_HOST_PLATFORM%" in script
+
+
+@pytest.mark.parametrize("test_mode", ["native", "native_and_emulated"])
+def test_windows_cross_build_platform_check(py_recipe, jinja_env, test_mode):
+    py_recipe.config["provider"]["win"] = "azure"
+    py_recipe.config["test"] = test_mode
+    configure_feedstock.render_azure(
+        jinja_env=jinja_env, forge_config=py_recipe.config, forge_dir=py_recipe.recipe
+    )
+    script = (Path(py_recipe.recipe) / ".scripts" / "run_win_build.bat").read_text()
+    assert 'if not "%CF_HOST_PLATFORM%" == "%CF_BUILD_PLATFORM%" (' in script
+
+
 def test_upload_on_branch_github_actions(upload_on_branch_recipe, jinja_env):
     upload_on_branch_recipe.config["provider"]["linux"] = "github_actions"
     upload_on_branch_recipe.config["provider"]["osx"] = "github_actions"

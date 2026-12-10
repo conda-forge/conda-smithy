@@ -224,12 +224,12 @@ if EXIST %FEEDSTOCK_ROOT%\LICENSE.txt (
 )
 
 {%- if test == "native" %}
-if NOT [%HOST_PLATFORM%] == [%BUILD_PLATFORM%] (
+if not "%CF_HOST_PLATFORM%" == "%CF_BUILD_PLATFORM%" (
     set "EXTRA_CB_OPTIONS=%EXTRA_CB_OPTIONS% {{ NO_TEST_FLAG }}"
 )
 {%- endif %}
 {%- if test == "native_and_emulated" %}
-if NOT [%HOST_PLATFORM%] == [%BUILD_PLATFORM%] (
+if not "%CF_HOST_PLATFORM%" == "%CF_BUILD_PLATFORM%" (
     if [%CROSSCOMPILING_EMULATOR%] == [] (
         set "EXTRA_CB_OPTIONS=%EXTRA_CB_OPTIONS% {{ NO_TEST_FLAG }}"
     )
@@ -260,7 +260,7 @@ echo Building recipe
     --recipe "%RECIPE_ROOT%" ^
     -m %CONFIG_FILE% ^
     %EXTRA_CB_OPTIONS% ^
-    --target-platform %HOST_PLATFORM%
+    --target-platform %CF_HOST_PLATFORM%
 
 {%- endif %}
 
