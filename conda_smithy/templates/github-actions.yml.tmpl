@@ -53,11 +53,11 @@ jobs:
         include:
         {%- for data in configs %}
           - CONFIG: {{ data.config_name }}
-        {%- if data.build_platform.startswith("win") %}
-            CF_BUILD_PLATFORM: {{ data.build_platform }}
-        {%- endif %}
         {%- if data.store_build_artifacts %}
             CONFIG_SHORT: {{ data.config_name_short }}
+        {%- endif %}
+        {%- if data.build_platform.startswith("win") %}
+            CF_BUILD_PLATFORM: {{ data.build_platform }}
         {%- endif %}
         {%- if data.build_platform.startswith("linux") %}
             DOCKER_IMAGE: {{ data.config["docker_image"][-1] }}
