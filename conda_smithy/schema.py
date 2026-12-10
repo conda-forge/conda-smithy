@@ -72,7 +72,12 @@ class LegacyLints(StrEnum):
 
 
 Lints = StrEnum(
-    "Lints", [(msg.__name__.upper(), msg.__name__) for msg in _collect_messages()]
+    "Lints",
+    [
+        (msg.__name__.upper(), msg.__name__)
+        for msg in _collect_messages()
+        if msg.skippable
+    ],
 )
 
 
