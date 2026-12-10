@@ -362,6 +362,11 @@ def _hint_noarch_python_use_python_min(
                 output_host_reqs = None
                 output_run_reqs = requirements
 
+            if recipe_version == 1:
+                output_name = output.get("package", {}).get("name")
+            else:
+                output_name = output.get("name")
+
             recommendations.extend(
                 _hint_noarch_python_use_python_min_inner(
                     output_host_reqs or [],
@@ -369,7 +374,7 @@ def _hint_noarch_python_use_python_min(
                     _get_all_test_requirements(output, [], recipe_version),
                     output.get("build", {}).get("noarch"),
                     recipe_version,
-                    output.get("package", {}).get("name", f"<output {output_num}>"),
+                    output_name or f"<output {output_num}>",
                 )
             )
     else:
