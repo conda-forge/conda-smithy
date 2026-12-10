@@ -324,6 +324,14 @@ def test_upload_on_branch_azure(upload_on_branch_recipe, jinja_env):
 
 @pytest.mark.parametrize("provider", ["azure", "github_actions"])
 def test_windows_build_platform(py_recipe, jinja_env, provider):
+    """
+    Test to ensure `target_platform` isn't used as a variable in the build scripts.
+
+    Using `target_platform` as a variable can lead to issues, due to the way that
+    environment variables on unix are case-sensitive (so $FOO and $foo are different),
+    whereas on windows (and through Python's os.environ that's used by conda-build),
+    they may coincide. This can lead to spuriously undefined values, see #2679.
+    """
     config = py_recipe.config
     config["provider"]["win"] = provider
     config["build_platform"]["win_arm64"] = "win_64"
