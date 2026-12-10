@@ -3689,7 +3689,7 @@ linter:
                     recommendations=[
                         (
                             "`run`",
-                            "`<output 0` output",
+                            "`<output 0>` output",
                             "`python >={{ python_min }}`",
                             "`python`",
                         ),
@@ -3732,19 +3732,19 @@ linter:
                     recommendations=[
                         (
                             "`host`",
-                            "`<output 1` output",
+                            "`<output 1>` output",
                             "`python {{ python_min }}`",
                             "`python`",
                         ),
                         (
                             "`run`",
-                            "`<output 1` output",
+                            "`<output 1>` output",
                             "`python >={{ python_min }}`",
                             "`python`",
                         ),
                         (
                             "`test.requires`",
-                            "`<output 1` output",
+                            "`<output 1>` output",
                             "`python {{ python_min }}`",
                             "`python`",
                         ),

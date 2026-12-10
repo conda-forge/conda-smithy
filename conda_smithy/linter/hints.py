@@ -369,7 +369,7 @@ def _hint_noarch_python_use_python_min(
                     _get_all_test_requirements(output, [], recipe_version),
                     output.get("build", {}).get("noarch"),
                     recipe_version,
-                    output.get("package", {}).get("name", f"<output {output_num}"),
+                    output.get("package", {}).get("name", f"<output {output_num}>"),
                 )
             )
     else:
