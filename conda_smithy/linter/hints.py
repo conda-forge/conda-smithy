@@ -314,6 +314,7 @@ def _hint_noarch_python_use_python_min_inner(
                 else:
                     report_section_name = f"`{section_name}`"
                     report_entry = "`python`"
+                    report_syntax = f"`{report_syntax}`"
             else:
                 test_syntax = syntax.replace("{{ python_min }}", "9999")
                 report_section_name = f"`{section_name}`"

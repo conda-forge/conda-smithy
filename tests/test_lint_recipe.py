@@ -3848,13 +3848,13 @@ linter:
                         (
                             "`host`",
                             "the recipe",
-                            "python ${{ python_min }}.*",
+                            "`python ${{ python_min }}.*`",
                             "`python`",
                         ),
                         (
                             "`run`",
                             "the recipe",
-                            "python >=${{ python_min }}",
+                            "`python >=${{ python_min }}`",
                             "`python`",
                         ),
                         (
@@ -3983,13 +3983,13 @@ linter:
                         (
                             "`host`",
                             "the recipe",
-                            "python ${{ python_min }}.*",
+                            "`python ${{ python_min }}.*`",
                             "`python`",
                         ),
                         (
                             "`run`",
                             "the recipe",
-                            "python >=${{ python_min }}",
+                            "`python >=${{ python_min }}`",
                             "`python`",
                         ),
                         (
@@ -4171,13 +4171,13 @@ tests:
                         (
                             "`host`",
                             "`python-foo` output",
-                            "python ${{ python_min }}.*",
+                            "`python ${{ python_min }}.*`",
                             "`python`",
                         ),
                         (
                             "`run`",
                             "`python-bar` output",
-                            "python >=${{ python_min }}",
+                            "`python >=${{ python_min }}`",
                             "`python`",
                         ),
                     ]
