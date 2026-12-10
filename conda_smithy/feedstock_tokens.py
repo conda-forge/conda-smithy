@@ -479,7 +479,7 @@ def register_feedstock_token_with_providers(
     """
     # we are swallong all of the logs below, so we do a test import here
     # to generate the proper errors for missing tokens
-    from .azure_ci_utils import default_config  # noqa
+    from ._azure_api_utils import default_config  # noqa
 
     def _register_token(user, project, clobber, provider, func, args=None):
         args = args or tuple()
@@ -547,60 +547,26 @@ def register_feedstock_token_with_providers(
 
 
 def add_feedstock_token_to_azure(user, project, feedstock_token, clobber):
-    from vsts.build.v4_1.models import BuildDefinitionVariable
-
-    from conda_smithy.azure_ci_utils import (
-        build_client,
-        get_default_build_definition,
+    from conda_smithy._azure_api_utils import default_config as config
+    from conda_smithy._azure_api_utils import (
+        get_definition_variables,
+        get_existing_definition,
+        secret_variable,
+        update_definition_variables,
     )
-    from conda_smithy.azure_ci_utils import default_config as config
 
-    bclient = build_client()
-
-    existing_definitions = bclient.get_definitions(
-        project=config.project_name, name=project
-    )
-    if existing_definitions:
-        assert len(existing_definitions) == 1
-        ed = existing_definitions[0]
-    else:
+    ed = get_existing_definition(project, config)
+    if ed is None:
         raise RuntimeError(
             "Cannot add FEEDSTOCK_TOKEN to a repo that is not already registerd on azure CI!"
         )
 
-    ed = bclient.get_definition(ed.id, project=config.project_name)
+    variables = get_definition_variables(ed)
+    have_feedstock_token = "FEEDSTOCK_TOKEN" in variables
 
-    if not hasattr(ed, "variables") or ed.variables is None:
-        variables = {}
-    else:
-        variables = ed.variables
-
-    if "FEEDSTOCK_TOKEN" in variables:
-        have_feedstock_token = True
-    else:
-        have_feedstock_token = False
-
-    if not have_feedstock_token or (have_feedstock_token and clobber):
-        variables["FEEDSTOCK_TOKEN"] = BuildDefinitionVariable(
-            allow_override=False,
-            is_secret=True,
-            value=feedstock_token,
-        )
-
-        build_definition = get_default_build_definition(
-            user,
-            project,
-            config=config,
-            variables=variables,
-            id=ed.id,
-            revision=ed.revision,
-        )
-
-        bclient.update_definition(
-            definition=build_definition,
-            definition_id=ed.id,
-            project=ed.project.name,
-        )
+    if not have_feedstock_token or clobber:
+        variables["FEEDSTOCK_TOKEN"] = secret_variable(feedstock_token)
+        update_definition_variables(user, project, variables, ed, config)
 
 
 def add_feedstock_token_to_github_actions(user, project, feedstock_token, clobber):
