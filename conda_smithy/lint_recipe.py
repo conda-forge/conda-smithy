@@ -54,6 +54,7 @@ from conda_smithy.linter.lints import (
     _lint_build_section_should_be_before_run,
     _lint_build_section_should_have_a_number,
     _lint_check_usage_of_whls,
+    _lint_compiler_overrides,
     _lint_feedstock_name,
     _lint_feedstock_name_not_end_with_feedstock,
     _lint_floats_quoted,
@@ -961,6 +962,11 @@ def _run_conda_forge_specific(
     for config_fn, content in recipe_config_keys.items():
         if content is not None:
             yield from _lint_osx_pins(recipe_dir, config_fn, recipe_version)
+
+    # 14b: compiler names overridden without their version (or redundantly)
+    for config_fn, content in recipe_config_keys.items():
+        if content is not None:
+            yield from _lint_compiler_overrides(recipe_dir, config_fn)
 
     # 15: Do not allow custom Github Actions workflows
     gha_workflows_dir = Path(recipe_dir or "", "..", ".github", "workflows")

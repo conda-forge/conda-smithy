@@ -14,6 +14,7 @@ from rattler_build_conda_compat.jinja.jinja import render_recipe_with_context
 from rattler_build_conda_compat.loader import parse_recipe_config_file
 from ruamel.yaml import CommentedSeq
 
+from conda_smithy.configure_feedstock import ALL_PLATFORMS
 from conda_smithy.deprecations import deprecated
 from conda_smithy.feedstock_io import get_repo
 from conda_smithy.linter import conda_recipe_v1_linter
@@ -29,6 +30,8 @@ from conda_smithy.linter.utils import (
     _get_section,
     _lint_package_version_str,
     _lint_recipe_name_str,
+    _try_get_global_pinning_for_subdir,
+    _try_load_recipe_config_for_subdir,
     _wrap_hint,
     _wrap_lint,
     flatten_v1_if_else,
@@ -816,6 +819,94 @@ def _lint_osx_pins(
             VersionOrder(str(sdk[0])) < VersionOrder(str(v_std)) for v_std in v_stdlib
         ):
             yield sdk_lint
+
+
+_VS_YEAR_RE = re.compile(r"^vs(20\d\d)$")
+
+
+def _as_str_list(value) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        # drop duplicates (e.g. one entry per arch), keep order
+        return list(dict.fromkeys(str(v) for v in value))
+    return [str(value)]
+
+
+def _lint_compiler_overrides(
+    recipe_dir, recipe_config_filename
+) -> Generator[LinterMessage]:
+    """
+    Overriding a compiler name without its version picks up the version of the
+    global default compiler (e.g. `clang-cl` with MSVC's `2022`); see
+    https://github.com/conda-forge/conda-smithy/issues/2778
+    """
+    if recipe_dir is None or recipe_config_filename is None:
+        return
+    recipe_config_file = os.path.join(recipe_dir, recipe_config_filename)
+    if not os.path.exists(recipe_config_file):
+        return
+
+    # the same finding usually applies to several subdirs; report it once
+    findings: dict[tuple, list[str]] = {}
+    for platform in ALL_PLATFORMS:
+        subdir = platform.replace("_", "-")
+        local = _try_load_recipe_config_for_subdir(recipe_config_file, subdir)
+        if not local or not any(
+            f"{lang}_compiler" in local for lang in ("c", "cxx", "fortran")
+        ):
+            continue
+        global_pinning = _try_get_global_pinning_for_subdir(subdir)
+        if global_pinning is None:
+            # cannot compare against the global pinning; don't guess
+            return
+
+        for lang in ("c", "cxx", "fortran"):
+            key = f"{lang}_compiler"
+            names = _as_str_list(local.get(key))
+            if not names:
+                continue
+            versions = _as_str_list(local.get(f"{key}_version"))
+            default_names = _as_str_list(global_pinning.get(key))
+            default_versions = _as_str_list(global_pinning.get(f"{key}_version"))
+            value = ", ".join(names)
+            default_version = ", ".join(default_versions)
+
+            vs_years = [m.group(1) for n in names if (m := _VS_YEAR_RE.match(n))]
+            if vs_years:
+                # wrong with or without a version, so check this first
+                finding = (
+                    msg.rv.VersionInCompilerName,
+                    key,
+                    value,
+                    (
+                        ("year", ", ".join(vs_years)),
+                        ("default_version", default_version),
+                    ),
+                )
+            elif set(names) <= set(default_names):
+                if not set(versions) <= set(default_versions):
+                    continue
+                finding = (msg.rv.RedundantCompilerOverride, key, value, ())
+            elif not versions and default_versions:
+                finding = (
+                    msg.rv.CompilerOverrideWithoutVersion,
+                    key,
+                    value,
+                    (("default_version", default_version),),
+                )
+            else:
+                continue
+            findings.setdefault(finding, []).append(subdir)
+
+    for (message_cls, key, value, extra), subdirs in findings.items():
+        yield message_cls(
+            recipe_config_file=recipe_config_filename,
+            key=key,
+            value=value,
+            subdirs=", ".join(subdirs),
+            **dict(extra),
+        )
 
 
 def _lint_stdlib(
