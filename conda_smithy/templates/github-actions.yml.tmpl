@@ -52,11 +52,9 @@ jobs:
       matrix:
         include:
         {%- for data in configs %}
-        {%- if data.build_platform.startswith("win") %}
-          - CF_BUILD_PLATFORM: {{ data.build_platform }}
-            CONFIG: {{ data.config_name }}
-        {%- else %}
           - CONFIG: {{ data.config_name }}
+        {%- if data.build_platform.startswith("win") %}
+            CF_BUILD_PLATFORM: {{ data.build_platform }}
         {%- endif %}
         {%- if data.store_build_artifacts %}
             CONFIG_SHORT: {{ data.config_name_short }}
