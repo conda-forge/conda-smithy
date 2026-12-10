@@ -23,6 +23,7 @@ jobs:
           - name: tests
           # Preserve quotes to prevent shell interpretation
           - name: tests with conda-forge-feedstock-ops
+            check-calver: true
             extra-deps: "'conda-forge-feedstock-ops>=0.20.2'"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -81,6 +82,11 @@ jobs:
           popd
           pip uninstall conda-smithy --yes
 
+          # Exercise deprecations as if a release were tagged today.
+          if [[ "${{ matrix.check-calver }}" == "true" ]]; then
+            SETUPTOOLS_SCM_PRETEND_VERSION_FOR_CONDA_SMITHY=$(date -u +%Y.%-m.%-d)
+            export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_CONDA_SMITHY
+          fi
           python -m pip install -v --no-build-isolation .
 
       - name: test data and templates files in sdist
