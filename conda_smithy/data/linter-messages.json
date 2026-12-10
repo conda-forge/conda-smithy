@@ -850,6 +850,21 @@
       "path": "recipe/(meta|recipe).yaml"
     },
     {
+      "name": "LicenseFileMissingUpstream",
+      "identifier": "R-054",
+      "category": "R",
+      "kind": "hint",
+      "added_in": "2026.12",
+      "deprecated_in": "",
+      "documentation": "`license_file` should list every license-related file the upstream project\nships, not just `LICENSE`. Commonly missed are `NOTICE` files (which\nApache-2.0 requires to be redistributed), extra `LICENSE-*` files of\ndual-licensed projects, and `COPYING*` files.\n\nThis hint lists the top-level `LICENSE*`, `LICENCE*`, `NOTICE*` and\n`COPYING*` files on the default branch of the upstream GitHub repository\nand reports those not matched by any `license_file` entry (top-level or of\nany output). It only runs on conda-forge's linting, when the upstream\nrepository can be found on GitHub and queried. The default branch may\ndiffer from the packaged release, so check the release first. If a file\nisn't part of the source archive, it can be added as an extra source\npinned to the release tag.\n\nSkip it with `hint_license_files_missing_upstream` in `conda-forge.yml`.",
+      "message": "The default branch of the upstream repository `${repo}` has license files that `license_file` does not list: ${missing}. If the packaged release ships them too, consider adding them to `license_file`.${notice}",
+      "examples": [
+        "The default branch of the upstream repository `example/project` has license files that `license_file` does not list: `NOTICE`. If the packaged release ships them too, consider adding them to `license_file`. Apache-2.0 requires the `NOTICE` file to be redistributed.",
+        "The default branch of the upstream repository `example/project` has license files that `license_file` does not list: `LICENSE-MIT`, `COPYING`. If the packaged release ships them too, consider adding them to `license_file`."
+      ],
+      "path": "recipe/(meta|recipe).yaml"
+    },
+    {
       "name": "FormattedSelectors",
       "identifier": "R0-001",
       "category": "R0",
