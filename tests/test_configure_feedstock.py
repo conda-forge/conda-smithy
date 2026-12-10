@@ -261,7 +261,6 @@ def test_upload_on_branch_azure(upload_on_branch_recipe, jinja_env):
     upload_on_branch_recipe.config["provider"]["linux"] = "azure"
     upload_on_branch_recipe.config["provider"]["osx"] = "azure"
     upload_on_branch_recipe.config["provider"]["win"] = "azure"
-    upload_on_branch_recipe.config["test"] = "native"
 
     configure_feedstock.render_azure(
         jinja_env=jinja_env,
@@ -312,7 +311,6 @@ def test_upload_on_branch_azure(upload_on_branch_recipe, jinja_env):
         )
     ) as fp:
         build_script_win = fp.read()
-    assert 'if not "%CF_HOST_PLATFORM%" == "%CF_BUILD_PLATFORM%" (' in build_script_win
     assert "BUILD_SOURCEBRANCHNAME" in build_script_win
 
     with open(
@@ -327,6 +325,17 @@ def test_upload_on_branch_azure(upload_on_branch_recipe, jinja_env):
         'UPLOAD_ON_BRANCH="foo-branch"' in content_lin["jobs"][0]["steps"][1]["script"]
     )
     assert "BUILD_SOURCEBRANCHNAME" in content_lin["jobs"][0]["steps"][1]["script"]
+
+
+@pytest.mark.parametrize("test_mode", ["native", "native_and_emulated"])
+def test_windows_cross_build_platform_check(py_recipe, jinja_env, test_mode):
+    py_recipe.config["provider"]["win"] = "azure"
+    py_recipe.config["test"] = test_mode
+    configure_feedstock.render_azure(
+        jinja_env=jinja_env, forge_config=py_recipe.config, forge_dir=py_recipe.recipe
+    )
+    script = (Path(py_recipe.recipe) / ".scripts" / "run_win_build.bat").read_text()
+    assert 'if not "%CF_HOST_PLATFORM%" == "%CF_BUILD_PLATFORM%" (' in script
 
 
 def test_upload_on_branch_github_actions(upload_on_branch_recipe, jinja_env):
