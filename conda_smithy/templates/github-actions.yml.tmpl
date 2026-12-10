@@ -52,7 +52,12 @@ jobs:
       matrix:
         include:
         {%- for data in configs %}
+        {%- if data.build_platform.startswith("win") %}
+          - CF_BUILD_PLATFORM: {{ data.build_platform }}
+            CONFIG: {{ data.config_name }}
+        {%- else %}
           - CONFIG: {{ data.config_name }}
+        {%- endif %}
         {%- if data.store_build_artifacts %}
             CONFIG_SHORT: {{ data.config_name_short }}
         {%- endif %}
@@ -61,9 +66,6 @@ jobs:
         {%- endif %}
             STORE_BUILD_ARTIFACTS: {{ data.store_build_artifacts is true }}
             UPLOAD_PACKAGES: {{ data.upload }}
-        {%- if data.build_platform.startswith("win") %}
-            build_platform: {{ data.build_platform }}
-        {%- endif %}
             build_workspace_dir: {{ data.build_workspace_dir }}
             docker_run_args: {{ data.docker_run_args }}
             free_disk_space: {{ data.free_disk_space }}
@@ -237,7 +239,7 @@ jobs:
         call ".scripts\run_win_build.bat"
       env:
         {#- Windows CI setup uses CF_BUILD_PLATFORM to distinguish emulated/native builds #}
-        CF_BUILD_PLATFORM: {% raw %}${{ matrix.build_platform }}{% endraw %}
+        CF_BUILD_PLATFORM: {% raw %}${{ matrix.CF_BUILD_PLATFORM }}{% endraw %}
         CI: github_actions
         CONDA_BLD_PATH: {% raw %}${{ matrix.build_workspace_dir }}{% endraw %}
         CONFIG: {% raw %}${{ matrix.CONFIG }}{% endraw %}

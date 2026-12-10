@@ -338,7 +338,6 @@ def test_windows_build_platform(py_recipe, jinja_env, provider):
         job = workflow["jobs"][0]
         rows = job["strategy"]["matrix"].values()
         step = next(s for s in job["steps"] if s["displayName"] == "Run Windows build")
-        platform_key = "CF_BUILD_PLATFORM"
         platform_ref = "$(CF_BUILD_PLATFORM)"
     else:
         workflow = yaml.safe_load(
@@ -347,15 +346,13 @@ def test_windows_build_platform(py_recipe, jinja_env, provider):
         job = workflow["jobs"]["build"]
         rows = job["strategy"]["matrix"]["include"]
         step = next(s for s in job["steps"] if s["name"] == "Build on windows")
-        platform_key = "build_platform"
-        platform_ref = "${{ matrix.build_platform }}"
+        platform_ref = "${{ matrix.CF_BUILD_PLATFORM }}"
 
     cross_builds = [row for row in rows if row["CONFIG"].startswith("win_arm64")]
-    assert {row[platform_key] for row in cross_builds} == {"win-64"}
+    assert {row["CF_BUILD_PLATFORM"] for row in cross_builds} == {"win-64"}
     assert step["env"]["CF_BUILD_PLATFORM"] == platform_ref
     assert "BUILD_PLATFORM" not in {name.upper() for name in step["env"]}
-    if provider == "azure":
-        assert all("build_platform" not in row for row in cross_builds)
+    assert all("build_platform" not in row for row in cross_builds)
     if config["conda_build_tool"] == "rattler-build":
         script = (root / ".scripts/run_win_build.bat").read_text()
         assert "--target-platform %CF_HOST_PLATFORM%" in script
