@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env python3
 """exec" "python3" "$0" "$@" #"""  # fmt: off # fmt: on
 
 #
