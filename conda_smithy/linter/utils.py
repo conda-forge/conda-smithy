@@ -497,5 +497,5 @@ def filter_lints(
 ) -> Generator[LinterMessage, None, None]:
     """Remove ``LinterMessage`` classes listed in ``lints_to_skip``"""
     for x in lints:
-        if x.__class__.__name__ not in lints_to_skip:
+        if not x.skippable or x.__class__.__name__ not in lints_to_skip:
             yield x

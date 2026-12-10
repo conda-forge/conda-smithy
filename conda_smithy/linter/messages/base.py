@@ -48,6 +48,8 @@ class LinterMessage:
     added_in: ClassVar[str] = "<3.56"
     #: conda-smithy version where the message was deprecated
     deprecated_in: ClassVar[str] = ""
+    #: Whether the lint should be allowed in `linter.skip`
+    skippable: bool = True
 
     @classmethod
     def examples(cls) -> list[Self]:
