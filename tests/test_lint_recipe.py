@@ -4786,8 +4786,10 @@ def test_lint_recipe_v1_noarch_python_test_latest_skip(tmp_path, skip_name):
     # go through main() so conda-forge.yml is validated too
     lints, _ = linter.main(str(recipe_dir), conda_forge=True, return_hints=True)
     assert not any("conda-forge.yml" in lint for lint in lints), lints
-    has_lint = any("single `python_version`" in lint for lint in lints)
-    assert has_lint == (skip_name is None), lints
+    if skip_name is None:
+        assert_lint(lints, msg.r.NoarchPythonTestLatest)
+    else:
+        assert_no_lint(lints, msg.r.NoarchPythonTestLatest)
 
 
 @pytest.mark.parametrize(
