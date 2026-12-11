@@ -1420,16 +1420,18 @@ class RattlerBldBat(LinterMessage, _RecipeYamlMessage):
 class NoarchPythonTestLatest(LinterMessage, _RecipeYamlMessage):
     """
     `noarch: python` packages install on every Python version at or above
-    `python_min`, so some test should cover both ends of that range.
+    `python_min`, so every `python` test must cover both ends of that range.
+    A single version is fine when `python` in `run` has an upper bound, since
+    that caps the test environment anyway.
     """
 
-    kind = "hint"
+    kind = "lint"
     identifier = "R1-004"
     added_in = "2026.8"
     message = (
         "`noarch: python` packages install on every Python version at or "
         "above `python_min`, but at least one `python` test only runs against "
-        "a single `python_version`. Consider testing against both the minimum "
+        "a single `python_version`. Test against both the minimum "
         "and a latest supported Python:\n\n"
         "```yaml\n"
         "tests:\n"
