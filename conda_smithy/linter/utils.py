@@ -355,6 +355,28 @@ def flatten_v1_if_else(requirements: list[str | dict] | str) -> list[str]:
     return flattened_requirements
 
 
+def _python_tests_cover_latest(tests_section, run_reqs):
+    """Whether ``tests.*.python`` include a "latest" Python.
+
+    Checking ``python_min`` is handled separately.
+    """
+    for req in flatten_v1_if_else(run_reqs or []):
+        if isinstance(req, str) and req.strip().split()[0] == "python" and "<" in req:
+            return True
+
+    for test in tests_section or []:
+        if not isinstance(test, Mapping) or "python" not in test:
+            continue
+        python_version = test["python"].get("python_version", [])
+        if isinstance(python_version, str):
+            python_version = [python_version]
+        if len(set(flatten_v1_if_else(python_version))) < 2:
+            return False
+        if all("python_min" in pv for pv in python_version):
+            return False
+    return True
+
+
 def _get_all_test_requirements(
     meta: dict, structured_lints: list[LinterMessage], recipe_version: int
 ) -> list[str]:

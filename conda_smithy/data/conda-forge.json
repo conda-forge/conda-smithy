@@ -1034,6 +1034,8 @@
         "lint_check_usage_of_whls",
         "lint_noarch_selectors",
         "lint_stdlib",
+        "lint_noarch_python_test_latest",
+        "hint_noarch_python_test_latest",
         "hint_os_version",
         "hint_pip_no_build_backend",
         "hint_python_min"
