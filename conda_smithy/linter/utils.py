@@ -365,14 +365,14 @@ def _python_tests_cover_latest(tests_section, run_reqs):
             return True
 
     for test in tests_section or []:
-        if not isinstance(test, Mapping) or not isinstance(test.get("python"), Mapping):
+        if not isinstance(test, Mapping) or "python" not in test:
             continue
-        python_version = test["python"].get("python_version") or []
-        if not isinstance(python_version, list):
+        python_version = test["python"].get("python_version", [])
+        if isinstance(python_version, str):
             python_version = [python_version]
-        # unquoted versions (e.g. 3.10) are parsed as floats
-        versions = {str(pv) for pv in flatten_v1_if_else(python_version)}
-        if len(versions) < 2 or all("python_min" in pv for pv in versions):
+        if len(set(flatten_v1_if_else(python_version))) < 2:
+            return False
+        if all("python_min" in pv for pv in python_version):
             return False
     return True
 
