@@ -356,23 +356,28 @@ def flatten_v1_if_else(requirements: list[str | dict] | str) -> list[str]:
 
 
 def _python_tests_cover_latest(tests_section, run_reqs):
-    """Whether ``tests.*.python`` include a "latest" Python.
+    """Whether every ``tests.*.python`` entry includes a "latest" Python.
 
-    Checking ``python_min`` is handled separately.
+    Checking ``python_min`` is handled separately. An upper bound on python in
+    ``run_reqs`` caps the test environment, so a single version is enough then.
     """
     for req in flatten_v1_if_else(run_reqs or []):
-        if isinstance(req, str) and req.strip().split()[0] == "python" and "<" in req:
+        if (
+            isinstance(req, str)
+            and re.match(r"python(?:\s|[<>=!~,]|$)", req.strip())
+            and "<" in req
+        ):
             return True
 
     for test in tests_section or []:
-        if not isinstance(test, Mapping) or "python" not in test:
+        if not isinstance(test, Mapping) or not isinstance(test.get("python"), Mapping):
             continue
-        python_version = test["python"].get("python_version", [])
-        if isinstance(python_version, str):
+        python_version = test["python"].get("python_version") or []
+        if not isinstance(python_version, list):
             python_version = [python_version]
-        if len(set(flatten_v1_if_else(python_version))) < 2:
-            return False
-        if all("python_min" in pv for pv in python_version):
+        # unquoted versions (e.g. 3.10) are parsed as floats
+        versions = {str(pv) for pv in flatten_v1_if_else(python_version)}
+        if len(versions) < 2 or all("python_min" in pv for pv in versions):
             return False
     return True
 
