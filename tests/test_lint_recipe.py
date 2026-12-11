@@ -4709,6 +4709,27 @@ def test_lint_recipe_v1_python_min_in_python_version(text):
                 """),
             False,
         ),
+        # cap written without a space still caps the test env -> no lint
+        (
+            textwrap.dedent("""
+                package:
+                  name: mypackage
+
+                build:
+                  noarch: python
+
+                requirements:
+                  run:
+                    - python<3.13
+
+                tests:
+                  - python:
+                      imports:
+                        - mypackage
+                      python_version: ${{ python_min }}.*
+                """),
+            False,
+        ),
         # every python test must cover latest, not just one of them -> lint
         (
             textwrap.dedent("""
@@ -4733,6 +4754,73 @@ def test_lint_recipe_v1_python_min_in_python_version(text):
                       imports:
                         - mypackage.extras
                       python_version: ${{ python_min }}.*
+                """),
+            True,
+        ),
+        # unquoted (float) python_version -> lint, no crash
+        (
+            textwrap.dedent("""
+                package:
+                  name: mypackage
+
+                build:
+                  noarch: python
+
+                requirements:
+                  run:
+                    - python >=${{ python_min }}
+
+                tests:
+                  - python:
+                      imports:
+                        - mypackage
+                      python_version: 3.10
+                """),
+            True,
+        ),
+        # unquoted (float) entry in a list with python_min -> no lint
+        (
+            textwrap.dedent("""
+                package:
+                  name: mypackage
+
+                build:
+                  noarch: python
+
+                requirements:
+                  run:
+                    - python >=${{ python_min }}
+
+                tests:
+                  - python:
+                      imports:
+                        - mypackage
+                      python_version:
+                        - ${{ python_min }}.*
+                        - 3.14
+                """),
+            False,
+        ),
+        # top-level noarch applies to outputs -> lint
+        (
+            textwrap.dedent("""
+                recipe:
+                  name: mypackage
+
+                build:
+                  noarch: python
+
+                outputs:
+                  - package:
+                      name: mypackage
+                    requirements:
+                      run:
+                        - python >=${{ python_min }}
+                    tests:
+                      - python:
+                          imports:
+                            - mypackage
+                          python_version: ${{ python_min }}.*
                 """),
             True,
         ),
