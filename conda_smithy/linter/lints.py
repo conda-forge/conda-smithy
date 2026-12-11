@@ -1255,21 +1255,17 @@ def _lint_noarch_python_test_latest(
     scopes = []
     if outputs_section:
         for output in outputs_section:
-            if not isinstance(output, Mapping):
-                continue
-            requirements = output.get("requirements") or {}
+            requirements = output.get("requirements", {})
             output_run_reqs = (
                 requirements.get("run")
                 if isinstance(requirements, Mapping)
                 else requirements
             )
-            build = output.get("build") or {}
             scopes.append(
                 (
                     output.get("tests"),
                     output_run_reqs,
-                    # top-level build settings are merged into outputs
-                    build.get("noarch", noarch_value),
+                    output.get("build", {}).get("noarch"),
                 )
             )
     else:
