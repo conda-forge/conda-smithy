@@ -689,6 +689,7 @@ class StdlibJinja(LinterMessage, _AnyRecipeMessage):
         "see https://github.com/conda-forge/conda-forge.github.io/issues/2102."
     )
     recipe_version: RECIPE_VERSIONS
+    skippable = True
 
     def _render_attributes(self):
         return {"dollar": "$" if self.recipe_version == 1 else ""}
@@ -710,6 +711,7 @@ class StdlibSysroot(LinterMessage, _AnyRecipeMessage):
         "https://github.com/conda-forge/conda-forge.github.io/issues/2102."
     )
     recipe_version: RECIPE_VERSIONS
+    skippable = True
 
     def _render_attributes(self):
         return {"dollar": "$" if self.recipe_version == 1 else ""}
@@ -731,6 +733,7 @@ class StdlibMacos(LinterMessage, _AnyRecipeMessage):
         "https://conda-forge.org/docs/maintainer/knowledge_base/#requiring-newer-macos-sdks."
     )
     recipe_version: RECIPE_VERSIONS
+    skippable = True
 
     def _render_attributes(self):
         return {"dollar": "$" if self.recipe_version == 1 else ""}
@@ -1022,6 +1025,7 @@ class PythonMinPin(LinterMessage, _AnyRecipeMessage):
         "variable for v1 recipes)."
     )
     recommendations: list[tuple[str, str, str, str]]
+    skippable = True
 
     def _render_attributes(self):
         recommendations = []
@@ -1264,6 +1268,7 @@ class NoarchSelectorsV0(LinterMessage, _MetaYamlMessage):
     line_number: int
     line: str
     skips: bool = False
+    skippable = True
 
     def _render_attributes(self):
         attrs = asdict(self)
@@ -1408,6 +1413,7 @@ class NoarchSelectorsV1(LinterMessage, _RecipeYamlMessage):
     )
     noarch: str
     skips: bool = False
+    skippable = True
 
     def _render_attributes(self):
         return {"noarch": self.noarch, "skips": "skips with " if self.skips else ""}

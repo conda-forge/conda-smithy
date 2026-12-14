@@ -7,6 +7,7 @@ import re
 import time
 import tomllib
 from collections.abc import Generator, Iterable, Mapping, Sequence
+from enum import StrEnum
 from functools import lru_cache, wraps
 from glob import glob
 from typing import Any, Optional, Union
@@ -78,6 +79,36 @@ VALID_PYTHON_BUILD_BACKENDS = [
     "uv-build",
     "pbr",
 ]
+
+
+class LegacyLints(StrEnum):
+    LINT_CHECK_USAGE_OF_WHLS = "lint_check_usage_of_whls"
+    LINT_NOARCH_SELECTORS = "lint_noarch_selectors"
+    LINT_STDLIB = "lint_stdlib"
+    HINT_OS_VERSION = "hint_os_version"
+    HINT_PIP_NO_BUILD_BACKEND = "hint_pip_no_build_backend"
+    HINT_PYTHON_MIN = "hint_python_min"
+
+
+LEGACY_LINT_MAPPING = {
+    LegacyLints.LINT_CHECK_USAGE_OF_WHLS: (
+        "CompiledWheelsNotAllowed",
+        "PureWheelsNotAllowedNoarch",
+        "PureWheelsNotAllowed",
+    ),
+    LegacyLints.LINT_NOARCH_SELECTORS: (
+        "NoarchSelectorsV0",
+        "NoarchSelectorsV1",
+    ),
+    LegacyLints.LINT_STDLIB: (
+        "StdlibJinja",
+        "StdlibSysroot",
+        "StdlibMacos",
+    ),
+    LegacyLints.HINT_OS_VERSION: ("OsVersionLower",),
+    LegacyLints.HINT_PIP_NO_BUILD_BACKEND: ("PythonBuildBackendHost",),
+    LegacyLints.HINT_PYTHON_MIN: ("PythonMinPin",),
+}
 
 
 # TODO: Remove structured_lints arg here and below, once we have proper schema check in place.
@@ -492,10 +523,22 @@ def _wrap_hint(func, *, args_after_hints: int = 0):
     )
 
 
+def convert_legacy_lints(lints_to_skip: list[str]) -> Generator[str, None, None]:
+    """Replace legacy ``linter.skip`` values with new ones"""
+    for x in lints_to_skip:
+        replacements = LEGACY_LINT_MAPPING.get(x)
+        if replacements is not None:
+            # TODO: warn
+            yield from replacements
+        else:
+            yield x
+
+
 def filter_lints(
     lints: Iterable[LinterMessage], lints_to_skip: list[str]
 ) -> Generator[LinterMessage, None, None]:
     """Remove ``LinterMessage`` classes listed in ``lints_to_skip``"""
+    lints_to_skip = list(convert_legacy_lints(lints_to_skip))
     for x in lints:
         if not x.skippable or x.__class__.__name__ not in lints_to_skip:
             yield x

@@ -175,7 +175,6 @@ def lint_recipe(
     major_sections = list(meta.keys())
     if feedstock_config is None:
         feedstock_config = _get_feedstock_config(recipe_dir)
-    lints_to_skip = feedstock_config.get("linter", {}).get("skip", [])
 
     # If the recipe_dir exists (no guarantee within this function),
     # find the recipe(s) within it.
@@ -363,24 +362,23 @@ def lint_recipe(
 
     # 18: noarch doesn't work with selectors for runtime dependencies
     noarch_platforms = len(feedstock_config.get("noarch_platforms", [])) > 1
-    if "lint_noarch_selectors" not in lints_to_skip:
-        if recipe_version == 1:
-            raw_requirements_section = meta.get("requirements", {})
-            yield from _lint_recipe_v1_noarch_and_runtime_dependencies(
-                noarch_value,
-                raw_requirements_section,
-                build_section,
-                noarch_platforms,
-                meta,
-                recipe_config_keys["conda_build_config.yaml"],
-            )
-        else:
-            yield from _lint_noarch_and_runtime_dependencies(
-                noarch_value,
-                recipe_fname,
-                feedstock_config,
-                recipe_config_keys["conda_build_config.yaml"],
-            )
+    if recipe_version == 1:
+        raw_requirements_section = meta.get("requirements", {})
+        yield from _lint_recipe_v1_noarch_and_runtime_dependencies(
+            noarch_value,
+            raw_requirements_section,
+            build_section,
+            noarch_platforms,
+            meta,
+            recipe_config_keys["conda_build_config.yaml"],
+        )
+    else:
+        yield from _lint_noarch_and_runtime_dependencies(
+            noarch_value,
+            recipe_fname,
+            feedstock_config,
+            recipe_config_keys["conda_build_config.yaml"],
+        )
 
     # 19: check version
     if recipe_version == 1:
@@ -437,11 +435,10 @@ def lint_recipe(
     )
 
     # 27: Check usage of whl files as a source
-    if "lint_check_usage_of_whls" not in lints_to_skip:
-        yield from _lint_check_usage_of_whls(
-            recipe_fname,
-            noarch_value,
-        )
+    yield from _lint_check_usage_of_whls(
+        recipe_fname,
+        noarch_value,
+    )
 
     # 28: Check that Rust licenses are bundled.
     yield from _lint_rust_licenses_are_bundled(
@@ -458,16 +455,15 @@ def lint_recipe(
         yield msg.rv.MoreThanOneConfigFile()
 
     # 31: stdlib-related lints
-    if "lint_stdlib" not in lints_to_skip:
-        for config_fn in recipe_config_keys.keys():
-            yield from _lint_stdlib(
-                meta,
-                requirements_section,
-                recipe_dir,
-                config_fn,
-                # the version of the config file does not change the version of the recipe
-                recipe_version=recipe_version,
-            )
+    for config_fn in recipe_config_keys.keys():
+        yield from _lint_stdlib(
+            meta,
+            requirements_section,
+            recipe_dir,
+            config_fn,
+            # the version of the config file does not change the version of the recipe
+            recipe_version=recipe_version,
+        )
 
     # 32: floats should be quoted
     yield from _lint_floats_quoted(meta, recipe_version=recipe_version)
@@ -513,10 +509,9 @@ def lint_recipe(
         )
 
     # 7. check for obsolete os_version
-    if "hint_os_version" not in lints_to_skip:
-        yield from _hint_os_version(
-            feedstock_config,
-        )
+    yield from _hint_os_version(
+        feedstock_config,
+    )
 
     # 8. check for bld.bat with rattler-build
     yield from _hint_rattler_build_bld_bat(recipe_dir, recipe_version)
@@ -826,29 +821,28 @@ def _run_conda_forge_specific(
         ci_support_files = []
 
     # 8: Ensure the recipe specifies a Python build backend if needed
-    if "hint_pip_no_build_backend" not in lints_to_skip:
-        host_or_build_reqs = (requirements_section.get("host") or []) or (
-            requirements_section.get("build") or []
-        )
+    host_or_build_reqs = (requirements_section.get("host") or []) or (
+        requirements_section.get("build") or []
+    )
+    if recipe_version == 1:
+        host_or_build_reqs = flatten_v1_if_else(host_or_build_reqs)
+    yield from _hint_pip_no_build_backend(host_or_build_reqs, recipe_name)
+    for out in outputs_section:
         if recipe_version == 1:
-            host_or_build_reqs = flatten_v1_if_else(host_or_build_reqs)
-        yield from _hint_pip_no_build_backend(host_or_build_reqs, recipe_name)
-        for out in outputs_section:
-            if recipe_version == 1:
-                output_requirements = rattler_loader.load_all_requirements(out)
-                build_reqs = output_requirements.get("build") or []
-                host_reqs = output_requirements.get("host") or []
+            output_requirements = rattler_loader.load_all_requirements(out)
+            build_reqs = output_requirements.get("build") or []
+            host_reqs = output_requirements.get("host") or []
+        else:
+            _req = out.get("requirements") or {}
+            if isinstance(_req, Mapping):
+                build_reqs = _req.get("build") or []
+                host_reqs = _req.get("host") or []
             else:
-                _req = out.get("requirements") or {}
-                if isinstance(_req, Mapping):
-                    build_reqs = _req.get("build") or []
-                    host_reqs = _req.get("host") or []
-                else:
-                    build_reqs = []
-                    host_reqs = []
+                build_reqs = []
+                host_reqs = []
 
-            name = out.get("name", "").strip()
-            yield from _hint_pip_no_build_backend(host_reqs or build_reqs, name)
+        name = out.get("name", "").strip()
+        yield from _hint_pip_no_build_backend(host_reqs or build_reqs, name)
 
     # 9: No duplicates in conda-forge.yml
     if (
@@ -865,15 +859,14 @@ def _run_conda_forge_specific(
             yield msg.fc.NoDuplicateKeys()
 
     # 10: check for proper noarch python syntax
-    if "hint_python_min" not in lints_to_skip:
-        yield from _hint_noarch_python_use_python_min(
-            requirements_section.get("host") or [],
-            requirements_section.get("run") or [],
-            test_reqs,
-            outputs_section,
-            noarch_value,
-            recipe_version,
-        )
+    yield from _hint_noarch_python_use_python_min(
+        requirements_section.get("host") or [],
+        requirements_section.get("run") or [],
+        test_reqs,
+        outputs_section,
+        noarch_value,
+        recipe_version,
+    )
 
     # 10b: noarch python recipes should test the minimum AND latest python
     if "hint_noarch_python_test_latest" not in lints_to_skip and recipe_version == 1:

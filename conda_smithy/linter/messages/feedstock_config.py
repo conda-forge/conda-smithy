@@ -50,3 +50,4 @@ class OsVersionLower(LinterMessage, _CondaForgeYmlMessage):
     )
     platforms: dict[str, str]
     default: str
+    skippable = True

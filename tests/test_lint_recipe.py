@@ -6893,5 +6893,22 @@ def test_filter_lints():
     )
 
 
+def test_filter_legacy_lints():
+    test_lints = [
+        msg.r.CompiledWheelsNotAllowed(
+            urls=["https://example.com/foo-1.2.3-cp310-cp310-linux_x86_64.whl"]
+        ),
+        msg.r.PureWheelsNotAllowedNoarch(
+            urls=["https://example.com/foo-1.2.3-py3-none-any.whl"]
+        ),
+    ]
+    assert list(filter_lints(iter(test_lints), [])) == test_lints
+    assert (
+        list(filter_lints(iter(test_lints), ["CompiledWheelsNotAllowed"]))
+        == test_lints[1:]
+    )
+    assert list(filter_lints(iter(test_lints), ["lint_check_usage_of_whls"])) == []
+
+
 if __name__ == "__main__":
     unittest.main()

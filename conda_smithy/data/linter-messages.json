@@ -207,7 +207,7 @@
       "message": "The feedstock is lowering the image versions for one or more platforms: ${platforms} (the default is ${default}). Unless you are in the very rare case of repackaging binary artifacts, consider removing these overrides from conda-forge.yml in the top feedstock directory.",
       "examples": [],
       "path": "conda-forge.yml",
-      "skippable": false
+      "skippable": true
     },
     {
       "name": "UnexpectedSection",
@@ -649,7 +649,7 @@
       "message": "This recipe is using a compiler, which now requires adding a build dependence on `${dollar}{{ stdlib(\"c\") }}` as well. Note that this rule applies to each output of the recipe using a compiler. For further details, please see https://github.com/conda-forge/conda-forge.github.io/issues/2102.",
       "examples": [],
       "path": "recipe/(meta|recipe).yaml",
-      "skippable": false
+      "skippable": true
     },
     {
       "name": "StdlibSysroot",
@@ -662,7 +662,7 @@
       "message": "You're setting a requirement on sysroot_linux-<arch> directly; this should now be done by adding a build dependence on `${dollar}{{ stdlib(\"c\") }}`, and overriding `c_stdlib_version` in `recipe/conda_build_config.yaml` for the respective platform as necessary. For further details, please see https://github.com/conda-forge/conda-forge.github.io/issues/2102.",
       "examples": [],
       "path": "recipe/(meta|recipe).yaml",
-      "skippable": false
+      "skippable": true
     },
     {
       "name": "StdlibMacos",
@@ -675,7 +675,7 @@
       "message": "You're setting a constraint on the `__osx` virtual package directly; this should now be done by adding a build dependence on `${dollar}{{ stdlib(\"c\") }}`, and overriding `c_stdlib_version` in `recipe/conda_build_config.yaml` for the respective platform as necessary. For further details, please see https://conda-forge.org/docs/maintainer/knowledge_base/#requiring-newer-macos-sdks.",
       "examples": [],
       "path": "recipe/(meta|recipe).yaml",
-      "skippable": false
+      "skippable": true
     },
     {
       "name": "NotParsableLint",
@@ -836,7 +836,7 @@
       "message": "`noarch: python` recipes should usually follow the syntax in our [documentation](https://conda-forge.org/docs/maintainer/knowledge_base/#noarch-python) for specifying the Python version.\n${recommendations}\n- If the package requires a newer Python version than the currently supported minimum version on `conda-forge`, you can override the `python_min` variable by adding a Jinja2 `set` statement at the top of your recipe (or using an equivalent `context` variable for v1 recipes).",
       "examples": [],
       "path": "recipe/(meta|recipe).yaml",
-      "skippable": false
+      "skippable": true
     },
     {
       "name": "SpaceSeparatedSpecs",
@@ -968,7 +968,7 @@
       "message": "`noarch` packages can't have ${skips}selectors. If the selectors are necessary, please remove `noarch: ${noarch}`, or selector on line ${line_number}:\n${line}",
       "examples": [],
       "path": "recipe/meta.yaml",
-      "skippable": false
+      "skippable": true
     },
     {
       "name": "JinjaDefinitions",
@@ -1050,7 +1050,7 @@
       "message": "`noarch` packages can't have ${skips}selectors. If the selectors are necessary, please remove `noarch: ${noarch}`.",
       "examples": [],
       "path": "recipe/recipe.yaml",
-      "skippable": false
+      "skippable": true
     },
     {
       "name": "RattlerBldBat",
