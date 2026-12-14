@@ -4783,9 +4783,14 @@ def test_lint_recipe_v1_noarch_python_test_latest_skip(tmp_path, skip_name):
         (tmp_path / "conda-forge.yml").write_text(
             f"linter:\n  skip:\n    - {skip_name}\n"
         )
-    # go through main() so conda-forge.yml is validated too
-    lints, _ = linter.main(str(recipe_dir), conda_forge=True, return_hints=True)
-    assert not any("conda-forge.yml" in lint for lint in lints), lints
+    # the skip names must pass conda-forge.yml validation
+    validation_errors, _ = linter.lintify_forge_yaml(recipe_dir=str(recipe_dir))
+    assert validation_errors == []
+    # main() only returns strings, so get the structured lints directly
+    meta = get_yaml(preserve_quotes=True).load(text)
+    lints = linter.lint_recipe(
+        meta, str(recipe_dir), conda_forge=True, recipe_version=1
+    )
     if skip_name is None:
         assert_lint(lints, msg.r.NoarchPythonTestLatest)
     else:
