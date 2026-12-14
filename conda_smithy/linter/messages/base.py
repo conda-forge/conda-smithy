@@ -85,6 +85,7 @@ class LinterMessage:
             "message": cls.message if isinstance(cls.message, str) else "(dynamic)",
             "examples": [str(example) for example in cls.examples()],
             "path": default_path,
+            "skippable": cls.skippable,
         }
 
     @classmethod
