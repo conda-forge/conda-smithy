@@ -369,10 +369,10 @@ def _try_load_recipe_config_for_subdir(
         content = get_yaml().load(
             select_lines(text, namespace, variants_in_place=False)
         )
+        return _drop_empty_values(content)
     except Exception as e:
         logger.debug("Could not evaluate %s for %s: %r", recipe_config_file, subdir, e)
         return None
-    return _drop_empty_values(content)
 
 
 def _try_get_global_pinning_for_subdir(subdir: str) -> Optional[dict[str, Any]]:
