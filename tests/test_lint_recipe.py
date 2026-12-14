@@ -606,9 +606,17 @@ _DUMMY_GLOBAL_COMPILERS = {
     },
 }
 
+_WIN = "win-64, win-arm64"
+_LINUX = "linux-64, linux-aarch64, linux-ppc64le, linux-riscv64, linux-s390x"
+_COMPILER_OVERRIDE_MESSAGES = (
+    msg.rv.CompilerOverrideWithoutVersion,
+    msg.rv.RedundantCompilerOverride,
+    msg.rv.VersionInCompilerName,
+)
+
 
 @pytest.mark.parametrize(
-    "config_fn,config,expected_lints,expected_hints",
+    "config_fn,config,expected",
     [
         pytest.param(
             "conda_build_config.yaml",
@@ -617,9 +625,11 @@ _DUMMY_GLOBAL_COMPILERS = {
               - clang-cl          # [win]
             """,
             [
-                "`cxx_compiler` is overridden to `clang-cl` on win-64, win-arm64 in conda_build_config.yaml, but `cxx_compiler_version` is not"
+                (
+                    msg.rv.CompilerOverrideWithoutVersion,
+                    dict(key="cxx_compiler", value="clang-cl", subdirs=_WIN),
+                )
             ],
-            [],
             id="clang-cl-without-version",
         ),
         pytest.param(
@@ -631,7 +641,6 @@ _DUMMY_GLOBAL_COMPILERS = {
               - 22                # [win]
             """,
             [],
-            [],
             id="clang-cl-with-version",
         ),
         pytest.param(
@@ -641,10 +650,11 @@ _DUMMY_GLOBAL_COMPILERS = {
               - clang-cl          # [win and arm64]
             """,
             [
-                "`cxx_compiler` is overridden to `clang-cl` on win-arm64 in "
-                "conda_build_config.yaml, but `cxx_compiler_version` is not"
+                (
+                    msg.rv.CompilerOverrideWithoutVersion,
+                    dict(key="cxx_compiler", value="clang-cl", subdirs="win-arm64"),
+                )
             ],
-            [],
             id="clang-cl-win-arm64-only",
         ),
         pytest.param(
@@ -656,12 +666,11 @@ _DUMMY_GLOBAL_COMPILERS = {
               - 2019              # [win]
             """,
             [
-                "`c_compiler` is overridden to `vs2019` on win-64, win-arm64 in "
-                "conda_build_config.yaml, but Visual Studio versions are no longer "
-                "part of the compiler name. Please use `vs` and set "
-                "`c_compiler_version` to `2019` instead"
+                (
+                    msg.rv.VersionInCompilerName,
+                    dict(key="c_compiler", value="vs2019", subdirs=_WIN, year="2019"),
+                )
             ],
-            [],
             id="vs2019-with-version",
         ),
         pytest.param(
@@ -673,10 +682,11 @@ _DUMMY_GLOBAL_COMPILERS = {
               - 2022              # [win]
             """,
             [
-                "`cxx_compiler` is overridden to `vs2022` on win-64, win-arm64 in "
-                "conda_build_config.yaml, but Visual Studio versions"
+                (
+                    msg.rv.VersionInCompilerName,
+                    dict(key="cxx_compiler", value="vs2022", subdirs=_WIN),
+                )
             ],
-            [],
             id="vs2022-with-version",
         ),
         pytest.param(
@@ -689,9 +699,11 @@ _DUMMY_GLOBAL_COMPILERS = {
               - 18                # [unix]
             """,
             [
-                "`c_compiler` is overridden to `vs2019` on win-64, win-arm64 in conda_build_config.yaml, but Visual Studio versions"
+                (
+                    msg.rv.VersionInCompilerName,
+                    dict(key="c_compiler", value="vs2019", subdirs=_WIN),
+                )
             ],
-            [],
             id="version-only-for-other-platforms",
         ),
         pytest.param(
@@ -701,9 +713,11 @@ _DUMMY_GLOBAL_COMPILERS = {
               - clang             # [linux]
             """,
             [
-                "`c_compiler` is overridden to `clang` on linux-64, linux-aarch64, linux-ppc64le, linux-riscv64, linux-s390x in conda_build_config.yaml, but `c_compiler_version` is not"
+                (
+                    msg.rv.CompilerOverrideWithoutVersion,
+                    dict(key="c_compiler", value="clang", subdirs=_LINUX),
+                )
             ],
-            [],
             id="clang-on-linux-without-version",
         ),
         pytest.param(
@@ -712,8 +726,12 @@ _DUMMY_GLOBAL_COMPILERS = {
             c_compiler:           # [win]
               - vs                # [win]
             """,
-            [],
-            ["`c_compiler` is overridden to `vs` on win-64, win-arm64 in "],
+            [
+                (
+                    msg.rv.RedundantCompilerOverride,
+                    dict(key="c_compiler", value="vs", subdirs=_WIN),
+                )
+            ],
             id="same-as-global",
         ),
         pytest.param(
@@ -724,9 +742,11 @@ _DUMMY_GLOBAL_COMPILERS = {
             cxx_compiler_version: # [linux]
               - 15                # [linux]
             """,
-            [],
             [
-                "`cxx_compiler` is overridden to `gxx` on linux-64, linux-aarch64, linux-ppc64le, linux-riscv64, linux-s390x in "
+                (
+                    msg.rv.RedundantCompilerOverride,
+                    dict(key="cxx_compiler", value="gxx", subdirs=_LINUX),
+                )
             ],
             id="same-as-global-with-same-version",
         ),
@@ -739,7 +759,6 @@ _DUMMY_GLOBAL_COMPILERS = {
               - 14                # [linux]
             """,
             [],
-            [],
             id="same-name-older-version",
         ),
         pytest.param(
@@ -750,9 +769,11 @@ _DUMMY_GLOBAL_COMPILERS = {
             """,
             # like conda-build, unknown variant keys in selectors count as False
             [
-                "`cxx_compiler` is overridden to `clang-cl` on win-64, win-arm64 in conda_build_config.yaml, but `cxx_compiler_version` is not"
+                (
+                    msg.rv.CompilerOverrideWithoutVersion,
+                    dict(key="cxx_compiler", value="clang-cl", subdirs=_WIN),
+                )
             ],
-            [],
             id="selector-on-variant-key",
         ),
         pytest.param(
@@ -763,9 +784,16 @@ _DUMMY_GLOBAL_COMPILERS = {
                 then: clang-cl
             """,
             [
-                "`cxx_compiler` is overridden to `clang-cl` on win-64, win-arm64 in variants.yaml, but `cxx_compiler_version` is not"
+                (
+                    msg.rv.CompilerOverrideWithoutVersion,
+                    dict(
+                        key="cxx_compiler",
+                        value="clang-cl",
+                        subdirs=_WIN,
+                        recipe_config_file="variants.yaml",
+                    ),
+                )
             ],
-            [],
             id="variants-yaml-without-version",
         ),
         pytest.param(
@@ -779,7 +807,6 @@ _DUMMY_GLOBAL_COMPILERS = {
                 then: 22
             """,
             [],
-            [],
             id="variants-yaml-with-version",
         ),
         pytest.param(
@@ -790,9 +817,11 @@ _DUMMY_GLOBAL_COMPILERS = {
                 then: vs2022
             """,
             [
-                "`c_compiler` is overridden to `vs2022` on win-64, win-arm64 in variants.yaml, but Visual Studio versions"
+                (
+                    msg.rv.VersionInCompilerName,
+                    dict(key="c_compiler", value="vs2022", subdirs=_WIN),
+                )
             ],
-            [],
             id="variants-yaml-vs2022",
         ),
         pytest.param(
@@ -808,9 +837,11 @@ _DUMMY_GLOBAL_COMPILERS = {
                 then: 18
             """,
             [
-                "`c_compiler` is overridden to `vs2019` on win-64, win-arm64 in variants.yaml, but Visual Studio versions"
+                (
+                    msg.rv.VersionInCompilerName,
+                    dict(key="c_compiler", value="vs2019", subdirs=_WIN),
+                )
             ],
-            [],
             id="variants-yaml-version-only-for-unix",
         ),
         pytest.param(
@@ -820,39 +851,37 @@ _DUMMY_GLOBAL_COMPILERS = {
               - if: win
                 then: vs
             """,
-            [],
-            ["`c_compiler` is overridden to `vs` on win-64, win-arm64 in "],
+            [
+                (
+                    msg.rv.RedundantCompilerOverride,
+                    dict(key="c_compiler", value="vs", subdirs=_WIN),
+                )
+            ],
             id="variants-yaml-same-as-global",
         ),
     ],
 )
-def test_compiler_overrides(
-    config_fn, config, expected_lints, expected_hints, monkeypatch
-):
+def test_compiler_overrides(config_fn, config, expected, monkeypatch):
     monkeypatch.setattr(
         "conda_smithy.linter.lints._try_get_global_pinning_for_subdir",
         lambda subdir: _DUMMY_GLOBAL_COMPILERS[subdir.split("-")[0]],
     )
     with tmp_directory() as rdir:
         rdir = Path(rdir)
-        if config_fn == "variants.yaml":
-            rdir.joinpath("recipe.yaml").write_text("package:\n  name: foo")
-            rdir.joinpath("conda-forge.yml").write_text(
-                "conda_build_tool: rattler-build"
-            )
-        else:
-            rdir.joinpath("meta.yaml").write_text("package:\n  name: foo")
+        recipe_version = 1 if config_fn == "variants.yaml" else 0
+        recipe_fn = "recipe.yaml" if recipe_version == 1 else "meta.yaml"
+        rdir.joinpath(recipe_fn).write_text("package:\n  name: foo\n")
         rdir.joinpath(config_fn).write_text(textwrap.dedent(config))
-        lints, hints = linter.main(rdir, return_hints=True, conda_forge=True)
+        lints = list(
+            linter.lint_recipe(
+                {}, str(rdir), conda_forge=True, recipe_version=recipe_version
+            )
+        )
 
-    for kind, expected, found in [
-        ("lint", expected_lints, lints),
-        ("hint", expected_hints, hints),
-    ]:
-        found = [x for x in found if "` is overridden to `" in x]
-        assert len(found) == len(expected), (kind, found)
-        for slug in expected:
-            assert any(x.startswith(slug) for x in found), (kind, found)
+    for message_cls, conditions in expected:
+        assert_lint(lints, message_cls, **conditions)
+    found = [x for x in lints if isinstance(x, _COMPILER_OVERRIDE_MESSAGES)]
+    assert len(found) == len(expected), found
 
 
 def test_compiler_overrides_without_global_pinning(monkeypatch):
@@ -862,12 +891,12 @@ def test_compiler_overrides_without_global_pinning(monkeypatch):
     )
     with tmp_directory() as rdir:
         rdir = Path(rdir)
-        rdir.joinpath("meta.yaml").write_text("package:\n  name: foo")
+        rdir.joinpath("meta.yaml").write_text("package:\n  name: foo\n")
         rdir.joinpath("conda_build_config.yaml").write_text(
             "cxx_compiler:  # [win]\n  - clang-cl  # [win]\n"
         )
-        lints, hints = linter.main(rdir, return_hints=True, conda_forge=True)
-    assert not any("` is overridden to `" in x for x in lints + hints)
+        lints = linter.lint_recipe({}, str(rdir), conda_forge=True)
+        assert_no_lint(lints, _COMPILER_OVERRIDE_MESSAGES)
 
 
 def test_duplicated_recipes():
