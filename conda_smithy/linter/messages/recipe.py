@@ -139,6 +139,7 @@ class NoMaintainers(LinterMessage, _AnyRecipeMessage):
         "The recipe could do with some maintainers listed in "
         "the `extra/recipe-maintainers` section."
     )
+    skippable = True
 
 
 @dataclass(kw_only=True)
@@ -173,6 +174,7 @@ class RecommendedTests(LinterMessage, _AnyRecipeMessage):
     identifier = "R-006"
     message = "It looks like the '${output}' output doesn't have any tests."
     output: str
+    skippable = True
 
 
 @dataclass(kw_only=True)
@@ -597,6 +599,7 @@ class CompiledWheelsNotAllowed(LinterMessage, _AnyRecipeMessage):
         "rare and exceptional cases."
     )
     urls: list[str]
+    skippable = True
 
     def _render_attributes(self):
         return {"urls": ", ".join([f"`{url}`" for url in self.urls])}
@@ -616,6 +619,7 @@ class PureWheelsNotAllowed(LinterMessage, _AnyRecipeMessage):
         "This is discouraged. Please consider using a source distribution (sdist) instead."
     )
     urls: list[str]
+    skippable = True
 
     def _render_attributes(self):
         return {"urls": ", ".join([f"`{url}`" for url in self.urls])}
@@ -636,6 +640,7 @@ class PureWheelsNotAllowedNoarch(LinterMessage, _AnyRecipeMessage):
         "packages but it's preferred to use a source distribution (sdist) if possible."
     )
     urls: list[str]
+    skippable = True
 
     def _render_attributes(self):
         return {"urls": ", ".join([f"`{url}`" for url in self.urls])}
@@ -747,6 +752,7 @@ class NotParsableLint(LinterMessage, _AnyRecipeMessage):
         "recipe can be parsed."
     )
     parsers: list[str]
+    skippable = True
 
     def _render_attributes(self):
         return {"parsers": sorted(self.parsers)}
@@ -762,6 +768,7 @@ class NotParsableHint(LinterMessage, _AnyRecipeMessage):
     kind = "hint"
     identifier = "R-037"
     parser: str
+    skippable = True
 
     @property
     def message(self):
@@ -857,6 +864,7 @@ class SuggestNoarch(LinterMessage, _AnyRecipeMessage):
         "Whenever possible python packages should use noarch. "
         "See https://conda-forge.org/docs/maintainer/knowledge_base.html#noarch-builds"
     )
+    skippable = True
 
 
 @dataclass(kw_only=True)
@@ -874,6 +882,7 @@ class ScriptShellcheckReport(LinterMessage):
     command: list[str] | None = None
     output_lines: list[str] | None = None
     path: str = "recipe/*.sh"
+    skippable = True
 
     @property
     def message(self):
@@ -990,6 +999,7 @@ class PythonBuildBackendHost(LinterMessage, _AnyRecipeMessage):
         "section of your recipe."
     )
     package_name: str
+    skippable = True
 
 
 @dataclass(kw_only=True)
@@ -1069,6 +1079,7 @@ class UsePip(LinterMessage, _AnyRecipeMessage):
         "Whenever possible python packages should use pip. "
         "See https://conda-forge.org/docs/maintainer/adding_pkgs.html#use-pip"
     )
+    skippable = True
 
 
 @dataclass(kw_only=True)
@@ -1165,6 +1176,7 @@ class Abi3MissingAbi3Audit(LinterMessage, _AnyRecipeMessage):
         "--assume-minimum-abi3 ${{ python_min }}\n"
         "```"
     )
+    skippable = True
 
 
 # endregion

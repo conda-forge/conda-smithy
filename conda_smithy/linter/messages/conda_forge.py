@@ -58,6 +58,7 @@ class PackageToAvoid(LinterMessage):
     message = "${package_hint}"
     package_hint: str
     path: str = "recipe/(meta|recipe).yaml"
+    skippable = True
 
 
 @dataclass(kw_only=True)
@@ -112,7 +113,6 @@ class NoCustomGhaWorkflows(LinterMessage):
         "consider rerendering your feedstock to remove deprecated workflows."
     )
     path: str = ".github/workflows/*.y*ml"
-    skippable = False
 
 
 @dataclass(kw_only=True)
@@ -134,6 +134,7 @@ class PinnedDependencyOverridden(LinterMessage):
     output: str
     bad_specs: dict[str, list[str]]
     path: str = "recipe/(meta|recipe).yaml"
+    skippable = True
 
     def _render_attributes(self):
         bad_specs_list = []

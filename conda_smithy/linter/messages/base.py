@@ -49,7 +49,7 @@ class LinterMessage:
     #: conda-smithy version where the message was deprecated
     deprecated_in: ClassVar[str] = ""
     #: Whether the lint should be allowed in `linter.skip`
-    skippable: bool = True
+    skippable: bool = False
 
     @classmethod
     def examples(cls) -> list[Self]:
