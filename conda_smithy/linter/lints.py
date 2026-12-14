@@ -828,8 +828,8 @@ def _as_str_list(value) -> list[str]:
     if value is None:
         return []
     if isinstance(value, (list, tuple)):
-        # drop duplicates (e.g. one entry per arch), keep order
-        return list(dict.fromkeys(str(v) for v in value))
+        # drop duplicates (e.g. one entry per arch); sort for stable messages
+        return sorted(set(map(str, value)))
     return [str(value)]
 
 
