@@ -4,7 +4,7 @@
 
 **Changed:**
 
-* Always skip ``NoVariantConfigs`` lints for ``*-packagers-feedstock`` repositories.
+* Always skip ``NoVariantConfigs`` lints for ``*-packagers-feedstock`` repositories. (#2802)
 
 **Deprecated:**
 
