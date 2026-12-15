@@ -818,8 +818,9 @@ def _run_conda_forge_specific(
     if (
         not is_staged_recipes
         and recipe_dir is not None
+        # Maintenance team feedstocks (e.g. perl-packagers) never build anything.
         and not (_get_feedstock_name(recipe_dir, "conda-forge") or "").endswith(
-            "-packagers-feedstock"
+            "-packagers"
         )
     ):
         ci_support_files = glob(os.path.join(recipe_dir, "..", ".ci_support", "*.yaml"))

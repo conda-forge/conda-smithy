@@ -1185,8 +1185,9 @@ def _lint_invalid_workflow_settings(
 
 def _get_feedstock_name(recipe_dir: str, user_or_org: str) -> str | None:
     """
-    Traverse recipe_dir until a repository root is found,
-    and return its directory name provided it matches a suitable remote.
+    Find the git repository containing recipe_dir and return the feedstock name
+    (without the ``-feedstock`` suffix) from its ``upstream`` or ``origin`` remote,
+    provided it is a ``github.com/{user_or_org}/*-feedstock`` URL.
     Returns None if nothing could be found.
     """
     repo = get_repo(recipe_dir)
@@ -1241,6 +1242,9 @@ def _lint_feedstock_name(
         return
 
     expected_name = _get_feedstock_name(recipe_dir, user_or_org)
+    # No suitable repository or remote found: nothing to check against.
+    if expected_name is None:
+        return
 
     if feedstock_name != expected_name:
         yield msg.cf.MismatchedFeedstockName(
