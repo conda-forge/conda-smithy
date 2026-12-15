@@ -50,6 +50,7 @@ from conda_smithy.linter.hints import (
     _hint_suggest_noarch,
 )
 from conda_smithy.linter.lints import (
+    _get_feedstock_name,
     _lint_about_contents,
     _lint_build_section_should_be_before_run,
     _lint_build_section_should_have_a_number,
@@ -814,7 +815,13 @@ def _run_conda_forge_specific(
     # moved to staged recipes directly
 
     # 7: Ensure that the recipe has some .ci_support files
-    if not is_staged_recipes and recipe_dir is not None:
+    if (
+        not is_staged_recipes
+        and recipe_dir is not None
+        and not (_get_feedstock_name(recipe_dir, "conda-forge") or "").endswith(
+            "-packagers-feedstock"
+        )
+    ):
         ci_support_files = glob(os.path.join(recipe_dir, "..", ".ci_support", "*.yaml"))
         if not ci_support_files:
             yield msg.cf.NoVariantConfigs()
