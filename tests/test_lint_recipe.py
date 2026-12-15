@@ -627,7 +627,12 @@ _COMPILER_OVERRIDE_MESSAGES = (
             [
                 (
                     msg.rv.CompilerOverrideWithoutVersion,
-                    dict(key="cxx_compiler", value="clang-cl", subdirs=_WIN),
+                    dict(
+                        key="cxx_compiler",
+                        value="clang-cl",
+                        subdirs=_WIN,
+                        default_version="2022",
+                    ),
                 )
             ],
             id="clang-cl-without-version",
@@ -652,7 +657,12 @@ _COMPILER_OVERRIDE_MESSAGES = (
             [
                 (
                     msg.rv.CompilerOverrideWithoutVersion,
-                    dict(key="cxx_compiler", value="clang-cl", subdirs="win-arm64"),
+                    dict(
+                        key="cxx_compiler",
+                        value="clang-cl",
+                        subdirs="win-arm64",
+                        default_version="2022",
+                    ),
                 )
             ],
             id="clang-cl-win-arm64-only",
@@ -668,7 +678,13 @@ _COMPILER_OVERRIDE_MESSAGES = (
             [
                 (
                     msg.rv.VersionInCompilerName,
-                    dict(key="c_compiler", value="vs2019", subdirs=_WIN, year="2019"),
+                    dict(
+                        key="c_compiler",
+                        value="vs2019",
+                        subdirs=_WIN,
+                        year="2019",
+                        default_version="2022",
+                    ),
                 )
             ],
             id="vs2019-with-version",
@@ -684,7 +700,13 @@ _COMPILER_OVERRIDE_MESSAGES = (
             [
                 (
                     msg.rv.VersionInCompilerName,
-                    dict(key="cxx_compiler", value="vs2022", subdirs=_WIN),
+                    dict(
+                        key="cxx_compiler",
+                        value="vs2022",
+                        subdirs=_WIN,
+                        year="2022",
+                        default_version="2022",
+                    ),
                 )
             ],
             id="vs2022-with-version",
@@ -701,7 +723,13 @@ _COMPILER_OVERRIDE_MESSAGES = (
             [
                 (
                     msg.rv.VersionInCompilerName,
-                    dict(key="c_compiler", value="vs2019", subdirs=_WIN),
+                    dict(
+                        key="c_compiler",
+                        value="vs2019",
+                        subdirs=_WIN,
+                        year="2019",
+                        default_version="2022",
+                    ),
                 )
             ],
             id="version-only-for-other-platforms",
@@ -715,7 +743,12 @@ _COMPILER_OVERRIDE_MESSAGES = (
             [
                 (
                     msg.rv.CompilerOverrideWithoutVersion,
-                    dict(key="c_compiler", value="clang", subdirs=_LINUX),
+                    dict(
+                        key="c_compiler",
+                        value="clang",
+                        subdirs=_LINUX,
+                        default_version="15",
+                    ),
                 )
             ],
             id="clang-on-linux-without-version",
@@ -771,7 +804,12 @@ _COMPILER_OVERRIDE_MESSAGES = (
             [
                 (
                     msg.rv.CompilerOverrideWithoutVersion,
-                    dict(key="cxx_compiler", value="clang-cl", subdirs=_WIN),
+                    dict(
+                        key="cxx_compiler",
+                        value="clang-cl",
+                        subdirs=_WIN,
+                        default_version="2022",
+                    ),
                 )
             ],
             id="selector-on-variant-key",
@@ -790,7 +828,7 @@ _COMPILER_OVERRIDE_MESSAGES = (
                         key="cxx_compiler",
                         value="clang-cl",
                         subdirs=_WIN,
-                        recipe_config_file="variants.yaml",
+                        default_version="2022",
                     ),
                 )
             ],
@@ -819,7 +857,13 @@ _COMPILER_OVERRIDE_MESSAGES = (
             [
                 (
                     msg.rv.VersionInCompilerName,
-                    dict(key="c_compiler", value="vs2022", subdirs=_WIN),
+                    dict(
+                        key="c_compiler",
+                        value="vs2022",
+                        subdirs=_WIN,
+                        year="2022",
+                        default_version="2022",
+                    ),
                 )
             ],
             id="variants-yaml-vs2022",
@@ -839,7 +883,13 @@ _COMPILER_OVERRIDE_MESSAGES = (
             [
                 (
                     msg.rv.VersionInCompilerName,
-                    dict(key="c_compiler", value="vs2019", subdirs=_WIN),
+                    dict(
+                        key="c_compiler",
+                        value="vs2019",
+                        subdirs=_WIN,
+                        year="2019",
+                        default_version="2022",
+                    ),
                 )
             ],
             id="variants-yaml-version-only-for-unix",
@@ -878,10 +928,11 @@ def test_compiler_overrides(config_fn, config, expected, monkeypatch):
             )
         )
 
-    for message_cls, conditions in expected:
-        assert_lint(lints, message_cls, **conditions)
     found = [x for x in lints if isinstance(x, _COMPILER_OVERRIDE_MESSAGES)]
-    assert len(found) == len(expected), found
+    assert found == [
+        message_cls(recipe_config_file=config_fn, **conditions)
+        for message_cls, conditions in expected
+    ]
 
 
 def test_compiler_overrides_without_global_pinning(monkeypatch):
