@@ -583,6 +583,42 @@ def test_secrets(py_recipe, jinja_env):
             )
 
 
+@pytest.mark.parametrize(
+    "conda_install_tool,download_line",
+    [
+        (
+            "micromamba",
+            "curl --fail --retry 5 --retry-delay 5 --retry-all-errors -L -o "
+            '"${MICROMAMBA_EXE}" "${MICROMAMBA_URL}"',
+        ),
+        (
+            "pixi",
+            "curl --fail --retry 5 --retry-delay 5 --retry-all-errors -L -o "
+            '"${PIXI_EXE}" "${PIXI_URL}"',
+        ),
+        (
+            "conda",
+            "curl --fail --retry 5 --retry-delay 5 --retry-all-errors -L -O "
+            '"${MINIFORGE_URL}/${MINIFORGE_FILE}"',
+        ),
+    ],
+    ids=["micromamba", "pixi", "miniforge"],
+)
+def test_osx_build_downloads_retry_all_errors(
+    py_recipe, jinja_env, conda_install_tool, download_line
+):
+    py_recipe.config["conda_install_tool"] = conda_install_tool
+    configure_feedstock.render_azure(
+        jinja_env=jinja_env,
+        forge_config=py_recipe.config,
+        forge_dir=py_recipe.recipe,
+    )
+
+    script = (Path(py_recipe.recipe) / ".scripts" / "run_osx_build.sh").read_text()
+    curl_lines = [line for line in script.splitlines() if line.startswith("curl ")]
+    assert curl_lines == [download_line]
+
+
 @pytest.mark.parametrize("store_artifacts", ["false", "true"])
 @pytest.mark.parametrize("provider", ["azure", "github_actions"])
 def test_exec_bits_and_content(py_recipe, jinja_env, provider, store_artifacts):
