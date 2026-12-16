@@ -27,6 +27,7 @@ from conda_smithy.linter.utils import (
     CONDA_BUILD_TOOL,
     RATTLER_BUILD_TOOL,
     VALID_PYTHON_BUILD_BACKENDS,
+    _rattler_build_unknown_field_error,
 )
 from conda_smithy.utils import get_yaml, render_meta_yaml
 
@@ -4242,6 +4243,145 @@ def test_lint_v1_malformed_structures_do_not_crash_the_linter():
             f.write("MIT\n")
         lints, _ = linter.main(tmpdir, return_hints=True, conda_forge=True)
         assert not any("is malformed" in lint for lint in lints), lints
+
+
+@pytest.mark.skipif(
+    shutil.which("rattler-build") is None, reason="rattler-build is not installed"
+)
+def test_lint_v1_rattler_build_catches_unknown_field():
+    """A field rattler-build itself rejects must be linted, even though none
+    of conda-smithy's own checks inspect it.
+
+    Regression test for gh-2445: a misspelled `run_constraint` (instead of
+    `run_constraints`) passed `conda smithy lint` as "is in fine form" even
+    though rattler-build refuses to parse it.
+    """
+    recipe = """
+        package:
+          name: foo
+          version: "1.0"
+        requirements:
+          run_constraint:
+            - if: win
+              then:
+                - vs2019_win-64 <0.0a0
+        """
+    with tempfile.TemporaryDirectory() as tmpdir:
+        with open(os.path.join(tmpdir, "recipe.yaml"), "w") as f:
+            f.write(textwrap.dedent(recipe))
+        lints, _ = linter.main(tmpdir, return_hints=True)
+        assert any(
+            "rattler-build" in lint and "run_constraint" in lint for lint in lints
+        ), lints
+
+
+@pytest.mark.skipif(
+    shutil.which("rattler-build") is None, reason="rattler-build is not installed"
+)
+def test_lint_v1_rattler_build_no_false_positive_on_missing_variant():
+    """Rendering fails for almost any recipe using `compiler()`/`stdlib()`
+    without the full conda-forge-pinning variant data being supplied, which
+    this check deliberately does not do. That failure must not be reported,
+    since it cannot be told apart from a real bug.
+    """
+    recipe = """
+        package:
+          name: foo
+          version: "1.0"
+        requirements:
+          build:
+            - ${{ compiler('c') }}
+        """
+    with tempfile.TemporaryDirectory() as tmpdir:
+        with open(os.path.join(tmpdir, "recipe.yaml"), "w") as f:
+            f.write(textwrap.dedent(recipe))
+        lints, hints = linter.main(tmpdir, return_hints=True)
+        assert not any("rattler-build" in msg for msg in lints + hints), (
+            lints,
+            hints,
+        )
+
+
+@pytest.mark.skipif(
+    shutil.which("rattler-build") is None, reason="rattler-build is not installed"
+)
+def test_lint_v1_rattler_build_no_false_positive_on_missing_required_field():
+    """A recipe missing a field rattler-build requires (e.g. `version`) must
+    not draw this lint: that's already covered by conda-smithy's own
+    name/version checks.
+    """
+    with tempfile.TemporaryDirectory() as tmpdir:
+        with open(os.path.join(tmpdir, "recipe.yaml"), "w") as f:
+            f.write("package:\n  name: foo")
+        lints, hints = linter.main(tmpdir, return_hints=True)
+        assert not any("rattler-build" in msg for msg in lints + hints), (
+            lints,
+            hints,
+        )
+
+
+@pytest.mark.skipif(
+    shutil.which("rattler-build") is None, reason="rattler-build is not installed"
+)
+def test_lint_v1_rattler_build_skip_list():
+    """`conda-forge.yml`'s `linter: skip: [lint_rattler_build_render]` must
+    disable this check even for a genuinely bad recipe."""
+    recipe = """
+        package:
+          name: foo
+          version: "1.0"
+        requirements:
+          run_constraint:
+            - vs2019_win-64 <0.0a0
+        """
+    with tempfile.TemporaryDirectory() as tmpdir:
+        with open(os.path.join(tmpdir, "recipe.yaml"), "w") as f:
+            f.write(textwrap.dedent(recipe))
+        with open(os.path.join(tmpdir, "conda-forge.yml"), "w") as f:
+            f.write("linter:\n  skip:\n    - lint_rattler_build_render\n")
+        lints, _ = linter.main(tmpdir, return_hints=True)
+        assert not any("rattler-build" in lint for lint in lints), lints
+
+
+def test_lint_v1_rattler_build_skipped_without_recipe_dir():
+    """No `recipe_dir` (or no `recipe.yaml` on disk) means nothing to render
+    against; this must not crash and must not draw the lint or the hint,
+    regardless of whether `rattler-build` is installed."""
+    meta = OrderedDict([["package", {"name": "foo", "version": "1.0"}]])
+    all_messages = list(linter.lint_recipe(meta, recipe_dir=None, recipe_version=1))
+    assert_no_lint(
+        all_messages, (msg.r.RattlerBuildUnknownField, msg.r.RattlerBuildNotFound)
+    )
+
+
+@mock.patch(
+    "conda_smithy.linter.conda_recipe_v1_linter._find_rattler_build",
+    return_value=None,
+)
+def test_lint_v1_rattler_build_not_found_hint(_mock_find):
+    """When `rattler-build` can't be found at all, hint at installing it
+    instead of silently skipping the extra check."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        with open(os.path.join(tmpdir, "recipe.yaml"), "w") as f:
+            f.write("package:\n  name: foo\n  version: '1.0'\n")
+        lints, hints = linter.main(tmpdir, return_hints=True)
+        assert not any("rattler-build" in lint for lint in lints), lints
+        assert any(
+            "rattler-build" in hint and "was not found" in hint for hint in hints
+        ), hints
+
+
+def test_rattler_build_unknown_field_error_handles_timeout():
+    """A `rattler-build` call that hangs past the timeout must be treated
+    the same as "no issue found", not raise."""
+    with mock.patch(
+        "conda_smithy.linter.utils.subprocess.run",
+        side_effect=subprocess.TimeoutExpired(cmd=["rattler-build"], timeout=10),
+    ):
+        assert (
+            _rattler_build_unknown_field_error("rattler-build", "/does/not/matter")
+            is None
+        )
 
 
 def test_lint_v1_conditional_build_requirement():

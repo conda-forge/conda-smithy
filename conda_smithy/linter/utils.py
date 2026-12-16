@@ -4,6 +4,8 @@ import copy
 import inspect
 import os
 import re
+import shutil
+import subprocess
 import time
 import tomllib
 from collections.abc import Generator, Iterable, Mapping, Sequence
@@ -203,6 +205,74 @@ def find_local_config_file(recipe_dir: str, filename: str) -> Optional[str]:
     )
 
     return found_filesname[0] if found_filesname else None
+
+
+#: Seconds to wait for `rattler-build build --render-only` before giving up.
+#: This must stay fast enough to run as part of every lint.
+RATTLER_BUILD_RENDER_TIMEOUT = 10
+
+#: Matches rattler-build's wording for an unrecognized recipe key, e.g.
+#: "unknown field 'run_constraint'" or "unknown top-level field 'sources'".
+_RATTLER_BUILD_UNKNOWN_FIELD_RE = re.compile(r"unknown (?:top-level )?field")
+
+
+def _find_rattler_build() -> Optional[str]:
+    """
+    Locate the `rattler-build` executable, if installed.
+
+    Split out from `_rattler_build_unknown_field_error`
+    so that tests can mock it directly.
+    """
+    return shutil.which("rattler-build")
+
+
+def _rattler_build_unknown_field_error(
+    executable: str, recipe_dir: str
+) -> Optional[str]:
+    """
+    Render `recipe_dir`'s `recipe.yaml` with `rattler-build build
+    --render-only` and return rattler-build's own diagnostic text iff,
+    it rejected the recipe because of a field it does not
+    recognize (e.g. a typo'd key such as `run_constraint`).
+
+    Returns `None` if the process times out or errors, if rendering
+    succeeds, or if rendering fails for any other reason. For example,
+    a recipe that uses `compiler()`/`stdlib()`/CUDA-style variant pins will
+    typically fail to render without the full conda-forge-pinning
+    variant data; Such failure modes cannot be told apart from a real bug,
+    and hence they are not reported here.
+    """
+    try:
+        proc = subprocess.run(
+            [
+                executable,
+                "build",
+                "--recipe",
+                recipe_dir,
+                "--render-only",
+                "-q",
+                "--log-style",
+                "plain",
+                "--color",
+                "never",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=RATTLER_BUILD_RENDER_TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+    if proc.returncode == 0:
+        return None
+
+    stderr = proc.stderr or ""
+    if "Failed to parse recipe" not in stderr:
+        return None
+    if not _RATTLER_BUILD_UNKNOWN_FIELD_RE.search(stderr):
+        return None
+
+    return stderr.strip()
 
 
 def is_selector_line(

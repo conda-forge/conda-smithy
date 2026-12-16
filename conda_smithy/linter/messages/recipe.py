@@ -1564,4 +1564,41 @@ class MalformedSectionV1(LinterMessage, _RecipeYamlMessage):
     detail: str
 
 
+@dataclass(kw_only=True)
+class RattlerBuildUnknownField(LinterMessage, _RecipeYamlMessage):
+    """
+    `rattler-build` rejected this recipe because of a field it does not
+    recognize, such as a misspelled key.
+
+    conda-smithy's own checks only validate the specific fields each lint
+    inspects. Therefore, a typo in a field could go unreported.
+    To catch this, the recipe is rendered with `rattler-build build
+    --render-only`; this message is reported when that rendering fails
+    specifically because of an unrecognized field.
+    """
+
+    kind = "lint"
+    identifier = "R1-010"
+    message = "`rattler-build` failed to parse this recipe:\n\n${detail}"
+    detail: str
+    added_in = "2026.12"
+
+
+@dataclass(kw_only=True)
+class RattlerBuildNotFound(LinterMessage, _RecipeYamlMessage):
+    """
+    `rattler-build` was not found, so this recipe could not be rendered to
+    check for fields it would reject, such as a misspelled key (see [`R1-010`](#r1-010)).
+    """
+
+    kind = "hint"
+    identifier = "R1-011"
+    message = (
+        "`rattler-build` was not found, so this recipe could not be rendered"
+        " to check for fields it would reject (e.g. a typo'd key). Install"
+        " `rattler-build` for this extra check."
+    )
+    added_in = "2026.12"
+
+
 # endregion

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Generator
 from typing import Any, Optional
@@ -14,8 +15,10 @@ from conda_smithy.deprecations import deprecated
 from conda_smithy.linter import messages as msg
 from conda_smithy.linter.messages.base import LinterMessage
 from conda_smithy.linter.utils import (
+    _find_rattler_build,
     _lint_package_version_str,
     _lint_recipe_name_str,
+    _rattler_build_unknown_field_error,
     _wrap_hint,
     _wrap_lint,
     flatten_v1_if_else,
@@ -197,6 +200,30 @@ def _lint_usage_of_selectors_for_noarch(
 
     if "skip" in build_section:
         yield msg.r.NoarchSelectorsV1(noarch=noarch_value, skips=True)
+
+
+def _lint_recipe_renders_with_rattler_build(
+    recipe_dir: Optional[str],
+) -> Generator[LinterMessage]:
+    """
+    Render the recipe with `rattler-build build --render-only` and report it
+    if rattler-build rejects a field that none of our own checks inspect
+    (e.g. a typo'd key such as `run_constraint` in gh-2445).
+    """
+    if not recipe_dir:
+        return
+    recipe_fname = os.path.join(recipe_dir, "recipe.yaml")
+    if not os.path.exists(recipe_fname):
+        return
+
+    executable = _find_rattler_build()
+    if executable is None:
+        yield msg.r.RattlerBuildNotFound()
+        return
+
+    detail = _rattler_build_unknown_field_error(executable, recipe_dir)
+    if detail:
+        yield msg.r.RattlerBuildUnknownField(detail=detail)
 
 
 lint_recipe_tests = _wrap_lint(_lint_recipe_tests, hints=True)
