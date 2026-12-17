@@ -1869,6 +1869,8 @@ def _azure_specific_setup(jinja_env, forge_config, forge_dir, platform):
             config_rendered["docker_run_args"] = forge_config["docker"]["run_args"]
 
         config_rendered.update(workflow_settings)
+        if not forge_config["workflow_settings"].get("extra_build_options"):
+            del config_rendered["extra_build_options"]
         # support scripts are all executable, and may also be templates (for artifact creation)
         exe_templates_files = _get_workflow_support_files(data=config_rendered, platform=platform)
         if config_rendered["store_build_artifacts"]:
