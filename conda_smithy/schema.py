@@ -681,6 +681,9 @@ class WorkflowSettings(BaseModel):
         The value is split on whitespace; quoting is not supported. If multiple
         entries match a workflow, only the last one is used. The options are
         not used while rerendering, nor for local builds.
+
+        conda-forge feedstocks cannot use `--no-include-recipe`; rerendering
+        fails if it is set.
         """),
         default=[],
     )

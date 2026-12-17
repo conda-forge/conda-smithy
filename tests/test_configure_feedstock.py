@@ -3781,6 +3781,79 @@ def test_extra_build_options_unset(py_recipe, jinja_env, provider):
     assert "EXTRA_CB_OPTIONS" not in docker_script.read_text()
 
 
+NO_INCLUDE_RECIPE_SETTINGS = [
+    pytest.param("--no-include-recipe", id="plain"),
+    pytest.param("--foo\n--no-include-recipe --bar\n", id="multiline"),
+    pytest.param("--no-include-rec", id="abbreviated"),
+    pytest.param(
+        [
+            {"os": "win", "value": "--no-include-recipe"},
+            {"value": "--foo"},
+        ],
+        id="overridden-conditional",
+    ),
+]
+
+
+def _write_extra_build_options(tmp_path, options, **config):
+    config["workflow_settings"] = {"extra_build_options": options}
+    (tmp_path / "conda-forge.yml").write_text(yaml.safe_dump(config))
+
+
+@pytest.mark.parametrize("options", NO_INCLUDE_RECIPE_SETTINGS)
+@pytest.mark.parametrize(
+    "config",
+    [
+        pytest.param({}, id="default-org"),
+        pytest.param({"github": {"user_or_org": "conda-forge"}}, id="explicit-org"),
+        pytest.param({"github": {"user_or_org": "Conda-Forge"}}, id="org-case"),
+        pytest.param(
+            {
+                "github": {"user_or_org": "other-org"},
+                "conda_forge_output_validation": True,
+            },
+            id="output-validation",
+        ),
+    ],
+)
+def test_no_include_recipe_rejected_for_conda_forge(tmp_path, options, config):
+    _write_extra_build_options(tmp_path, options, **config)
+    with pytest.raises(ValueError, match="--no-include-rec.* is not allowed"):
+        configure_feedstock._load_forge_config(tmp_path, None)
+
+
+def test_no_include_recipe_fails_rerender_without_changes(tmp_path):
+    """The rerender stops before it touches any file in the feedstock."""
+    _write_extra_build_options(tmp_path, "--no-include-recipe")
+    variants = tmp_path / "variants.yaml"
+    variants.write_text("{}")
+    before = {path: path.read_text() for path in tmp_path.rglob("*")}
+
+    with pytest.raises(ValueError, match="--no-include-recipe.* is not allowed"):
+        configure_feedstock.main(
+            str(tmp_path),
+            no_check_uptodate=True,
+            exclusive_config_file="variants.yaml",
+        )
+
+    assert {path: path.read_text() for path in tmp_path.rglob("*")} == before
+
+
+@pytest.mark.parametrize("options", NO_INCLUDE_RECIPE_SETTINGS)
+def test_no_include_recipe_allowed_elsewhere(tmp_path, options):
+    _write_extra_build_options(tmp_path, options, github={"user_or_org": "other-org"})
+    config = configure_feedstock._load_forge_config(tmp_path, None)
+    assert config["workflow_settings"]["extra_build_options"] == options
+
+
+@pytest.mark.parametrize(
+    "options", ["--allow-symlinks-on-windows", "--no-build-id --foo", "", None, []]
+)
+def test_other_extra_build_options_allowed_for_conda_forge(tmp_path, options):
+    _write_extra_build_options(tmp_path, options)
+    configure_feedstock._load_forge_config(tmp_path, None)
+
+
 def test_get_migrations_in_dir_timestamp_formats(tmp_path):
     """The same instant is the same migration, however it is written."""
     for name, ts in [

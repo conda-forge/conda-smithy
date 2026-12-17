@@ -63,6 +63,7 @@ from conda_smithy.utils import (
     HashableDict,
     ensure_standard_strings,
     fill_workflow_settings_defaults,
+    filter_conditional_values,
     get_feedstock_about_from_meta,
     get_feedstock_name_from_meta,
     get_workflow_settings,
@@ -2520,8 +2521,34 @@ def _legacy_compatibility_checks(config: dict, forge_dir):
     return config
 
 
+def _check_extra_build_options(config):
+    """Reject build options that conda-forge feedstocks must not use.
+
+    Packages on conda-forge have to include their recipe.
+    """
+    # GitHub organization names are case-insensitive
+    user_or_org = (config["github"]["user_or_org"] or "").lower()
+    if user_or_org != "conda-forge" and not config["conda_forge_output_validation"]:
+        return
+
+    forbidden = "--no-include-recipe"
+    # Check all entries, including those for platforms that are not being built
+    for entry in filter_conditional_values(
+        config["workflow_settings"].get("extra_build_options")
+    ):
+        for option in (entry.value or "").split():
+            # conda-build uses argparse, which accepts unambiguous abbreviations
+            if option.startswith("--no-i") and forbidden.startswith(option):
+                raise ValueError(
+                    f"`{option}` is not allowed in "
+                    "`workflow_settings.extra_build_options` for conda-forge "
+                    "feedstocks, since packages must include their recipe."
+                )
+
+
 def _load_forge_config(forge_dir, exclusive_config_file, forge_yml=None):
     config = _read_forge_config(forge_dir, forge_yml=forge_yml)
+    _check_extra_build_options(config)
 
     for plat in ["linux", "osx", "win"]:
         if config["azure"]["timeout_minutes"] is not None:

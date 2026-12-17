@@ -1357,7 +1357,7 @@
             }
           ],
           "default": [],
-          "description": "Additional command-line options to pass to the build tool selected by\n`conda_build_tool` when building on CI. The options must be supported\nby that tool. For example, with `rattler-build`:\n\n```yaml\nconda_build_tool: rattler-build\nworkflow_settings:\n  extra_build_options:\n    - os: win\n      value: --allow-symlinks-on-windows\n```\n\nThe value is split on whitespace; quoting is not supported. If multiple\nentries match a workflow, only the last one is used. The options are\nnot used while rerendering, nor for local builds.",
+          "description": "Additional command-line options to pass to the build tool selected by\n`conda_build_tool` when building on CI. The options must be supported\nby that tool. For example, with `rattler-build`:\n\n```yaml\nconda_build_tool: rattler-build\nworkflow_settings:\n  extra_build_options:\n    - os: win\n      value: --allow-symlinks-on-windows\n```\n\nThe value is split on whitespace; quoting is not supported. If multiple\nentries match a workflow, only the last one is used. The options are\nnot used while rerendering, nor for local builds.\n\nconda-forge feedstocks cannot use `--no-include-recipe`; rerendering\nfails if it is set.",
           "title": "Extra Build Options"
         }
       },
