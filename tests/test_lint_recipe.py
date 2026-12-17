@@ -22,9 +22,11 @@ import conda_smithy.lint_recipe as linter
 from conda_smithy.linter import hints
 from conda_smithy.linter import messages as msg
 from conda_smithy.linter.conda_recipe_v1_linter import _lint_recipe_tests
+from conda_smithy.linter.messages import _collect_messages
 from conda_smithy.linter.messages.base import LinterMessage
 from conda_smithy.linter.utils import (
     CONDA_BUILD_TOOL,
+    LEGACY_LINT_MAPPING,
     RATTLER_BUILD_TOOL,
     VALID_PYTHON_BUILD_BACKENDS,
     filter_lints,
@@ -6908,6 +6910,22 @@ def test_filter_legacy_lints():
         == test_lints[1:]
     )
     assert list(filter_lints(iter(test_lints), ["lint_check_usage_of_whls"])) == []
+
+
+def test_check_legacy_lints_list():
+    all_messages = {msg.__name__: msg for msg in _collect_messages()}
+    unknown_messages = []
+    unskippable_messages = []
+
+    for lints in LEGACY_LINT_MAPPING.values():
+        for lint in lints:
+            if lint not in all_messages:
+                unknown_messages.append(lint)
+            elif not all_messages[lint].skippable:
+                unskippable_messages.append(lint)
+
+    assert unknown_messages == []
+    assert unskippable_messages == []
 
 
 if __name__ == "__main__":
