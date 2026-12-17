@@ -51,3 +51,17 @@ class OsVersionLower(LinterMessage, _CondaForgeYmlMessage):
     platforms: dict[str, str]
     default: str
     skippable = True
+
+
+@dataclass(kw_only=True)
+class LegacyLinterSkip(LinterMessage, _CondaForgeYmlMessage):
+    """The `linter.skip` list is using a legacy value."""
+
+    kind = "hint"
+    identifier = "FC-003"
+    message = (
+        "The `linter.skip` list includes a legacy value: ${legacy_value}. "
+        "Replace it with: ${replacement}."
+    )
+    legacy_value: str
+    replacement: list[str]

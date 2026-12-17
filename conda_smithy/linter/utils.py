@@ -544,7 +544,7 @@ def convert_legacy_lints(lints_to_skip: list[str]) -> Generator[str, None, None]
     for x in lints_to_skip:
         replacements = LEGACY_LINT_MAPPING.get(x)
         if replacements is not None:
-            # TODO: warn
+            yield msg.fc.LegacyLinterSkip(legacy_value=x, replacement=replacements)
             yield from replacements
         else:
             yield x

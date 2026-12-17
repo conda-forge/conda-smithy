@@ -210,6 +210,19 @@
       "skippable": true
     },
     {
+      "name": "LegacyLinterSkip",
+      "identifier": "FC-003",
+      "category": "FC",
+      "kind": "hint",
+      "added_in": "<3.56",
+      "deprecated_in": "",
+      "documentation": "The `linter.skip` list is using a legacy value.",
+      "message": "The `linter.skip` list includes a legacy value: ${legacy_value}. Replace it with: ${replacement}.",
+      "examples": [],
+      "path": "conda-forge.yml",
+      "skippable": false
+    },
+    {
       "name": "UnexpectedSection",
       "identifier": "R-000",
       "category": "R",

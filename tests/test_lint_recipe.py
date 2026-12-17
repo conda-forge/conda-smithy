@@ -6928,5 +6928,41 @@ def test_check_legacy_lints_list():
     assert unskippable_messages == []
 
 
+def test_hint_legacy_linter_skips(tmp_path):
+    cfyml = tmp_path / "conda-forge.yml"
+    recipe_dir = tmp_path / "recipe"
+    recipe_dir.mkdir()
+    (recipe_dir / "meta.yaml").write_text("""
+        package:
+          name: foo
+        """)
+
+    cfyml.write_text(textwrap.dedent(r"""
+        linter:
+          skip:
+            - lint_noarch_selectors
+            - hint_pip_no_build_backend
+            - RattlerSpdir
+        """))
+
+    hints = [
+        x
+        for x in linter.lint_recipe({}, tmp_path)
+        if isinstance(x, msg.fc.LegacyLinterSkip)
+    ]
+    expected = [
+        msg.fc.LegacyLinterSkip(
+            legacy_value="lint_noarch_selectors",
+            replacement=["NoarchSelectorsV0", "NoarchSelectorsV1"],
+        ),
+        msg.fc.LegacyLinterSkip(
+            legacy_value="hint_pip_no_build_backend",
+            replacement=["PythonBuildBackendHost"],
+        ),
+    ]
+
+    assert hints == expected
+
+
 if __name__ == "__main__":
     unittest.main()

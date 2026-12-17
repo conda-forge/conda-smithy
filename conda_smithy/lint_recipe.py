@@ -35,6 +35,7 @@ from conda_smithy.linter.hints import (
     _hint_check_spdx,
     _hint_dependency_pins,
     _hint_deprecated_environment_variables,
+    _hint_legacy_linter_skips,
     _hint_legacy_pypi_url,
     _hint_noarch_python_test_latest,
     _hint_noarch_python_use_python_min,
@@ -515,6 +516,9 @@ def lint_recipe(
 
     # 8. check for bld.bat with rattler-build
     yield from _hint_rattler_build_bld_bat(recipe_dir, recipe_version)
+
+    # 9. check for legacy linter.skip values
+    yield from _hint_legacy_linter_skips(feedstock_config)
 
 
 @deprecated(

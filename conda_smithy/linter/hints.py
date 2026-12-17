@@ -16,6 +16,7 @@ from conda_smithy.linter import conda_recipe_v1_linter
 from conda_smithy.linter import messages as msg
 from conda_smithy.linter.messages.base import LinterMessage
 from conda_smithy.linter.utils import (
+    LEGACY_LINT_MAPPING,
     VALID_PYTHON_BUILD_BACKENDS,
     _get_all_test_requirements,
     _wrap_hint,
@@ -922,6 +923,18 @@ def _hint_deprecated_environment_variables(
             yield msg.cf.DeprecatedEnvironmentVariable(
                 variable=f"azure.settings_{platform}.variables.{deprecated_variable}",
                 replacement=deprecated_variables[deprecated_variable],
+            )
+
+
+def _hint_legacy_linter_skips(
+    feedstock_config,
+) -> Generator[LinterMessage]:
+    lints_to_skip = feedstock_config.get("linter", {}).get("skip", [])
+    for x in lints_to_skip:
+        replacements = LEGACY_LINT_MAPPING.get(x)
+        if replacements is not None:
+            yield msg.fc.LegacyLinterSkip(
+                legacy_value=x, replacement=list(replacements)
             )
 
 
