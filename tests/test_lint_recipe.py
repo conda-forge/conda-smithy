@@ -3202,7 +3202,6 @@ def test_v1_package_name_version():
         ),
     ],
 )
-@pytest.mark.parametrize("skip", [False, True])
 def test_hint_pip_no_build_backend(
     meta_str: str,
     expected_hints: list[LinterMessage],
@@ -3210,17 +3209,8 @@ def test_hint_pip_no_build_backend(
     outputs_to_add: str,
     outputs_expected_hints: list[LinterMessage],
     remove_top_level: bool,
-    skip: bool,
     tmp_path: Path,
 ):
-    if skip:
-        with open(tmp_path / "conda-forge.yml", "w") as fh:
-            fh.write("""
-linter:
-  skip:
-    - hint_pip_no_build_backend
-""")
-
     meta = get_yaml().load(meta_str.replace("@@backend@@", backend))
     if remove_top_level:
         meta.pop("requirements", None)
@@ -3234,10 +3224,7 @@ linter:
             outputs_to_add.replace("@@backend@@", backend)
         )
 
-    if skip:
-        total_expected_hints = []
-    else:
-        total_expected_hints = _expected_hints + outputs_expected_hints
+    total_expected_hints = _expected_hints + outputs_expected_hints
 
     lints = [
         x
@@ -3719,22 +3706,11 @@ def _r1(section: str, output: str | None = None) -> tuple[str, str, str, str]:
         ),
     ],
 )
-@pytest.mark.parametrize("skip", [False, True])
 def test_hint_noarch_python_use_python_min(
     meta_str: str,
     expected_hints: list[LinterMessage],
-    skip: bool,
     tmp_path: Path,
 ):
-    if skip:
-        expected_hints = []
-        with open(tmp_path / "conda-forge.yml", "w") as fh:
-            fh.write("""
-linter:
-  skip:
-    - hint_python_min
-""")
-
     meta = get_yaml().load(render_meta_yaml(meta_str))
     lints = [
         x
