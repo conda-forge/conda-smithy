@@ -707,7 +707,6 @@ def _run_conda_forge_specific(
 
     if feedstock_config is None:
         feedstock_config = _get_feedstock_config(recipe_dir)
-    lints_to_skip = feedstock_config.get("linter", {}).get("skip", [])
 
     # Retrieve sections from meta
     structured_lints = []
@@ -869,7 +868,7 @@ def _run_conda_forge_specific(
     )
 
     # 10b: noarch python recipes should test the minimum AND latest python
-    if "hint_noarch_python_test_latest" not in lints_to_skip and recipe_version == 1:
+    if recipe_version == 1:
         yield from _hint_noarch_python_test_latest(
             test_section,
             requirements_section.get("run") or [],
@@ -879,10 +878,7 @@ def _run_conda_forge_specific(
         )
 
     # 10c: python version-independent (abi3) recipes should test latest too
-    if (
-        "hint_python_version_independent_test_latest" not in lints_to_skip
-        and recipe_version == 1
-    ):
+    if recipe_version == 1:
         yield from _hint_python_version_independent_test_latest(
             test_section,
             requirements_section.get("run") or [],
@@ -893,10 +889,7 @@ def _run_conda_forge_specific(
 
     # 10d: abi3 recipes no longer need the manual cross-python
     # `ignore_run_exports` workaround; rattler-build handles it natively
-    if (
-        "hint_abi3_cross_python_run_exports" not in lints_to_skip
-        and recipe_version == 1
-    ):
+    if recipe_version == 1:
         yield from _hint_abi3_cross_python_run_exports(
             requirements_section,
             outputs_section,
@@ -905,14 +898,13 @@ def _run_conda_forge_specific(
         )
 
     # 10e: abi3 recipes should verify their extension modules with abi3audit
-    if "hint_abi3_missing_abi3audit" not in lints_to_skip:
-        yield from _hint_abi3_missing_abi3audit(
-            test_section,
-            outputs_section,
-            build_section,
-            requirements_section,
-            recipe_version,
-        )
+    yield from _hint_abi3_missing_abi3audit(
+        test_section,
+        outputs_section,
+        build_section,
+        requirements_section,
+        recipe_version,
+    )
 
     if os.path.exists(recipe_fname):
         with open(recipe_fname, encoding="utf-8") as fh:
@@ -925,12 +917,11 @@ def _run_conda_forge_specific(
         )
 
         # 11b: redefining python_min to the global pinning default is redundant
-        if "hint_redundant_python_min" not in lints_to_skip:
-            yield from _hint_redundant_python_min(
-                meta,
-                recipe_text,
-                recipe_version,
-            )
+        yield from _hint_redundant_python_min(
+            meta,
+            recipe_text,
+            recipe_version,
+        )
 
         # 12: ensure is_abi3 is boolean
         yield from _lint_recipe_is_abi3_bool(
@@ -938,11 +929,10 @@ def _run_conda_forge_specific(
         )
 
         # 12b: defining SP_DIR is an obsolete rattler-build workaround
-        if "hint_rattler_build_sp_dir" not in lints_to_skip:
-            yield from _hint_rattler_build_sp_dir(
-                recipe_text,
-                recipe_version,
-            )
+        yield from _hint_rattler_build_sp_dir(
+            recipe_text,
+            recipe_version,
+        )
 
     # 13: no empty conda_build_config.yaml files
     cbc_pth = os.path.join(recipe_dir or "", "conda_build_config.yaml")

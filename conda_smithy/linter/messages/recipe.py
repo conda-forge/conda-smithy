@@ -1137,6 +1137,7 @@ class RedundantPythonMin(LinterMessage, _AnyRecipeMessage):
         "remove the redefinition."
     )
     value: str
+    skippable = True
 
     @classmethod
     def examples(cls) -> list[Self]:
@@ -1457,6 +1458,7 @@ class NoarchPythonTestLatest(LinterMessage, _RecipeYamlMessage):
         '        - "*"\n'
         "```"
     )
+    skippable = True
 
 
 @dataclass(kw_only=True)
@@ -1484,6 +1486,7 @@ class PythonVersionIndependentTestLatest(LinterMessage, _RecipeYamlMessage):
         '        - "*"\n'
         "```"
     )
+    skippable = True
 
 
 @dataclass(kw_only=True)
@@ -1506,6 +1509,7 @@ class RattlerSpdir(LinterMessage, _RecipeYamlMessage):
         "(`%SP_DIR%` on Windows), so the manual definition can be removed and "
         "hardcoded paths replaced with `$SP_DIR` / `%SP_DIR%`."
     )
+    skippable = True
 
 
 @dataclass(kw_only=True)
@@ -1547,6 +1551,7 @@ class Abi3CrossPythonRunExports(LinterMessage, _RecipeYamlMessage):
         "      - cross-python_${{ target_platform }}\n"
         "```"
     )
+    skippable = True
 
 
 @dataclass(kw_only=True)

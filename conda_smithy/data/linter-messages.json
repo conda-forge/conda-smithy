@@ -903,7 +903,7 @@
         "The recipe sets `python_min` to 3.9, which is equal or lower than the default provided by conda-forge's global pinning. Please remove the redefinition."
       ],
       "path": "recipe/(meta|recipe).yaml",
-      "skippable": false
+      "skippable": true
     },
     {
       "name": "Abi3MissingAbi3Audit",
@@ -1076,7 +1076,7 @@
       "message": "`noarch: python` packages install on every Python version at or above `python_min`, but at least one `python` test only runs against a single `python_version`. Consider testing against both the minimum and a latest supported Python:\n\n```yaml\ntests:\n  - python:\n      python_version:\n        - ${{ python_min }}.*\n        - \"*\"\n```",
       "examples": [],
       "path": "recipe/recipe.yaml",
-      "skippable": false
+      "skippable": true
     },
     {
       "name": "PythonVersionIndependentTestLatest",
@@ -1089,7 +1089,7 @@
       "message": "This package is Python version-independent (e.g. `abi3`): it is built once but installs on every Python version at or above `python_min`, yet a `python` test only runs against a single `python_version`. Consider testing against both the minimum and a latest supported Python:\n\n```yaml\ntests:\n  - python:\n      python_version:\n        - ${{ python_min }}.*\n        - \"*\"\n```",
       "examples": [],
       "path": "recipe/recipe.yaml",
-      "skippable": false
+      "skippable": true
     },
     {
       "name": "RattlerSpdir",
@@ -1102,7 +1102,7 @@
       "message": "This recipe handles the site-packages directory manually, either by defining `SP_DIR` itself or by hardcoding a path such as `%PREFIX%\\Lib\\site-packages`. rattler-build now defines `$SP_DIR` (`%SP_DIR%` on Windows), so the manual definition can be removed and hardcoded paths replaced with `$SP_DIR` / `%SP_DIR%`.",
       "examples": [],
       "path": "recipe/recipe.yaml",
-      "skippable": false
+      "skippable": true
     },
     {
       "name": "Abi3CrossPythonRunExports",
@@ -1115,7 +1115,7 @@
       "message": "This recipe manually ignores the `python` run-export from `cross-python` via `ignore_run_exports`. This used to be required so that abi3 (Python version-independent) packages were not pinned to a single Python version. Recent rattler-build strips this run-export automatically for abi3 recipes, so the workaround is no longer needed and should be removed:\n```yaml\nrequirements:\n  ignore_run_exports:\n    from_package:\n      - cross-python_${{ target_platform }}\n```",
       "examples": [],
       "path": "recipe/recipe.yaml",
-      "skippable": false
+      "skippable": true
     },
     {
       "name": "UnsupportedSchemaVersion",

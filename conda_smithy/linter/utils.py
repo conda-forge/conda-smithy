@@ -88,6 +88,14 @@ class LegacyLints(StrEnum):
     HINT_OS_VERSION = "hint_os_version"
     HINT_PIP_NO_BUILD_BACKEND = "hint_pip_no_build_backend"
     HINT_PYTHON_MIN = "hint_python_min"
+    HINT_NOARCH_PYTHON_TEST_LATEST = "hint_noarch_python_test_latest"
+    HINT_PYTHON_VERSION_INDEPENDENT_TEST_LATEST = (
+        "hint_python_version_independent_test_latest"
+    )
+    HINT_ABI3_CROSS_PYTHON_RUN_EXPORTS = "hint_abi3_cross_python_run_exports"
+    HINT_ABI3_MISSING_ABI3AUDIT = "hint_abi3_missing_abi3audit"
+    HINT_REDUNDANT_PYTHON_MIN = "hint_redundant_python_min"
+    HINT_RATTLER_BUILD_SP_DIR = "hint_rattler_build_sp_dir"
 
 
 LEGACY_LINT_MAPPING = {
@@ -108,6 +116,14 @@ LEGACY_LINT_MAPPING = {
     LegacyLints.HINT_OS_VERSION: ("OsVersionLower",),
     LegacyLints.HINT_PIP_NO_BUILD_BACKEND: ("PythonBuildBackendHost",),
     LegacyLints.HINT_PYTHON_MIN: ("PythonMinPin",),
+    LegacyLints.HINT_NOARCH_PYTHON_TEST_LATEST: ("NoarchPythonTestLatest",),
+    LegacyLints.HINT_PYTHON_VERSION_INDEPENDENT_TEST_LATEST: (
+        "PythonVersionIndependentTestLatest",
+    ),
+    LegacyLints.HINT_ABI3_CROSS_PYTHON_RUN_EXPORTS: ("Abi3CrossPythonRunExports",),
+    LegacyLints.HINT_ABI3_MISSING_ABI3AUDIT: ("Abi3MissingAbi3Audit",),
+    LegacyLints.HINT_REDUNDANT_PYTHON_MIN: ("RedundantPythonMin",),
+    LegacyLints.HINT_RATTLER_BUILD_SP_DIR: ("RattlerSpdir",),
 }
 
 
