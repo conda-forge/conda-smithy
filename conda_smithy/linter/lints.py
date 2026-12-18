@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import itertools
 import logging
 import os
@@ -211,6 +212,28 @@ def _lint_sources_should_have_hash(
             {"sha1", "sha256", "md5"} & set(source_section.keys())
         ):
             yield msg.r.SourceHash()
+
+
+#: Checksums of an empty (zero-byte) input, keyed by algorithm name. A
+#: source whose declared checksum matches one of these almost certainly
+#: was not downloaded correctly (e.g. a redirect was not followed).
+_EMPTY_FILE_HASHES = {
+    "sha256": hashlib.sha256(b"").hexdigest(),
+    "sha1": hashlib.sha1(b"").hexdigest(),
+    "md5": hashlib.md5(b"").hexdigest(),
+}
+
+
+def _lint_sources_should_not_have_empty_file_hash(
+    sources_section: list[dict[str, Any]],
+) -> Generator[LinterMessage]:
+    for source_section in sources_section:
+        if "url" not in source_section:
+            continue
+        for algorithm, empty_hash in _EMPTY_FILE_HASHES.items():
+            value = source_section.get(algorithm)
+            if isinstance(value, str) and value.strip().lower() == empty_hash:
+                yield msg.r.SourceHashEmptyFile(algorithm=algorithm)
 
 
 def _lint_license_should_not_have_license(about_section) -> Generator[LinterMessage]:
@@ -1353,6 +1376,9 @@ lint_build_section_should_be_before_run = _wrap_lint(
     _lint_build_section_should_be_before_run
 )
 lint_sources_should_have_hash = _wrap_lint(_lint_sources_should_have_hash)
+lint_sources_should_not_have_empty_file_hash = _wrap_lint(
+    _lint_sources_should_not_have_empty_file_hash
+)
 lint_license_should_not_have_license = _wrap_lint(_lint_license_should_not_have_license)
 lint_should_be_empty_line = _wrap_lint(_lint_should_be_empty_line)
 lint_license_family_should_be_valid = _wrap_lint(

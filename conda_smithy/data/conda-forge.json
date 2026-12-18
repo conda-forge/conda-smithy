@@ -1056,6 +1056,7 @@
     },
     "Lints": {
       "enum": [
+<<<<<<< HEAD
         "Abi3CrossPythonRunExports",
         "Abi3MissingAbi3Audit",
         "CompiledWheelsNotAllowed",
@@ -1082,6 +1083,15 @@
         "StdlibSysroot",
         "SuggestNoarch",
         "UsePip"
+=======
+        "lint_check_usage_of_whls",
+        "lint_noarch_selectors",
+        "lint_sources_should_not_have_empty_file_hash",
+        "lint_stdlib",
+        "hint_os_version",
+        "hint_pip_no_build_backend",
+        "hint_python_min"
+>>>>>>> d12f1990 (Add a lint that flags a recipe ``source`` whose checksum matches that of an empty file.)
       ],
       "title": "Lints",
       "type": "string"
