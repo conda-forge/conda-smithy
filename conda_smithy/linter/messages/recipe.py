@@ -1585,6 +1585,7 @@ class MalformedSectionV1(LinterMessage, _RecipeYamlMessage):
     )
     section: str
     detail: str
+    added_in = "2026.12"
 
 
 # endregion
