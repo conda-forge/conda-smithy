@@ -65,3 +65,4 @@ class LegacyLinterSkip(LinterMessage, _CondaForgeYmlMessage):
     )
     legacy_value: str
     replacement: list[str]
+    added_in = "2026.12"
