@@ -68,6 +68,7 @@ class Lints(StrEnum):
     HINT_OS_VERSION = "hint_os_version"
     HINT_PIP_NO_BUILD_BACKEND = "hint_pip_no_build_backend"
     HINT_PYTHON_MIN = "hint_python_min"
+    HINT_LICENSE_FILES_MISSING_UPSTREAM = "hint_license_files_missing_upstream"
 
 
 ##############################################
