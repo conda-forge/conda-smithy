@@ -112,8 +112,8 @@ export IS_PR_BUILD="${IS_PR_BUILD:-False}"
 ${DOCKER_EXECUTABLE} pull --platform ${DOCKER_PLATFORM} "${DOCKER_IMAGE}"
 
 ${DOCKER_EXECUTABLE} run ${DOCKER_RUN_ARGS} \
-           -v "${RECIPE_ROOT}":/home/conda/recipe_root:rw${VOLUME_SUFFIX},delegated \
-           -v "${FEEDSTOCK_ROOT}":/home/conda/feedstock_root:rw${VOLUME_SUFFIX},delegated \
+           -v "${RECIPE_ROOT}":/opt/conda-bld/recipe_root:rw${VOLUME_SUFFIX},delegated \
+           -v "${FEEDSTOCK_ROOT}":/opt/conda-bld/feedstock_root:rw${VOLUME_SUFFIX},delegated \
            -e BUILD_OUTPUT_ID \
            -e BUILD_WITH_CONDA_DEBUG \
            -e CI \
@@ -136,7 +136,7 @@ ${DOCKER_EXECUTABLE} run ${DOCKER_RUN_ARGS} \
 {%- endfor %}
            "${DOCKER_IMAGE}" \
            {{ docker.command }} \
-           "/home/conda/feedstock_root/${PROVIDER_DIR}/build_steps.sh"
+           "/opt/conda-bld/feedstock_root/${PROVIDER_DIR}/build_steps.sh"
 
 # verify that the end of the script was reached
 test -f "$DONE_CANARY"
