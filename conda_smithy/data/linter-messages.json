@@ -21,7 +21,8 @@
         "Recipe maintainer \"@banned-user\" does not exist",
         "Recipe maintainer team \"@conda-forge/deleted-team\" does not exist"
       ],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "PackageToAvoid",
@@ -33,7 +34,8 @@
       "documentation": "Some package names may not be used in recipes directly, or under some circumstances.\n\nThe full list of package names and their explanations can be found in\n[`conda-forge-pinning-feedstock`](https://github.com/conda-forge/conda-forge-pinning-feedstock/blob/main/recipe/linter_hints/hints.toml).",
       "message": "${package_hint}",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": true
     },
     {
       "name": "NoVariantConfigs",
@@ -45,7 +47,8 @@
       "documentation": "No variant config files could be found in `.ci_support/*.yaml` , which means that\nbuild matrix is empty and no packages will be built.\n\nThis is usually caused by a misconfiguration of your recipe file (e.g. `build.skip` is always\n`true`, disabling all builds).",
       "message": "The feedstock has no `.ci_support` files and thus will not build any packages.",
       "examples": [],
-      "path": ".ci_support/*.yaml"
+      "path": ".ci_support/*.yaml",
+      "skippable": false
     },
     {
       "name": "NoEmptyVariantsFile",
@@ -57,7 +60,8 @@
       "documentation": "Variants files can't be empty.",
       "message": "The recipe should not have an empty `conda_build_config.yaml` file.",
       "examples": [],
-      "path": "recipe/conda_build_config.yaml"
+      "path": "recipe/conda_build_config.yaml",
+      "skippable": false
     },
     {
       "name": "NoCustomGhaWorkflows",
@@ -69,7 +73,8 @@
       "documentation": "Due to its stature in the open-source community, conda-forge has enhanced\naccess to certain CI services. This access is a community resource entrusted\nto conda-forge for use in building packages. We thus cannot support\nthird-party or \"off-label\" CI jobs in our feedstocks on any of our CI\nservices. If we find such use, we will politely ask the maintainers to\nrectify the situation. We may take more serious actions, including archiving\nfeedstocks or removing maintainers from the organization, if the situation\ncannot be rectified.",
       "message": "conda-forge feedstocks cannot have custom Github Actions workflows. See https://github.com/conda-forge/conda-forge.github.io/issues/2750 for more information. If you didn't add any custom workflows, please consider rerendering your feedstock to remove deprecated workflows.",
       "examples": [],
-      "path": ".github/workflows/*.y*ml"
+      "path": ".github/workflows/*.y*ml",
+      "skippable": false
     },
     {
       "name": "PinnedDependencyOverridden",
@@ -81,7 +86,8 @@
       "documentation": "Hint when dependency specification overrides a pin.",
       "message": "${output} output overrides versions pinned in the feedstock:\n${bad_specs_list}\nRequirement spec should not list version specifiers to respect conda-forge-pinning. If you need to force another version, please override the pin via `conda_build_config.yaml`.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": true
     },
     {
       "name": "DeprecatedEnvironmentVariable",
@@ -93,7 +99,8 @@
       "documentation": "Hint when a deprecated environment variable is used.",
       "message": "`${variable}` is deprecated, please use `${replacement}` instead.\n",
       "examples": [],
-      "path": ""
+      "path": "",
+      "skippable": false
     },
     {
       "name": "InconclusiveMaintainerCheck",
@@ -108,7 +115,8 @@
         "Could not verify that recipe maintainer \"some-user\" exists due to a transient GitHub error. Please re-run the linter by commenting `@conda-forge-admin, please lint` on this pull request.",
         "Could not verify that recipe maintainer team \"@conda-forge/some-team\" exists due to a transient GitHub error. Please re-run the linter by commenting `@conda-forge-admin, please lint` on this pull request."
       ],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "WorkflowSettingsPlatformOsMismatch",
@@ -120,7 +128,8 @@
       "documentation": "Lint when a value in `workflow_settings` has mismatched `os` and `platforms`.",
       "message": "`workflow_settings.${setting}[${index}]` restricts `os` to ${os} but `platform` to `${platform}`.\n",
       "examples": [],
-      "path": ""
+      "path": "",
+      "skippable": false
     },
     {
       "name": "WorkflowSettingsOverlappingEntries",
@@ -132,7 +141,8 @@
       "documentation": "Lint when there are overlapping entries in `workflow_settings`.",
       "message": "`workflow_settings.${setting} has potentially overlapping entries:\n${entries}.\n",
       "examples": [],
-      "path": ""
+      "path": "",
+      "skippable": false
     },
     {
       "name": "WorkflowSettingsNonPlatformSpecificPath",
@@ -144,7 +154,8 @@
       "documentation": "Lint when a path variable in `workflow_settings` is not correctly platform-specific.",
       "message": "`workflow_settings.${setting}[${index}]` specifies path `${value}` without restricting it to Unix / Windows via the `os` or `platform` keys (applies to ${os}).\n",
       "examples": [],
-      "path": ""
+      "path": "",
+      "skippable": false
     },
     {
       "name": "WorkflowSettingsSpecificEntryTooLoose",
@@ -156,7 +167,8 @@
       "documentation": "Lint when a variable in `workflow_settings` is not correctly restricted to applicable os, platform or provider.",
       "message": "`workflow_settings.${setting}[${index}]` is not restricted by ${mismatched} to applicable workflows (expected: ${restrictions}).\n",
       "examples": [],
-      "path": ""
+      "path": "",
+      "skippable": false
     },
     {
       "name": "MismatchedFeedstockName",
@@ -168,7 +180,8 @@
       "documentation": "Lint when the feedstock name is mismatched to recipe name.",
       "message": "Mismatched feedstock name in the recipe: ${current}. Specify `extra.feedstock_name: ${expected}`.\n",
       "examples": [],
-      "path": ""
+      "path": "",
+      "skippable": false
     },
     {
       "name": "NoDuplicateKeys",
@@ -180,7 +193,8 @@
       "documentation": "`conda-forge.yml` must not contain duplicate keys.",
       "message": "The ``conda-forge.yml`` file is not allowed to have duplicate keys.",
       "examples": [],
-      "path": "conda-forge.yml"
+      "path": "conda-forge.yml",
+      "skippable": false
     },
     {
       "name": "OsVersionLower",
@@ -192,7 +206,21 @@
       "documentation": "The feedstock has been configured to use an older `os_version` value in `conda-forge.yml`.\nUsually this is needed for _newer_ versions of the Linux image (e.g. opt-in early for\n`alma10` while the default is still `alma9`). In most cases, an older version probably\nmeans that the override was not updated when the default value caught up.",
       "message": "The feedstock is lowering the image versions for one or more platforms: ${platforms} (the default is ${default}). Unless you are in the very rare case of repackaging binary artifacts, consider removing these overrides from conda-forge.yml in the top feedstock directory.",
       "examples": [],
-      "path": "conda-forge.yml"
+      "path": "conda-forge.yml",
+      "skippable": true
+    },
+    {
+      "name": "LegacyLinterSkip",
+      "identifier": "FC-003",
+      "category": "FC",
+      "kind": "hint",
+      "added_in": "2026.12",
+      "deprecated_in": "",
+      "documentation": "The `linter.skip` list is using a legacy value.",
+      "message": "The `linter.skip` list includes a legacy value: ${legacy_value}. Replace it with: ${replacement}.",
+      "examples": [],
+      "path": "conda-forge.yml",
+      "skippable": false
     },
     {
       "name": "UnexpectedSection",
@@ -204,7 +232,8 @@
       "documentation": "Recipe files must not contain unknown top-level keys.\n\nFor recipe version 0, the allowed keys are (in this order):\n\n- `package`\n- `source`\n- `build`\n- `requirements`\n- `test`\n- `app`\n- `outputs`\n- `about`\n- `extra`\n\nFor recipe version 1, it depends if you are generating one or\nmultiple artifacts. For single artifacts, the expected keys are\n(in this order):\n\n- `schema_version`\n- `context`\n- `package`\n- `source`\n- `build`\n- `requirements`\n- `tests`\n- `about`\n- `extra`\n\nFor multiple artifacts, the expected keys are (in this order):\n\n- `schema_version`\n- `context`\n- `recipe`\n- `source`\n- `build`\n- `tests`\n- `outputs`\n- `about`\n- `extra`",
       "message": "The top level meta key ${section} is unexpected",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "SectionOrder",
@@ -216,7 +245,8 @@
       "documentation": "The top-level sections of a recipe file must always follow the same order.\n\nPlease refer to linter rule [`R-000`](#R-000) (`RecipeUnexpectedSection`) for more\ndetails.",
       "message": "The top level meta keys are in an unexpected order. Expecting ${order}.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "MissingAboutItem",
@@ -228,7 +258,8 @@
       "documentation": "The `about` section requires three fields: homepage (`home` in v1), license, and summary.",
       "message": "The ${item} item is expected in the about section.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "NoMaintainers",
@@ -240,7 +271,8 @@
       "documentation": "All recipes must list at least one maintainer under `extra/recipe-maintainers`.",
       "message": "The recipe could do with some maintainers listed in the `extra/recipe-maintainers` section.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": true
     },
     {
       "name": "MaintainersMustBeList",
@@ -252,7 +284,8 @@
       "documentation": "The `extra/recipe-maintainers` only accepts a list of strings as a value.",
       "message": "Recipe maintainers should be a json list.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "RequiredTests",
@@ -264,7 +297,8 @@
       "documentation": "All recipes must have a non-empty `test` section.",
       "message": "The recipe must have some tests.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "RecommendedTests",
@@ -276,7 +310,8 @@
       "documentation": "All recipes must have a non-empty `test` section.",
       "message": "It looks like the '${output}' output doesn't have any tests.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": true
     },
     {
       "name": "UnknownLicense",
@@ -288,7 +323,8 @@
       "documentation": "All recipes must have a license identifier, but it can't be \"unknown\".",
       "message": "The recipe license cannot be unknown.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "BuildNumberMissing",
@@ -300,7 +336,8 @@
       "documentation": "All recipes must define a `build.number` value.",
       "message": "The recipe must have a `build/number` section.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "RequirementsOrder",
@@ -312,7 +349,8 @@
       "documentation": "The different subcategories of the `requirements` section must follow\na strict order: `build`, `host`, `run`, `run_constrained`.",
       "message": "The `requirements/` sections should be defined in the following order: ${expected}; instead saw: ${seen}.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "LicenseFieldMentionsLicense",
@@ -324,7 +362,8 @@
       "documentation": "Licenses should omit the term 'License' in its name.",
       "message": "The recipe `license` should not include the word \"License\".",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "TooManyEmptyLines",
@@ -336,7 +375,8 @@
       "documentation": "Recipe files should end with a single empty line, not more.",
       "message": "There are ${n_lines} too many lines.  There should be one empty line at the end of the file.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "TooFewEmptyLines",
@@ -348,7 +388,8 @@
       "documentation": "Recipe files should end with a single empty line.",
       "message": "There are too few lines.  There should be one empty line at the end of the file.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "LicenseFamily",
@@ -360,7 +401,8 @@
       "documentation": "The field `license_file` must be always present.",
       "message": "license_file entry is missing, but is required.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "InvalidPackageName",
@@ -372,7 +414,8 @@
       "documentation": "The recipe `name` can only contain certain characters:\n\n- lowercase ASCII letters (`a-z`)\n- digits (`0-9`)\n- underscores, hyphens and dots (`_`, `-`, `.`)",
       "message": "Recipe name has invalid characters. only lowercase alpha, numeric, underscores, hyphens and dots allowed",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "MissingVersion",
@@ -384,7 +427,8 @@
       "documentation": "The package `version` field is required.",
       "message": "Package version is missing.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "InvalidVersion",
@@ -396,7 +440,8 @@
       "documentation": "The package `version` field must be a valid version string.",
       "message": "Package version ${version} doesn't match conda spec: ${error}",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "PinnedNumpy",
@@ -408,7 +453,8 @@
       "documentation": "See <https://conda-forge.org/docs/maintainer/knowledge_base.html#linking-numpy>",
       "message": "Using pinned numpy packages is a deprecated pattern. Consider using the method outlined [conda-forge.org > Docs > Maintainer Documentation > Knowledge Base > Building Against NumPy](https://conda-forge.org/docs/maintainer/knowledge_base.html#linking-numpy).",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "UnexpectedSubsection",
@@ -420,7 +466,8 @@
       "documentation": "This check ensures that the passed recipe conforms to the expected recipe v0 schema.\n\nSee schema in [`conda_build.metadata.FIELDS`](\nhttps://github.com/conda/conda-build/blob/25.9.0/conda_build/metadata.py#L619)",
       "message": "The ${section} section contained an unexpected subsection name. ${subsection} is not a valid subsection name.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "SourceHash",
@@ -432,7 +479,8 @@
       "documentation": "All recipe source URLs must have a hash checksum for integrity checks.",
       "message": "When defining a source/url please add a sha256, sha1 or md5 checksum (sha256 preferably).",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "NoarchValue",
@@ -444,7 +492,8 @@
       "documentation": "The `build.noarch` field can only take `python` or `generic` as a value.\nRecipe v1 also accepts a jinja expression that renders to an empty value, none, \"null\" or \"~\" to leave `noarch` unset.\"",
       "message": "Invalid `noarch` value `${given}`. Should be one of `${valid}`.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "RequirementJoinVersionOperator",
@@ -456,7 +505,8 @@
       "documentation": "conda recipes should use the three-field matchspec syntax to express requirements:\n`name [version [build]]`. This means having no spaces between operator and version\nliterals.",
       "message": "``requirements: ${section}: ${requirement}`` should not contain a space between relational operator and the version, i.e. ``${name} ${pin}``",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "RequirementSeparateNameVersion",
@@ -468,7 +518,8 @@
       "documentation": "conda recipes should use the three-field matchspec syntax to express requirements:\n`name [version [build]]`. This means having a space between name and version.",
       "message": "``requirements: ${section}: ${requirement}`` must contain a space between the name and the pin, i.e. ``${name} ${pin}``",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "LanguageHostRun",
@@ -480,7 +531,8 @@
       "documentation": "Packages may depend on certain languages (e.g. Python, R) that require depending\non the language runtime both in `host` and `run`.",
       "message": "If ${language} is a host requirement, it should be a run requirement.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "LanguageHostRunUnpinned",
@@ -492,7 +544,8 @@
       "documentation": "Packages may depend on certain languages (e.g. Python, R) that require depending\non the language runtime both in `host` and `run`. They should not pin it to a\nparticular version when the package is not `noarch`.",
       "message": "Non noarch packages should have ${language} requirement without any version constraints.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "JinjaExpression",
@@ -504,7 +557,8 @@
       "documentation": "Jinja expressions should add a space between the double curly braces.",
       "message": "Jinja2 variable references are suggested to take a ``${dollar}{{<one space><variable name><one space>}}`` form. See lines ${lines}.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "PythonLowerBound",
@@ -516,7 +570,8 @@
       "documentation": "Noarch Python recipes should always pin the lower bound on their `python` requirement.",
       "message": "noarch: python recipes are required to have a lower bound on the python version. Typically this means putting `python >={{ python_min }}` in the `run` section of your recipe. You may also want to check the upstream source for the package's Python compatibility.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "PinSubpackagePinCompatible",
@@ -528,7 +583,8 @@
       "documentation": "The Jinja functions `pin_subpackage` and `pin_compatible` may be confused\nbecause both would add version constraints to a package name. However, they\nhave different purposes.\n\n- `pin_subpackage()` must be used when the package to be pinned is a known output\n  in the current recipe.\n- `pin_compatible()` must be used when the package to be pinned is _not_ an output\n  of the current recipe.",
       "message": "${should_use} should be used instead of ${in_use} for `${pin}` because it is ${what} known outputs of this recipe: ${subpackages}.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "CompiledWheelsNotAllowed",
@@ -540,7 +596,8 @@
       "documentation": "Python wheels are often discouraged as package sources. This is especially the case\nfor compiled wheels, which are forbidden.",
       "message": "Detected compiled wheel(s) in source: ${urls}. This is disallowed. All packages should be built from source except in rare and exceptional cases.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": true
     },
     {
       "name": "PureWheelsNotAllowed",
@@ -552,7 +609,8 @@
       "documentation": "Python wheels are often discouraged as package sources. This is also the case\nfor pure Python wheels when building non-noarch packages.",
       "message": "Detected pure Python wheel(s) in source: ${urls}. This is discouraged. Please consider using a source distribution (sdist) instead.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": true
     },
     {
       "name": "PureWheelsNotAllowedNoarch",
@@ -564,7 +622,8 @@
       "documentation": "Python wheels are often discouraged as package sources. However, pure Python\nwheels may be used as a source for noarch Python packages, although sdists are preferred.",
       "message": "Detected pure Python wheel(s) in source: ${urls}. This is generally ok for pure Python wheels and noarch=python packages but it's preferred to use a source distribution (sdist) if possible.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": true
     },
     {
       "name": "RustLicenses",
@@ -576,7 +635,8 @@
       "documentation": "<https://conda-forge.org/docs/maintainer/adding_pkgs/#rust>",
       "message": "Rust packages must include the licenses of the Rust dependencies. For more info, visit: https://conda-forge.org/docs/maintainer/adding_pkgs/#rust",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "GoLicenses",
@@ -588,7 +648,8 @@
       "documentation": "<https://conda-forge.org/docs/maintainer/adding_pkgs/#go>",
       "message": "Go packages must include the licenses of the Go dependencies. For more info, visit: https://conda-forge.org/docs/maintainer/adding_pkgs/#go",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "StdlibJinja",
@@ -600,7 +661,8 @@
       "documentation": "https://github.com/conda-forge/conda-forge.github.io/issues/2102",
       "message": "This recipe is using a compiler, which now requires adding a build dependence on `${dollar}{{ stdlib(\"c\") }}` as well. Note that this rule applies to each output of the recipe using a compiler. For further details, please see https://github.com/conda-forge/conda-forge.github.io/issues/2102.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": true
     },
     {
       "name": "StdlibSysroot",
@@ -612,7 +674,8 @@
       "documentation": "https://github.com/conda-forge/conda-forge.github.io/issues/2102",
       "message": "You're setting a requirement on sysroot_linux-<arch> directly; this should now be done by adding a build dependence on `${dollar}{{ stdlib(\"c\") }}`, and overriding `c_stdlib_version` in `recipe/conda_build_config.yaml` for the respective platform as necessary. For further details, please see https://github.com/conda-forge/conda-forge.github.io/issues/2102.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": true
     },
     {
       "name": "StdlibMacos",
@@ -624,7 +687,8 @@
       "documentation": "https://github.com/conda-forge/conda-forge.github.io/issues/2102",
       "message": "You're setting a constraint on the `__osx` virtual package directly; this should now be done by adding a build dependence on `${dollar}{{ stdlib(\"c\") }}`, and overriding `c_stdlib_version` in `recipe/conda_build_config.yaml` for the respective platform as necessary. For further details, please see https://conda-forge.org/docs/maintainer/knowledge_base/#requiring-newer-macos-sdks.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": true
     },
     {
       "name": "NotParsableLint",
@@ -636,7 +700,8 @@
       "documentation": "The conda recipe should be parsable by at least one backend.\nIf none can parse it, this constitutes an error that needs to be remediated.",
       "message": "The recipe is not parsable by any of the known recipe parsers (${parsers}). Please check the logs for more information and ensure your recipe can be parsed.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": true
     },
     {
       "name": "NotParsableHint",
@@ -651,7 +716,8 @@
         "The recipe is not parsable by parser `conda-recipe-manager`. The recipe can only be automatically migrated to the new v1 format if it is parseable by conda-recipe-manager.",
         "The recipe is not parsable by parser `other`. Your recipe may not receive automatic updates and/or may not be compatible with conda-forge's infrastructure. Please check the logs for more information and ensure your recipe can be parsed."
       ],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": true
     },
     {
       "name": "PythonIsAbi3Bool",
@@ -663,7 +729,8 @@
       "documentation": "https://github.com/conda-forge/conda-forge.github.io/issues/2102",
       "message": "The `is_abi3` variant variable is now a boolean value instead of a string (i.e., 'true' or 'false'). Please change syntax like `is_abi3 == 'true' to `is_abi3`.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "ExtraFeedstockNameSuffix",
@@ -675,7 +742,8 @@
       "documentation": "https://github.com/conda-forge/conda-forge.github.io/issues/2102",
       "message": "The feedstock-name in the `extra` section must not end with '-feedstock'. The '-feedstock' suffix is automatically appended during feedstock creation.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "VersionParsedAsFloat",
@@ -687,7 +755,8 @@
       "documentation": "https://github.com/conda-forge/conda-forge.github.io/issues/2102",
       "message": "${key} has a value that is interpreted as a floating-point number. Please quote it (like `\"${value}\"`${v0_hint}) to ensure that it is interpreted as string and preserved exactly.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "SuggestNoarch",
@@ -699,7 +768,8 @@
       "documentation": "`noarch` packages are strongly preferred when possible.\nSee https://conda-forge.org/docs/maintainer/knowledge_base.html#noarch-builds.",
       "message": "Whenever possible python packages should use noarch. See https://conda-forge.org/docs/maintainer/knowledge_base.html#noarch-builds",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": true
     },
     {
       "name": "ScriptShellcheckReport",
@@ -713,7 +783,8 @@
       "examples": [
         "Whenever possible fix all shellcheck findings ('shellcheck --enable=all --shell=bash --exclude=SC2154 recipe/*.sh -f diff | git apply' helps)\n\n```text\nIn ./recipe/build.sh line 337:\nln -sf $PREFIX/$f $PWD/$f\n        ^-----^ SC2086 (info): Double quote to prevent globbing and word splitting.\n                ^-- SC2086 (info): Double quote to prevent globbing and word splitting.\n                ^--^ SC2086 (info): Double quote to prevent globbing and word splitting.\n                        ^-- SC2086 (info): Double quote to prevent globbing and word splitting.\n\nDid you mean:\n          ln -sf \"$PREFIX\"/\"$f\" \"$PWD\"/\"$f\"\n```"
       ],
-      "path": "recipe/*.sh"
+      "path": "recipe/*.sh",
+      "skippable": true
     },
     {
       "name": "ScriptShellcheckFailure",
@@ -725,7 +796,8 @@
       "documentation": "This issue is raised when `shellcheck` is enabled but could not\nrun successfully (something went wrong).",
       "message": "There have been errors while scanning with shellcheck.",
       "examples": [],
-      "path": "recipe/*.sh"
+      "path": "recipe/*.sh",
+      "skippable": false
     },
     {
       "name": "LicenseSpdx",
@@ -737,7 +809,8 @@
       "documentation": "The `license` field must be a valid SPDX identifier.\n\nSee the [SPDX License List](https://spdx.org/licenses/), as shipped by the\n`spdx-license-list-data` conda package.",
       "message": "License is not an SPDX identifier (or a custom LicenseRef) nor an SPDX license expression.\n\nDocumentation on acceptable licenses can be found [conda-forge.org > Docs > Maintainer Documentation > Contributing packages > SPDX Identifiers and Expressions](https://conda-forge.org/docs/maintainer/adding_pkgs.html#spdx-identifiers-and-expressions).",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "InvalidLicenseException",
@@ -749,7 +822,8 @@
       "documentation": "The `license` field may accept some SPDX exception expressions, as controlled\nby the [SPDX exceptions list](https://spdx.org/licenses/exceptions-index.html),\nas shipped by the `spdx-license-list-data` conda package.",
       "message": "License exception is not an SPDX exception.\n\nDocumentation on acceptable licenses can be found [conda-forge.org > Docs > Maintainer Documentation > Contributing packages > SPDX Identifiers and Expressions](https://conda-forge.org/docs/maintainer/adding_pkgs.html#spdx-identifiers-and-expressions).",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "PythonBuildBackendHost",
@@ -761,7 +835,8 @@
       "documentation": "Build backends in Python packages must be explictly added to `host`.",
       "message": "No valid build backend found for Python recipe for package `${package_name}` using `pip`. Python recipes using `pip` need to explicitly specify a build backend in the `host` section. If your recipe has built with only `pip` in the `host` section in the past, you likely should add `setuptools` to the `host` section of your recipe.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": true
     },
     {
       "name": "PythonMinPin",
@@ -773,7 +848,8 @@
       "documentation": "Python packages should depend on certain `>={min_version}` at runtime,\nbut build and test against `{min_version}.*`.",
       "message": "`noarch: python` recipes should usually follow the syntax in our [documentation](https://conda-forge.org/docs/maintainer/knowledge_base/#noarch-python) for specifying the Python version.\n${recommendations}\n- If the package requires a newer Python version than the currently supported minimum version on `conda-forge`, you can override the `python_min` variable by adding a Jinja2 `set` statement at the top of your recipe (or using an equivalent `context` variable for v1 recipes).",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": true
     },
     {
       "name": "SpaceSeparatedSpecs",
@@ -785,7 +861,8 @@
       "documentation": "Prefer `name [version [build]]` match spec syntax.",
       "message": "${output} output has some malformed specs:\n${bad_specs_list}\nRequirement spec fields should match the syntax `name [version [build]]`to avoid known issues in conda-build. For example, instead of `name =version=build`, use `name version.* build`. There should be no spaces between version operators and versions either: `python >= 3.8` should be `python >=3.8`.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "UsePip",
@@ -797,7 +874,8 @@
       "documentation": "Python packages should be built with `pip install ...`, not `python setup.py install`,\nwhich is deprecated.",
       "message": "Whenever possible python packages should use pip. See https://conda-forge.org/docs/maintainer/adding_pkgs.html#use-pip",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": true
     },
     {
       "name": "LegacyPypiUrl",
@@ -809,7 +887,8 @@
       "documentation": "Grayskull and the conda-forge example recipe used to have pypi.io as a default,\nbut the canonical URL is now files.pythonhosted.org.\n\nSee https://github.com/conda-forge/staged-recipes/pull/27946.",
       "message": "PyPI default URL is now files.pythonhosted.org, and not pypi.io. You may want to update the default source url.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "DuplicateRecipes",
@@ -821,7 +900,8 @@
       "documentation": "If recipe folder contains both meta.yaml and recipe.yaml",
       "message": "Recipe folder contains both `meta.yaml` and `recipe.yaml`. Only one recipe file at a time is allowed.",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "RedundantPythonMin",
@@ -835,7 +915,8 @@
       "examples": [
         "The recipe sets `python_min` to 3.9, which is equal or lower than the default provided by conda-forge's global pinning. Please remove the redefinition."
       ],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": true
     },
     {
       "name": "Abi3MissingAbi3Audit",
@@ -847,7 +928,8 @@
       "documentation": "abi3 (Python version-independent) packages are built once against\n`python_min` but install on every later Python version. An extension\nmodule that accidentally links against non-abi3 CPython API therefore\nonly fails at runtime, on a Python version the feedstock never tested.\n\n[`abi3audit`](https://github.com/pypa/abi3audit) checks the built\nextension modules against the declared abi3 level, so the problem is\ncaught at build time instead.",
       "message": "This recipe builds a Python version-independent (abi3) package but does not run `abi3audit` in its tests. abi3 extension modules are built once and installed on every later Python, so accidental use of non-abi3 CPython API is only caught at runtime. Consider auditing the built extension modules, as in the [abi3 example recipe](https://github.com/conda-forge/python-abi3-feedstock/blob/main/recipe/example-recipe.yaml):\n```yaml\ntests:\n  - requirements:\n      run:\n        - abi3audit\n    script:\n      - if: unix\n        then: abi3audit $SP_DIR/mypackage.abi3.so -s -v --assume-minimum-abi3 ${{ python_min }}\n        else: abi3audit %SP_DIR%/mypackage.pyd -s -v --assume-minimum-abi3 ${{ python_min }}\n```",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": true
     },
     {
       "name": "FormattedSelectors",
@@ -859,7 +941,8 @@
       "documentation": "Recipe format v0 (`meta.yaml`) supports the notion of line selectors\nas trailing comments:\n\n```yaml\nbuild:\n  skip: true  # [not win]\n```\n\nThese must be formatted with two spaces before the `#` symbol, followed\nby one space before the opening square bracket `[`, followed by no spaces.\nThe closing bracket must not be surrounded by spaces either.",
       "message": "Selectors are suggested to take a ``<two spaces>#<one space>[<expression>]`` form. See lines ${lines}",
       "examples": [],
-      "path": "recipe/meta.yaml"
+      "path": "recipe/meta.yaml",
+      "skippable": false
     },
     {
       "name": "OldPythonSelectorsLint",
@@ -871,7 +954,8 @@
       "documentation": "Recipe v0 selectors used to include one Python version selector\nper release, like `py27` for Python 2.7 and `py35` for Python 3.5.\nThis was deprecated in favor of the `py` integer, which is preferred.",
       "message": "Old-style Python selectors (py27, py35, etc) are only available for Python 2.7, 3.4, 3.5, and 3.6. Please use explicit comparisons with the integer ``py``, e.g. ``# [py==37]`` or ``# [py>=37]``. See lines ${lines}",
       "examples": [],
-      "path": "recipe/meta.yaml"
+      "path": "recipe/meta.yaml",
+      "skippable": false
     },
     {
       "name": "OldPythonSelectorsHint",
@@ -883,7 +967,8 @@
       "documentation": "Recipe v0 selectors (see [`R0-002`](#r0-002)) used to include one Python\nversion selector per release, like `py27` for Python 2.7 and `py35` for Python 3.5.\nThis was deprecated in favor of the `py` integer, which is preferred.",
       "message": "Old-style Python selectors (py27, py34, py35, py36) are deprecated. Instead, consider using the int ``py``. For example: ``# [py>=36]``. See lines ${lines}",
       "examples": [],
-      "path": "recipe/meta.yaml"
+      "path": "recipe/meta.yaml",
+      "skippable": false
     },
     {
       "name": "NoarchSelectorsV0",
@@ -895,7 +980,8 @@
       "documentation": "Noarch packages are not generally compatible with v0 selectors",
       "message": "`noarch` packages can't have ${skips}selectors. If the selectors are necessary, please remove `noarch: ${noarch}`, or selector on line ${line_number}:\n${line}",
       "examples": [],
-      "path": "recipe/meta.yaml"
+      "path": "recipe/meta.yaml",
+      "skippable": true
     },
     {
       "name": "JinjaDefinitions",
@@ -907,7 +993,8 @@
       "documentation": "In v0 recipes, Jinja definitions must follow a particular style.",
       "message": "Jinja2 variable definitions are suggested to take a ``{%<one space>set<one space><variable name><one space>=<one space><expression><one space>%}`` form. See lines ${lines}",
       "examples": [],
-      "path": "recipe/meta.yaml"
+      "path": "recipe/meta.yaml",
+      "skippable": false
     },
     {
       "name": "LegacyToolchain",
@@ -919,7 +1006,8 @@
       "documentation": "The `toolchain` package is deprecated. Use compilers as outlined in\n<https://conda-forge.org/docs/maintainer/knowledge_base.html#compilers>.",
       "message": "Using toolchain directly in this manner is deprecated. Consider using the compilers outlined [conda-forge.org > Docs > Maintainer Documentation > Knowledge Base > Compilers](https://conda-forge.org/docs/maintainer/knowledge_base.html#compilers).",
       "examples": [],
-      "path": "recipe/meta.yaml"
+      "path": "recipe/meta.yaml",
+      "skippable": false
     },
     {
       "name": "InvalidLicenseFamily",
@@ -931,7 +1019,8 @@
       "documentation": "conda-build checks for valid license families in v0 recipes.",
       "message": "about/license_family '${license_family}' not allowed. Allowed families are ${allowed_license_families}.",
       "examples": [],
-      "path": "recipe/meta.yaml"
+      "path": "recipe/meta.yaml",
+      "skippable": false
     },
     {
       "name": "SectionHasInvalidType",
@@ -947,7 +1036,8 @@
         "The \"source\" section was expected to be a dictionary or a list, but got a str.",
         "The \"outputs\" section was expected to be a list, but got a dict."
       ],
-      "path": "recipe/meta.yaml"
+      "path": "recipe/meta.yaml",
+      "skippable": false
     },
     {
       "name": "NoCommentSelectors",
@@ -959,7 +1049,8 @@
       "documentation": "Recipe v0 selectors (see [`R0-002`](#r0-002)) are not supported in v1 recipes.",
       "message": "Selectors in comment form no longer work in v1 recipes. Instead, if / then / else maps must be used. See lines ${lines}.",
       "examples": [],
-      "path": "recipe/recipe.yaml"
+      "path": "recipe/recipe.yaml",
+      "skippable": false
     },
     {
       "name": "NoarchSelectorsV1",
@@ -971,7 +1062,8 @@
       "documentation": "Noarch packages are not generally compatible with v1 conditional blocks.",
       "message": "`noarch` packages can't have ${skips}selectors. If the selectors are necessary, please remove `noarch: ${noarch}`.",
       "examples": [],
-      "path": "recipe/recipe.yaml"
+      "path": "recipe/recipe.yaml",
+      "skippable": true
     },
     {
       "name": "RattlerBldBat",
@@ -983,7 +1075,8 @@
       "documentation": "`rattler-build` does not use `bld.bat` scripts, but `build.bat`.",
       "message": "Found `bld.bat` in recipe directory, but this is a recipe v1 (rattler-build recipe). rattler-build uses `build.bat` instead of `bld.bat` for Windows builds. Consider renaming `bld.bat` to `build.bat`.",
       "examples": [],
-      "path": "recipe/recipe.yaml"
+      "path": "recipe/recipe.yaml",
+      "skippable": false
     },
     {
       "name": "NoarchPythonTestLatest",
@@ -995,7 +1088,8 @@
       "documentation": "`noarch: python` packages install on every Python version at or above\n`python_min`, so some test should cover both ends of that range.",
       "message": "`noarch: python` packages install on every Python version at or above `python_min`, but at least one `python` test only runs against a single `python_version`. Consider testing against both the minimum and a latest supported Python:\n\n```yaml\ntests:\n  - python:\n      python_version:\n        - ${{ python_min }}.*\n        # check any solveable python; usually latest...\n        - \"*\"\n        # ... or the latest closed python migration\n        # - ${{ python_check_max }}.*\n```",
       "examples": [],
-      "path": "recipe/recipe.yaml"
+      "path": "recipe/recipe.yaml",
+      "skippable": true
     },
     {
       "name": "PythonVersionIndependentTestLatest",
@@ -1007,7 +1101,8 @@
       "documentation": "Python version-independent packages (e.g. `abi3`) are built once against\n`python_min` but should install on every Python version at or above it, so\ntests should cover both ends of that range.",
       "message": "This package is Python version-independent (e.g. `abi3`): it is built once but installs on every Python version at or above `python_min`, yet a `python` test only runs against a single `python_version`. Consider testing against both the minimum and a latest supported Python:\n\n```yaml\ntests:\n  - python:\n      python_version:\n        - ${{ python_min }}.*\n        # check any solveable python; usually latest...\n        - \"*\"\n        # ... or the latest closed python migration\n        # - ${{ python_check_max }}.*\n```",
       "examples": [],
-      "path": "recipe/recipe.yaml"
+      "path": "recipe/recipe.yaml",
+      "skippable": true
     },
     {
       "name": "RattlerSpdir",
@@ -1019,7 +1114,8 @@
       "documentation": "rattler-build defines `$SP_DIR` (the environment's site-packages\ndirectory, `%SP_DIR%` on Windows), so recipes no longer need to set it\nthemselves or hardcode the path. Older abi3 recipes exported it manually\nas a workaround for it being undefined, or hardcoded a Windows path such\nas `%PREFIX%\\Lib\\site-packages`.",
       "message": "This recipe handles the site-packages directory manually, either by defining `SP_DIR` itself or by hardcoding a path such as `%PREFIX%\\Lib\\site-packages`. rattler-build now defines `$SP_DIR` (`%SP_DIR%` on Windows), so the manual definition can be removed and hardcoded paths replaced with `$SP_DIR` / `%SP_DIR%`.",
       "examples": [],
-      "path": "recipe/recipe.yaml"
+      "path": "recipe/recipe.yaml",
+      "skippable": true
     },
     {
       "name": "Abi3CrossPythonRunExports",
@@ -1031,7 +1127,8 @@
       "documentation": "abi3 (Python version-independent) recipes used to carry a manual\nworkaround for a rattler-build limitation: they ignored the `python`\nrun-export coming from the `cross-python_<target_platform>` build\ndependency, which would otherwise pin the package to a single Python\nversion and defeat the purpose of abi3.\n\n```yaml\nrequirements:\n  ignore_run_exports:\n    from_package:\n      - cross-python_${{ target_platform }}\n```\n\nRecent rattler-build filters this run-export automatically for abi3 /\n`build.python.version_independent` recipes (see\nprefix-dev/rattler-build#2252), so the manual `ignore_run_exports` entry\nis now redundant and should be removed.",
       "message": "This recipe manually ignores the `python` run-export from `cross-python` via `ignore_run_exports`. This used to be required so that abi3 (Python version-independent) packages were not pinned to a single Python version. Recent rattler-build strips this run-export automatically for abi3 recipes, so the workaround is no longer needed and should be removed:\n```yaml\nrequirements:\n  ignore_run_exports:\n    from_package:\n      - cross-python_${{ target_platform }}\n```",
       "examples": [],
-      "path": "recipe/recipe.yaml"
+      "path": "recipe/recipe.yaml",
+      "skippable": true
     },
     {
       "name": "UnsupportedSchemaVersion",
@@ -1043,19 +1140,21 @@
       "documentation": "Recipe v1 (`recipe.yaml`) has a `schema_version` field that must be an integer.\nThe recipe must use a supported schema version.",
       "message": "Unsupported recipe.yaml schema version ${schema_version}",
       "examples": [],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": false
     },
     {
       "name": "MalformedSectionV1",
       "identifier": "R1-009",
       "category": "R1",
       "kind": "lint",
-      "added_in": "<3.56",
+      "added_in": "2026.12",
       "deprecated_in": "",
       "documentation": "A section has a shape the linter cannot read, so it was skipped.",
       "message": "The `${section}` section is malformed: ${detail}. It was skipped, so the rest of the recipe was still linted, but rattler-build will not read it either.",
       "examples": [],
-      "path": "recipe/recipe.yaml"
+      "path": "recipe/recipe.yaml",
+      "skippable": false
     },
     {
       "name": "MacosDeploymentTargetRename",
@@ -1067,7 +1166,8 @@
       "documentation": "https://github.com/conda-forge/conda-forge.github.io/issues/2102",
       "message": "The `MACOSX_DEPLOYMENT_TARGET` key in ${recipe_config_file} needs to be removed or replaced by `c_stdlib_version`, appropriately restricted to macOS.",
       "examples": [],
-      "path": "recipe/(conda_build_config|variants).yaml"
+      "path": "recipe/(conda_build_config|variants).yaml",
+      "skippable": false
     },
     {
       "name": "MacosStdlibBelowPinning",
@@ -1079,7 +1179,8 @@
       "documentation": "https://github.com/conda-forge/conda-forge.github.io/issues/2102",
       "message": "You are setting `c_stdlib_version` on macOS below the current global baseline in conda-forge (${baseline}).",
       "examples": [],
-      "path": "recipe/(conda_build_config|variants).yaml"
+      "path": "recipe/(conda_build_config|variants).yaml",
+      "skippable": false
     },
     {
       "name": "MacosSdkBelowStdlib",
@@ -1091,7 +1192,8 @@
       "documentation": "https://github.com/conda-forge/conda-forge.github.io/issues/2102",
       "message": "You are setting `MACOSX_SDK_VERSION` below `c_stdlib_version`, in conda_build_config.yaml which is not possible! Please ensure `MACOSX_SDK_VERSION` is at least `c_stdlib_version` (you can leave it out if it is equal).\nIf you are not setting `c_stdlib_version` yourself, this means you are requesting a version below the current global baseline in conda-forge (${baseline}). If this is the intention, you also need to override `c_stdlib_version` locally.",
       "examples": [],
-      "path": "recipe/(conda_build_config|variants).yaml"
+      "path": "recipe/(conda_build_config|variants).yaml",
+      "skippable": false
     },
     {
       "name": "MoreThanOneConfigFile",
@@ -1103,7 +1205,53 @@
       "documentation": "Only one recipe variants file must be used in a feedstock.",
       "message": "Found two recipe configuration files, but you may only use one! You may use `conda_build_config.yaml` for both v0 and v1 recipes, while `variants.yaml` may only be used with v1 recipes.",
       "examples": [],
-      "path": "recipe/(conda_build_config|variants).yaml"
+      "path": "recipe/(conda_build_config|variants).yaml",
+      "skippable": false
+    },
+    {
+      "name": "CompilerOverrideWithoutVersion",
+      "identifier": "RC-004",
+      "category": "RC",
+      "kind": "lint",
+      "added_in": "2026.12",
+      "deprecated_in": "",
+      "documentation": "The compiler package is built from two variant keys, e.g. `cxx_compiler`\n(the name) and `cxx_compiler_version`. If a recipe overrides only the name,\nthe version still comes from conda-forge's global pinning, where it belongs\nto the default compiler. This produces specs that cannot be solved, such as\n`clang-cl_win-64 2022.*` or `vs2019_win-64 2022`.\n\nSet both keys when overriding the compiler, e.g.:\n\n```yaml\ncxx_compiler:          # [win]\n  - clang-cl           # [win]\ncxx_compiler_version:  # [win]\n  - 22                 # [win]\n```\n\nVisual Studio names with the year in them (`vs2019`, `vs2022`) are\nreported by `RC-006` instead.\n\nhttps://github.com/conda-forge/conda-smithy/issues/2778",
+      "message": "`${key}` is overridden to `${value}` on ${subdirs} in ${recipe_config_file}, but `${key}_version` is not, so it gets the version of the global default compiler (`${default_version}`). Please set `${key}_version` as well.",
+      "examples": [
+        "`cxx_compiler` is overridden to `clang-cl` on win-64, win-arm64 in conda_build_config.yaml, but `cxx_compiler_version` is not, so it gets the version of the global default compiler (`2022`). Please set `cxx_compiler_version` as well."
+      ],
+      "path": "recipe/(conda_build_config|variants).yaml",
+      "skippable": false
+    },
+    {
+      "name": "RedundantCompilerOverride",
+      "identifier": "RC-005",
+      "category": "RC",
+      "kind": "hint",
+      "added_in": "2026.12",
+      "deprecated_in": "",
+      "documentation": "The recipe sets a compiler (and possibly its version) to what\nconda-forge's global pinning already provides. Such overrides are\nredundant, and keep the feedstock on that compiler when the global\npinning moves on. Remove them, and only override the compiler (name and\nversion together) when the package needs a different one.\n\nhttps://github.com/conda-forge/conda-smithy/issues/2778",
+      "message": "`${key}` is overridden to `${value}` on ${subdirs} in ${recipe_config_file}, which is already the default in conda-forge's global pinning. Please remove the override.",
+      "examples": [
+        "`c_compiler` is overridden to `vs` on win-64, win-arm64 in conda_build_config.yaml, which is already the default in conda-forge's global pinning. Please remove the override."
+      ],
+      "path": "recipe/(conda_build_config|variants).yaml",
+      "skippable": false
+    },
+    {
+      "name": "VersionInCompilerName",
+      "identifier": "RC-006",
+      "category": "RC",
+      "kind": "lint",
+      "added_in": "2026.12",
+      "deprecated_in": "",
+      "documentation": "Visual Studio compilers are now selected with the `vs` compiler and the\nyear as the compiler version. Names with the year in them, like `vs2019`,\nrefer to the old `vs2019_win-64` packages, whose versions are `19.x`.\nCombined with a year as the version, whether from conda-forge's global\npinning (`2022`) or set in the recipe, this results in specs like\n`vs2019_win-64 2022` or `vs2019_win-64 2019`, which cannot be solved.\n\nUse `vs` and set the version instead:\n\n```yaml\nc_compiler:          # [win]\n  - vs               # [win]\nc_compiler_version:  # [win]\n  - 2019             # [win]\n```\n\nIf the year is the one in conda-forge's global pinning, remove both\noverrides instead.\n\nhttps://github.com/conda-forge/conda-smithy/issues/2778",
+      "message": "`${key}` is overridden to `${value}` on ${subdirs} in ${recipe_config_file}, but Visual Studio versions are no longer part of the compiler name. Please use `vs` and set `${key}_version` to `${year}` instead, or remove both if that is the global default (`${default_version}`).",
+      "examples": [
+        "`c_compiler` is overridden to `vs2019` on win-64, win-arm64 in conda_build_config.yaml, but Visual Studio versions are no longer part of the compiler name. Please use `vs` and set `c_compiler_version` to `2019` instead, or remove both if that is the global default (`2022`)."
+      ],
+      "path": "recipe/(conda_build_config|variants).yaml",
+      "skippable": false
     }
   ]
 }

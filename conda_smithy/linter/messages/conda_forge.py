@@ -26,6 +26,7 @@ class MaintainerMissing(LinterMessage):
 
     kind = "lint"
     identifier = "CF-001"
+    added_in = "<3.56"
     message = 'Recipe maintainer ${team_or}"${maintainer}" does not exist'
     maintainer: str
     path: str = "recipe/(meta|recipe).yaml"
@@ -55,9 +56,11 @@ class PackageToAvoid(LinterMessage):
 
     kind = "hint"
     identifier = "CF-002"
+    added_in = "<3.56"
     message = "${package_hint}"
     package_hint: str
     path: str = "recipe/(meta|recipe).yaml"
+    skippable = True
 
 
 @dataclass(kw_only=True)
@@ -72,6 +75,7 @@ class NoVariantConfigs(LinterMessage):
 
     kind = "lint"
     identifier = "CF-003"
+    added_in = "<3.56"
     message = (
         "The feedstock has no `.ci_support` files and thus will not build any packages."
     )
@@ -86,6 +90,7 @@ class NoEmptyVariantsFile(LinterMessage):
 
     kind = "lint"
     identifier = "CF-004"
+    added_in = "<3.56"
     message = "The recipe should not have an empty `conda_build_config.yaml` file."
     path: str = "recipe/conda_build_config.yaml"
 
@@ -105,6 +110,7 @@ class NoCustomGhaWorkflows(LinterMessage):
 
     kind = "lint"
     identifier = "CF-005"
+    added_in = "<3.56"
     message = (
         "conda-forge feedstocks cannot have custom Github Actions workflows. "
         "See https://github.com/conda-forge/conda-forge.github.io/issues/2750 "
@@ -133,6 +139,7 @@ class PinnedDependencyOverridden(LinterMessage):
     output: str
     bad_specs: dict[str, list[str]]
     path: str = "recipe/(meta|recipe).yaml"
+    skippable = True
 
     def _render_attributes(self):
         bad_specs_list = []

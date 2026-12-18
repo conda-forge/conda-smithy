@@ -16,6 +16,7 @@ from conda_smithy.linter import conda_recipe_v1_linter
 from conda_smithy.linter import messages as msg
 from conda_smithy.linter.messages.base import LinterMessage
 from conda_smithy.linter.utils import (
+    LEGACY_LINT_MAPPING,
     VALID_PYTHON_BUILD_BACKENDS,
     _get_all_test_requirements,
     _wrap_hint,
@@ -314,6 +315,7 @@ def _hint_noarch_python_use_python_min_inner(
                 else:
                     report_section_name = f"`{section_name}`"
                     report_entry = "`python`"
+                    report_syntax = f"`{report_syntax}`"
             else:
                 test_syntax = syntax.replace("{{ python_min }}", "9999")
                 report_section_name = f"`{section_name}`"
@@ -362,6 +364,11 @@ def _hint_noarch_python_use_python_min(
                 output_host_reqs = None
                 output_run_reqs = requirements
 
+            if recipe_version == 1:
+                output_name = output.get("package", {}).get("name")
+            else:
+                output_name = output.get("name")
+
             recommendations.extend(
                 _hint_noarch_python_use_python_min_inner(
                     output_host_reqs or [],
@@ -369,7 +376,7 @@ def _hint_noarch_python_use_python_min(
                     _get_all_test_requirements(output, [], recipe_version),
                     output.get("build", {}).get("noarch"),
                     recipe_version,
-                    output.get("package", {}).get("name", f"<output {output_num}"),
+                    output_name or f"<output {output_num}>",
                 )
             )
     else:
@@ -916,6 +923,18 @@ def _hint_deprecated_environment_variables(
             yield msg.cf.DeprecatedEnvironmentVariable(
                 variable=f"azure.settings_{platform}.variables.{deprecated_variable}",
                 replacement=deprecated_variables[deprecated_variable],
+            )
+
+
+def _hint_legacy_linter_skips(
+    feedstock_config,
+) -> Generator[LinterMessage]:
+    lints_to_skip = feedstock_config.get("linter", {}).get("skip", [])
+    for x in lints_to_skip:
+        replacements = LEGACY_LINT_MAPPING.get(x)
+        if replacements is not None:
+            yield msg.fc.LegacyLinterSkip(
+                legacy_value=x, replacement=list(replacements)
             )
 
 
