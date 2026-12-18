@@ -4974,6 +4974,31 @@ def test_lint_recipe_v1_python_min_in_python_version(text):
                 """),
             False,
         ),
+        # undeclared latest variable from pinning -> no hint
+        (
+            textwrap.dedent("""
+                package:
+                  name: mypackage
+
+                build:
+                  noarch: python
+
+                requirements:
+                  host:
+                    - python ${{ python_min }}.*
+                  run:
+                    - python >=${{ python_min }}
+
+                tests:
+                  - python:
+                      imports:
+                        - mypackage
+                      python_version:
+                        - ${{ python_min }}.*
+                        - ${{ python_check_max }}.*
+                """),
+            False,
+        ),
         # linter cheating variables -> hint
         (
             textwrap.dedent("""

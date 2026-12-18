@@ -1517,7 +1517,10 @@ class NoarchPythonTestLatest(LinterMessage, _RecipeYamlMessage):
         "  - python:\n"
         "      python_version:\n"
         "        - ${{ python_min }}.*\n"
+        "        # check any solveable python; usually latest...\n"
         '        - "*"\n'
+        "        # ... or the latest closed python migration\n"
+        "        # - ${{ python_check_max }}.*\n"
         "```"
     )
     skippable = True
@@ -1545,7 +1548,10 @@ class PythonVersionIndependentTestLatest(LinterMessage, _RecipeYamlMessage):
         "  - python:\n"
         "      python_version:\n"
         "        - ${{ python_min }}.*\n"
+        "        # check any solveable python; usually latest...\n"
         '        - "*"\n'
+        "        # ... or the latest closed python migration\n"
+        "        # - ${{ python_check_max }}.*\n"
         "```"
     )
     skippable = True

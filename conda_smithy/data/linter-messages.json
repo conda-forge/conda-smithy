@@ -1086,7 +1086,7 @@
       "added_in": "2026.8",
       "deprecated_in": "",
       "documentation": "`noarch: python` packages install on every Python version at or above\n`python_min`, so some test should cover both ends of that range.",
-      "message": "`noarch: python` packages install on every Python version at or above `python_min`, but at least one `python` test only runs against a single `python_version`. Consider testing against both the minimum and a latest supported Python:\n\n```yaml\ntests:\n  - python:\n      python_version:\n        - ${{ python_min }}.*\n        - \"*\"\n```",
+      "message": "`noarch: python` packages install on every Python version at or above `python_min`, but at least one `python` test only runs against a single `python_version`. Consider testing against both the minimum and a latest supported Python:\n\n```yaml\ntests:\n  - python:\n      python_version:\n        - ${{ python_min }}.*\n        # check any solveable python; usually latest...\n        - \"*\"\n        # ... or the latest closed python migration\n        # - ${{ python_check_max }}.*\n```",
       "examples": [],
       "path": "recipe/recipe.yaml",
       "skippable": true
@@ -1099,7 +1099,7 @@
       "added_in": "2026.8",
       "deprecated_in": "",
       "documentation": "Python version-independent packages (e.g. `abi3`) are built once against\n`python_min` but should install on every Python version at or above it, so\ntests should cover both ends of that range.",
-      "message": "This package is Python version-independent (e.g. `abi3`): it is built once but installs on every Python version at or above `python_min`, yet a `python` test only runs against a single `python_version`. Consider testing against both the minimum and a latest supported Python:\n\n```yaml\ntests:\n  - python:\n      python_version:\n        - ${{ python_min }}.*\n        - \"*\"\n```",
+      "message": "This package is Python version-independent (e.g. `abi3`): it is built once but installs on every Python version at or above `python_min`, yet a `python` test only runs against a single `python_version`. Consider testing against both the minimum and a latest supported Python:\n\n```yaml\ntests:\n  - python:\n      python_version:\n        - ${{ python_min }}.*\n        # check any solveable python; usually latest...\n        - \"*\"\n        # ... or the latest closed python migration\n        # - ${{ python_check_max }}.*\n```",
       "examples": [],
       "path": "recipe/recipe.yaml",
       "skippable": true
