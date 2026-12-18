@@ -1556,6 +1556,13 @@ def _get_platforms_of_provider(provider, forge_config):
 
 
 def _render_template_files(forge_config, jinja_env, template_files, forge_dir):
+    # rattler-build only accepts strict and disabled. Allow lower-priority
+    # channels for flexible solves without changing conda-build's configuration.
+    rattler_priority_mapping = {"flexible": "disabled"}
+    priority = forge_config.get("channel_priority")
+    rattler_channel_priority = rattler_priority_mapping.get(priority, priority)
+    forge_config["rattler_channel_priority"] = rattler_channel_priority
+
     for template_file in template_files:
         template = jinja_env.get_template(os.path.basename(template_file) + ".tmpl")
         target_fname = os.path.join(forge_dir, template_file)
