@@ -1056,9 +1056,6 @@
     },
     "Lints": {
       "enum": [
-        "PackageToAvoid",
-        "PinnedDependencyOverridden",
-        "OsVersionLower",
         "Abi3CrossPythonRunExports",
         "Abi3MissingAbi3Audit",
         "CompiledWheelsNotAllowed",
@@ -1068,6 +1065,9 @@
         "NoarchSelectorsV1",
         "NotParsableHint",
         "NotParsableLint",
+        "OsVersionLower",
+        "PackageToAvoid",
+        "PinnedDependencyOverridden",
         "PureWheelsNotAllowed",
         "PureWheelsNotAllowedNoarch",
         "PythonBuildBackendHost",

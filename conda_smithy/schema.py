@@ -67,7 +67,7 @@ Lints = StrEnum(
     "Lints",
     [
         (msg.__name__.upper(), msg.__name__)
-        for msg in _collect_messages()
+        for msg in sorted(_collect_messages(), key=lambda msg: msg.__name__)
         if msg.skippable
     ],
 )
