@@ -234,8 +234,8 @@ CONDA_SUBDIR="${BUILD_PLATFORM}" {{ BUILD_CMD }} \
     --target-platform "${HOST_PLATFORM}" \
     --extra-meta flow_run_id="${flow_run_id:-}" \
     --extra-meta remote_url="${remote_url:-}" \
-    {%- if channel_priority %}
-    --channel-priority {{ channel_priority }} \
+    {%- if rattler_channel_priority %}
+    --channel-priority {{ rattler_channel_priority }} \
     {%- endif %}
     --extra-meta sha="${sha:-}"
 

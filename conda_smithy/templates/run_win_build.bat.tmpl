@@ -260,6 +260,9 @@ echo Building recipe
     --recipe "%RECIPE_ROOT%" ^
     -m %CONFIG_FILE% ^
     %EXTRA_CB_OPTIONS% ^
+    {%- if rattler_channel_priority %}
+    --channel-priority {{ rattler_channel_priority }} ^
+    {%- endif %}
     --target-platform %CF_HOST_PLATFORM%
 
 {%- endif %}
