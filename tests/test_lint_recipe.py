@@ -2267,9 +2267,9 @@ source:
                 fh.write(meta_yaml)
 
             lints = linter.main(recipe_dir)
-            assert any("checksum of an empty file" in lint for lint in lints), (
-                f"Expected the empty-file-hash lint, got: {lints}"
-            )
+            assert any(
+                "checksum of an empty file" in lint for lint in lints
+            ), f"Expected the empty-file-hash lint, got: {lints}"
 
             with open(os.path.join(recipe_dir, "conda-forge.yml"), "w") as fh:
                 fh.write(
@@ -2279,9 +2279,9 @@ source:
                 )
 
             lints = linter.main(recipe_dir)
-            assert not any("checksum of an empty file" in lint for lint in lints), (
-                f"Lint should have been skipped, got: {lints}"
-            )
+            assert not any(
+                "checksum of an empty file" in lint for lint in lints
+            ), f"Lint should have been skipped, got: {lints}"
 
     def test_redundant_license(self):
         meta = {
