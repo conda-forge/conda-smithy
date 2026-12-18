@@ -1033,6 +1033,7 @@
       "enum": [
         "lint_check_usage_of_whls",
         "lint_noarch_selectors",
+        "lint_rattler_build_render",
         "lint_stdlib",
         "hint_os_version",
         "hint_pip_no_build_backend",

@@ -64,6 +64,7 @@ class CIservices(StrEnum):
 class Lints(StrEnum):
     LINT_CHECK_USAGE_OF_WHLS = "lint_check_usage_of_whls"
     LINT_NOARCH_SELECTORS = "lint_noarch_selectors"
+    LINT_RATTLER_BUILD_RENDER = "lint_rattler_build_render"
     LINT_STDLIB = "lint_stdlib"
     HINT_OS_VERSION = "hint_os_version"
     HINT_PIP_NO_BUILD_BACKEND = "hint_pip_no_build_backend"

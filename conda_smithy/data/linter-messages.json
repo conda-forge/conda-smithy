@@ -1058,6 +1058,30 @@
       "path": "recipe/recipe.yaml"
     },
     {
+      "name": "RattlerBuildUnknownField",
+      "identifier": "R1-010",
+      "category": "R1",
+      "kind": "lint",
+      "added_in": "2026.12",
+      "deprecated_in": "",
+      "documentation": "`rattler-build` rejected this recipe because of a field it does not\nrecognize, such as a misspelled key.\n\nconda-smithy's own checks only validate the specific fields each lint\ninspects. Therefore, a typo in a field could go unreported.\nTo catch this, the recipe is rendered with `rattler-build build\n--render-only`; this message is reported when that rendering fails\nspecifically because of an unrecognized field.",
+      "message": "`rattler-build` failed to parse this recipe:\n\n${detail}",
+      "examples": [],
+      "path": "recipe/recipe.yaml"
+    },
+    {
+      "name": "RattlerBuildNotFound",
+      "identifier": "R1-011",
+      "category": "R1",
+      "kind": "hint",
+      "added_in": "2026.12",
+      "deprecated_in": "",
+      "documentation": "`rattler-build` was not found, so this recipe could not be rendered to\ncheck for fields it would reject, such as a misspelled key (see [`R1-010`](#r1-010)).",
+      "message": "`rattler-build` was not found, so this recipe could not be rendered to check for fields it would reject (e.g. a typo'd key). Install `rattler-build` for this extra check.",
+      "examples": [],
+      "path": "recipe/recipe.yaml"
+    },
+    {
       "name": "MacosDeploymentTargetRename",
       "identifier": "RC-000",
       "category": "RC",

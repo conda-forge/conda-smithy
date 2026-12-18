@@ -466,6 +466,13 @@ def lint_recipe(
     # 32: floats should be quoted
     yield from _lint_floats_quoted(meta, recipe_version=recipe_version)
 
+    # 33: v1 recipes must render cleanly with rattler-build; this catches
+    # fields which the checks above miss out on, e.g. a misspelled key (gh-2445)
+    if recipe_version == 1 and "lint_rattler_build_render" not in lints_to_skip:
+        yield from conda_recipe_v1_linter._lint_recipe_renders_with_rattler_build(
+            recipe_dir,
+        )
+
     # hints
     # 1: suggest pip
     yield from _hint_pip_usage(
