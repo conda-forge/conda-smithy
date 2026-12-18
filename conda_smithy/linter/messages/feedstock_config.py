@@ -28,6 +28,7 @@ class NoDuplicateKeys(LinterMessage, _CondaForgeYmlMessage):
 
     kind = "lint"
     identifier = "FC-001"
+    added_in = "<3.56"
     message = "The ``conda-forge.yml`` file is not allowed to have duplicate keys."
 
 
@@ -42,6 +43,7 @@ class OsVersionLower(LinterMessage, _CondaForgeYmlMessage):
 
     kind = "hint"
     identifier = "FC-002"
+    added_in = "<3.56"
     message = (
         "The feedstock is lowering the image versions for one or more platforms: ${platforms} "
         "(the default is ${default}). Unless you are in the very rare case of repackaging binary "
@@ -59,10 +61,10 @@ class LegacyLinterSkip(LinterMessage, _CondaForgeYmlMessage):
 
     kind = "hint"
     identifier = "FC-003"
+    added_in = "2026.12"
     message = (
         "The `linter.skip` list includes a legacy value: ${legacy_value}. "
         "Replace it with: ${replacement}."
     )
     legacy_value: str
     replacement: list[str]
-    added_in = "2026.12"

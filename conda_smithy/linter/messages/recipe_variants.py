@@ -34,6 +34,7 @@ class MacosDeploymentTargetRename(LinterMessage, _ConfigFileMessage):
 
     kind = "lint"
     identifier = "RC-000"
+    added_in = "<3.56"
     message = (
         "The `MACOSX_DEPLOYMENT_TARGET` key in ${recipe_config_file} needs to be "
         "removed or replaced by `c_stdlib_version`, appropriately restricted to macOS."
@@ -49,6 +50,7 @@ class MacosStdlibBelowPinning(LinterMessage, _ConfigFileMessage):
 
     kind = "lint"
     identifier = "RC-001"
+    added_in = "<3.56"
     message = (
         "You are setting `c_stdlib_version` on macOS below the current global "
         "baseline in conda-forge (${baseline})."
@@ -64,6 +66,7 @@ class MacosSdkBelowStdlib(LinterMessage, _ConfigFileMessage):
 
     kind = "lint"
     identifier = "RC-002"
+    added_in = "<3.56"
     message = (
         "You are setting `MACOSX_SDK_VERSION` below `c_stdlib_version`, "
         "in conda_build_config.yaml which is not possible! Please ensure "
@@ -85,6 +88,7 @@ class MoreThanOneConfigFile(LinterMessage, _ConfigFileMessage):
 
     kind = "lint"
     identifier = "RC-003"
+    added_in = "<3.56"
     message = (
         "Found two recipe configuration files, but you may only use one! "
         "You may use `conda_build_config.yaml` for both v0 and v1 recipes, "
