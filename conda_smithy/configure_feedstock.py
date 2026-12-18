@@ -151,7 +151,7 @@ DEFAULT_PROVIDERS = {
     "linux_riscv64": "github_actions",
     "linux_s390x": "github_actions",  # emulated
     "osx_64": "azure",
-    "osx_arm64": "azure",
+    "osx_arm64": "github_actions",
     "win_64": "github_actions",
     "win_arm64": "github_actions",
 }
@@ -161,7 +161,7 @@ NATIVE_CI_PROVIDER = {
     "linux_aarch64": "github_actions",
     "linux_riscv64": "github_actions",
     "osx_64": "azure",
-    "osx_arm64": "azure",
+    "osx_arm64": "github_actions",
     "win_64": "github_actions",
     "win_arm64": "github_actions",
 }
