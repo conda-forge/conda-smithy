@@ -21,7 +21,7 @@ import pytest
 import conda_smithy.lint_recipe as linter
 from conda_smithy.linter import hints
 from conda_smithy.linter import messages as msg
-from conda_smithy.linter.conda_recipe_v1_linter import lint_recipe_tests
+from conda_smithy.linter.conda_recipe_v1_linter import _lint_recipe_tests
 from conda_smithy.linter.messages.base import LinterMessage
 from conda_smithy.linter.utils import (
     CONDA_BUILD_TOOL,
@@ -2490,14 +2490,6 @@ class TestCliRecipeLint(unittest.TestCase):
             linter.main(recipe_dir)
 
     def test_jinja_variable_def(self):
-        expected_message = (
-            "Jinja2 variable definitions are suggested to "
-            "take a ``{%<one space>set<one space>"
-            "<variable name><one space>=<one space>"
-            "<expression><one space>%}`` form. See lines "
-            f"{[2]}"
-        )
-
         with tmp_directory() as recipe_dir:
 
             def assert_jinja(jinja_var, is_good=True):
@@ -2506,19 +2498,11 @@ class TestCliRecipeLint(unittest.TestCase):
                              {{% set name = "conda-smithy" %}}
                              {jinja_var}
                              """)
-                lints, hints = linter.lintify_meta_yaml({}, recipe_dir)
+                lints = linter.lint_recipe({}, recipe_dir)
                 if is_good:
-                    message = (
-                        "Found lints when there shouldn't have been a "
-                        f"lint for '{jinja_var}'."
-                    )
+                    assert_no_lint(lints, msg.r.JinjaDefinitions)
                 else:
-                    message = f"Expecting lints for '{jinja_var}', but didn't get any."
-                self.assertEqual(
-                    not is_good,
-                    any(lint.startswith(expected_message) for lint in lints),
-                    message,
-                )
+                    assert_lint(lints, msg.r.JinjaDefinitions, lines=[2])
 
             assert_jinja('{% set version = "0.27.3" %}')
             assert_jinja('{% set version="0.27.3" %}', is_good=False)
@@ -2960,17 +2944,16 @@ def test_v1_lint_recipe_tests_skips_staging_outputs():
             "tests": [{"script": ["test -f $PREFIX/lib/libfoo.so"]}],
         },
     ]
-    lints: list[str] = []
-    hints: list[str] = []
-    lint_recipe_tests(
-        recipe_dir=None,
-        test_section=[],
-        outputs_section=outputs,
-        lints=lints,
-        hints=hints,
+    assert (
+        list(
+            _lint_recipe_tests(
+                recipe_dir=None,
+                test_section=[],
+                outputs_section=outputs,
+            )
+        )
+        == []
     )
-    assert lints == []
-    assert hints == []
 
 
 def test_v1_lint_recipe_tests_still_flags_missing_tests_on_package_outputs():
@@ -2979,17 +2962,13 @@ def test_v1_lint_recipe_tests_still_flags_missing_tests_on_package_outputs():
         {"package": {"name": "libfoo"}},
         {"package": {"name": "libfoo-dev"}, "tests": [{"script": ["true"]}]},
     ]
-    lints: list[str] = []
-    hints: list[str] = []
-    lint_recipe_tests(
-        recipe_dir=None,
-        test_section=[],
-        outputs_section=outputs,
-        lints=lints,
-        hints=hints,
-    )
-    assert len(hints) == 1
-    assert "'libfoo'" in str(hints[0])
+    assert list(
+        _lint_recipe_tests(
+            recipe_dir=None,
+            test_section=[],
+            outputs_section=outputs,
+        )
+    ) == [msg.r.RecommendedTests(output="libfoo")]
 
 
 def test_v1_package_name_version():
@@ -3031,9 +3010,7 @@ def test_v1_package_name_version():
                     run:
                       - python
                 """),
-            [
-                "No valid build backend found for Python recipe for package `python-output`"
-            ],
+            [msg.r.PythonBuildBackendHost(package_name="python-output")],
         ),
         (
             textwrap.dedent("""
@@ -3048,9 +3025,7 @@ def test_v1_package_name_version():
                     run:
                       - python
                 """),
-            [
-                "No valid build backend found for Python recipe for package `python-output`"
-            ],
+            [msg.r.PythonBuildBackendHost(package_name="python-output")],
         ),
         (
             textwrap.dedent("""
@@ -3063,9 +3038,7 @@ def test_v1_package_name_version():
                     run:
                       - python
                 """),
-            [
-                "No valid build backend found for Python recipe for package `python-output`"
-            ],
+            [msg.r.PythonBuildBackendHost(package_name="python-output")],
         ),
         (
             textwrap.dedent("""
@@ -3095,9 +3068,7 @@ def test_v1_package_name_version():
                     run:
                       - python
                 """),
-            [
-                "No valid build backend found for Python recipe for package `python-output2`"
-            ],
+            [msg.r.PythonBuildBackendHost(package_name="python-output2")],
         ),
         (
             textwrap.dedent("""
@@ -3115,8 +3086,8 @@ def test_v1_package_name_version():
                       - python
                 """),
             [
-                "No valid build backend found for Python recipe for package `python-output2`",
-                "No valid build backend found for Python recipe for package `python-output`",
+                msg.r.PythonBuildBackendHost(package_name="python-output"),
+                msg.r.PythonBuildBackendHost(package_name="python-output2"),
             ],
         ),
         (
@@ -3166,7 +3137,7 @@ def test_v1_package_name_version():
                   run:
                     - python
                 """),
-            ["No valid build backend found for Python recipe for package `python`"],
+            [msg.r.PythonBuildBackendHost(package_name="python")],
         ),
         (
             textwrap.dedent("""
@@ -3181,7 +3152,7 @@ def test_v1_package_name_version():
                   run:
                     - python
                 """),
-            ["No valid build backend found for Python recipe for package `python`"],
+            [msg.r.PythonBuildBackendHost(package_name="python")],
         ),
         (
             textwrap.dedent("""
@@ -3224,20 +3195,20 @@ def test_v1_package_name_version():
                   run:
                     - python
                 """),
-            ["No valid build backend found for Python recipe for package `python`"],
+            [msg.r.PythonBuildBackendHost(package_name="python")],
         ),
     ],
 )
 @pytest.mark.parametrize("skip", [False, True])
 def test_hint_pip_no_build_backend(
-    meta_str,
-    expected_hints,
-    backend,
-    outputs_to_add,
-    outputs_expected_hints,
-    remove_top_level,
-    skip,
-    tmp_path,
+    meta_str: str,
+    expected_hints: list[LinterMessage],
+    backend: str,
+    outputs_to_add: str,
+    outputs_expected_hints: list[LinterMessage],
+    remove_top_level: bool,
+    skip: bool,
+    tmp_path: Path,
 ):
     if skip:
         with open(tmp_path / "conda-forge.yml", "w") as fh:
@@ -3265,32 +3236,50 @@ linter:
     else:
         total_expected_hints = _expected_hints + outputs_expected_hints
 
-    lints = []
-    hints = []
-    linter.run_conda_forge_specific(
-        meta,
-        str(tmp_path),
-        lints,
-        hints,
-        recipe_version=0,
+    lints = [
+        x
+        for x in linter._run_conda_forge_specific(
+            meta,
+            str(tmp_path),
+            recipe_version=0,
+        )
+        if isinstance(x, msg.r.PythonBuildBackendHost)
+    ]
+    assert lints == total_expected_hints
+
+
+def _r0(section: str, output: str | None = None) -> tuple[str, str, str, str]:
+    """A helper for PythonMinPin recommendations, v0 recipe"""
+
+    ver_prefix = ">=" if section == "run" else ""
+    return (
+        f"`{section}`",
+        "the recipe" if output is None else f"`{output}` output",
+        f"`python { ver_prefix }{{{{ python_min }}}}`",
+        "`python`",
     )
 
-    # make sure we have the expected hints
-    for expected_hint in total_expected_hints:
-        assert any(hint.startswith(expected_hint) for hint in hints), hints
 
-    # in this case we should not hint at all
-    if not total_expected_hints:
-        assert all(
-            "No valid build backend found for Python recipe for package" not in hint
-            for hint in hints
-        ), hints
+def _r1(section: str, output: str | None = None) -> tuple[str, str, str, str]:
+    """A helper for PythonMinPin recommendations, v1 recipe"""
 
-    # it is not a lint
-    assert all(
-        "No valid build backend found for Python recipe for package" not in lint
-        for lint in lints
-    ), lints
+    ver_prefix = ">=" if section == "run" else ""
+    ver_suffix = "" if section == "run" else ".*"
+    old_str = "`python`"
+    new_str = f"`python { ver_prefix }${{{{ python_min }}}}{ ver_suffix }`"
+    if section == "tests":
+        section_str = "`tests[].python.python_version` or `tests[].requirements.run`"
+        old_str = f"`python_version` or {old_str}"
+        new_str = f"`python_version: ${{{{ python_min }}}}.*` or {new_str}"
+    else:
+        section_str = f"`{section}`"
+
+    return (
+        section_str,
+        "the recipe" if output is None else f"`{output}` output",
+        new_str,
+        old_str,
+    )
 
 
 @pytest.mark.parametrize(
@@ -3320,8 +3309,13 @@ linter:
                     - python
                 """),
             [
-                "python {{ python_min }}",
-                "python >={{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("host"),
+                        _r0("run"),
+                        _r0("test.requires"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3337,8 +3331,13 @@ linter:
                     - python
                 """),
             [
-                "python {{ python_min }}",
-                "python >={{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("host"),
+                        _r0("run"),
+                        _r0("test.requires"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3354,8 +3353,13 @@ linter:
                     - python
                 """),
             [
-                "python {{ python_min }}",
-                "python >={{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("host"),
+                        _r0("run"),
+                        _r0("test.requires"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3371,7 +3375,12 @@ linter:
                     - python >={{ python_min }}
                 """),
             [
-                "python {{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("host"),
+                        _r0("test.requires"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3389,7 +3398,11 @@ linter:
                     - python >={{ python_min }}
                 """),
             [
-                "python {{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("test.requires"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3407,7 +3420,11 @@ linter:
                     - python >={{ python_min }}
                 """),
             [
-                "python {{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("test.requires"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3425,7 +3442,11 @@ linter:
                     - python >={{ python_min }}
                 """),
             [
-                "python {{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("test.requires"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3466,7 +3487,13 @@ linter:
                   requires:
                     - python {{ python_min }}
                 """),
-            ["python >={{ python_min }}"],
+            [
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("run"),
+                    ]
+                ),
+            ],
         ),
         (
             textwrap.dedent("""
@@ -3486,7 +3513,13 @@ linter:
                   requires:
                     - python ={{ python_min }}
                 """),
-            ["python >={{ python_min }}"],
+            [
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("run"),
+                    ]
+                ),
+            ],
         ),
         (
             textwrap.dedent("""
@@ -3506,7 +3539,13 @@ linter:
                   requires:
                     - python =={{ python_min }}
                 """),
-            ["python >={{ python_min }}"],
+            [
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("run"),
+                    ]
+                ),
+            ],
         ),
         (
             textwrap.dedent("""
@@ -3594,7 +3633,13 @@ linter:
                       requires:
                         - python {{ python_min }}
                 """),
-            ["python >={{ python_min }}"],
+            [
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("run", output="python-foo"),
+                    ]
+                ),
+            ],
         ),
         (
             textwrap.dedent("""
@@ -3626,7 +3671,15 @@ linter:
                       requires:
                         - python
                 """),
-            ["python {{ python_min }}"],
+            [
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("host", output="python-bar"),
+                        _r0("run", output="python-bar"),
+                        _r0("test.requires", output="python-bar"),
+                    ]
+                ),
+            ],
         ),
         (
             textwrap.dedent("""
@@ -3665,12 +3718,13 @@ linter:
 )
 @pytest.mark.parametrize("skip", [False, True])
 def test_hint_noarch_python_use_python_min(
-    meta_str,
-    expected_hints,
-    skip,
-    tmp_path,
+    meta_str: str,
+    expected_hints: list[LinterMessage],
+    skip: bool,
+    tmp_path: Path,
 ):
     if skip:
+        expected_hints = []
         with open(tmp_path / "conda-forge.yml", "w") as fh:
             fh.write("""
 linter:
@@ -3679,22 +3733,16 @@ linter:
 """)
 
     meta = get_yaml().load(render_meta_yaml(meta_str))
-    lints = []
-    hints = []
-    linter.run_conda_forge_specific(
-        meta,
-        str(tmp_path),
-        lints,
-        hints,
-        recipe_version=0,
-    )
-
-    # make sure we have the expected hints
-    if expected_hints and not skip:
-        for expected_hint in expected_hints:
-            assert any(expected_hint in hint for hint in hints), hints
-    else:
-        assert all("python_min" not in hint for hint in hints)
+    lints = [
+        x
+        for x in linter._run_conda_forge_specific(
+            meta,
+            str(tmp_path),
+            recipe_version=0,
+        )
+        if isinstance(x, msg.r.PythonMinPin)
+    ]
+    assert lints == expected_hints
 
 
 @pytest.mark.parametrize(
@@ -3724,8 +3772,13 @@ linter:
                     - python
                 """),
             [
-                "python ${{ python_min }}.*",
-                "python >=${{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r1("host"),
+                        _r1("run"),
+                        _r1("tests"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3769,9 +3822,11 @@ linter:
                         - python
                 """),
             [
-                "tests[].python.python_version",
-                "tests[].requirements.run",
-                "python ${{ python_min }}.*",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r1("tests"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3793,9 +3848,11 @@ linter:
                       pip_check: false
                 """),
             [
-                "tests[].python.python_version",
-                "tests[].requirements.run",
-                "python ${{ python_min }}.*",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r1("tests"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3825,8 +3882,13 @@ linter:
                       then: python
                 """),
             [
-                "python ${{ python_min }}.*",
-                "python >=${{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r1("host"),
+                        _r1("run"),
+                        _r1("tests"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3993,8 +4055,12 @@ tests:
                             - python ${{ python_min }}.*
                 """),
             [
-                "python ${{ python_min }}",
-                "python >=${{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r1("host", output="python-foo"),
+                        _r1("run", output="python-bar"),
+                    ]
+                ),
             ],
         ),
         (
@@ -4040,26 +4106,20 @@ tests:
     ids=(f"recipe-{i}" for i in count(1)),
 )
 def test_hint_noarch_python_use_python_min_v1(
-    meta_str,
-    expected_hints,
+    meta_str: str,
+    expected_hints: list[LinterMessage],
 ):
     meta = get_yaml().load(meta_str)
-    lints = []
-    hints = []
-    linter.run_conda_forge_specific(
-        meta,
-        None,
-        lints,
-        hints,
-        recipe_version=1,
-    )
-
-    # make sure we have the expected hints
-    if expected_hints:
-        for expected_hint in expected_hints:
-            assert any(expected_hint in hint for hint in hints), hints
-    else:
-        assert all("python_min" not in hint for hint in hints)
+    lints = [
+        x
+        for x in linter._run_conda_forge_specific(
+            meta,
+            None,
+            recipe_version=1,
+        )
+        if isinstance(x, msg.r.PythonMinPin)
+    ]
+    assert lints == expected_hints
 
 
 def test_hint_noarch_python_from_main_v1():
@@ -6527,23 +6587,18 @@ def test_run_conda_forge_specific_routes_unverified_to_lints(monkeypatch):
     monkeypatch.setattr(linter, "_maintainer_exists", lambda m: None)
     monkeypatch.setattr(linter, "load_linter_toml_metadata", lambda: {})
     meta = {"extra": {"recipe-maintainers": ["chrisburr"]}}
-    lints, hints = [], []
-    linter.run_conda_forge_specific(meta, None, lints, hints)
-    assert not any("does not exist" in lint for lint in lints)
-    assert any(
-        'Could not verify that recipe maintainer "chrisburr" exists' in lint
-        for lint in lints
-    )
+    lints = list(linter._run_conda_forge_specific(meta, None))
+    assert_no_lint(lints, msg.cf.MaintainerMissing)
+    assert_lint(lints, msg.cf.InconclusiveMaintainerCheck, maintainer="chrisburr")
 
 
 def test_run_conda_forge_specific_routes_missing_to_lints(monkeypatch):
     monkeypatch.setattr(linter, "_maintainer_exists", lambda m: False)
     monkeypatch.setattr(linter, "load_linter_toml_metadata", lambda: {})
     meta = {"extra": {"recipe-maintainers": ["nope"]}}
-    lints, hints = [], []
-    linter.run_conda_forge_specific(meta, None, lints, hints)
-    assert any('Recipe maintainer "nope" does not exist' in lint for lint in lints)
-    assert not any("Could not verify" in hint for hint in hints)
+    lints = list(linter._run_conda_forge_specific(meta, None))
+    assert_lint(lints, msg.cf.MaintainerMissing, maintainer="nope")
+    assert_no_lint(lints, msg.cf.InconclusiveMaintainerCheck)
 
 
 def test_run_conda_forge_specific_missing_linter_hints_table(monkeypatch):
@@ -6552,12 +6607,7 @@ def test_run_conda_forge_specific_missing_linter_hints_table(monkeypatch):
         "package": {"name": "foo"},
         "requirements": {"run": ["python"]},
     }
-    lints, hints = [], []
-
-    linter.run_conda_forge_specific(meta, None, lints, hints)
-
-    assert lints == []
-    assert hints == []
+    assert list(linter._run_conda_forge_specific(meta, None)) == []
 
 
 def test_invalid_workflow_settings(tmp_path):
