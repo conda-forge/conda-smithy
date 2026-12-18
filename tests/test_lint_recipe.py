@@ -22,11 +22,14 @@ import conda_smithy.lint_recipe as linter
 from conda_smithy.linter import hints
 from conda_smithy.linter import messages as msg
 from conda_smithy.linter.conda_recipe_v1_linter import _lint_recipe_tests
+from conda_smithy.linter.messages import _collect_messages
 from conda_smithy.linter.messages.base import LinterMessage
 from conda_smithy.linter.utils import (
     CONDA_BUILD_TOOL,
+    LEGACY_LINT_MAPPING,
     RATTLER_BUILD_TOOL,
     VALID_PYTHON_BUILD_BACKENDS,
+    filter_lints,
 )
 from conda_smithy.utils import get_yaml, render_meta_yaml
 
@@ -3199,7 +3202,6 @@ def test_v1_package_name_version():
         ),
     ],
 )
-@pytest.mark.parametrize("skip", [False, True])
 def test_hint_pip_no_build_backend(
     meta_str: str,
     expected_hints: list[LinterMessage],
@@ -3207,17 +3209,8 @@ def test_hint_pip_no_build_backend(
     outputs_to_add: str,
     outputs_expected_hints: list[LinterMessage],
     remove_top_level: bool,
-    skip: bool,
     tmp_path: Path,
 ):
-    if skip:
-        with open(tmp_path / "conda-forge.yml", "w") as fh:
-            fh.write("""
-linter:
-  skip:
-    - hint_pip_no_build_backend
-""")
-
     meta = get_yaml().load(meta_str.replace("@@backend@@", backend))
     if remove_top_level:
         meta.pop("requirements", None)
@@ -3231,10 +3224,7 @@ linter:
             outputs_to_add.replace("@@backend@@", backend)
         )
 
-    if skip:
-        total_expected_hints = []
-    else:
-        total_expected_hints = _expected_hints + outputs_expected_hints
+    total_expected_hints = _expected_hints + outputs_expected_hints
 
     lints = [
         x
@@ -3716,22 +3706,11 @@ def _r1(section: str, output: str | None = None) -> tuple[str, str, str, str]:
         ),
     ],
 )
-@pytest.mark.parametrize("skip", [False, True])
 def test_hint_noarch_python_use_python_min(
     meta_str: str,
     expected_hints: list[LinterMessage],
-    skip: bool,
     tmp_path: Path,
 ):
-    if skip:
-        expected_hints = []
-        with open(tmp_path / "conda-forge.yml", "w") as fh:
-            fh.write("""
-linter:
-  skip:
-    - hint_python_min
-""")
-
     meta = get_yaml().load(render_meta_yaml(meta_str))
     lints = [
         x
@@ -6874,6 +6853,91 @@ def test_invalid_type_lint_message():
         str(section_invalid)
         == 'The "section-name" section was expected to be a dictionary, str or a list, but got a wrong.type.'
     )
+
+
+def test_filter_lints():
+    test_lints = [
+        msg.cf.NoCustomGhaWorkflows(),
+        msg.r.NoMaintainers(),
+        msg.r.RecommendedTests(output="foo"),
+        msg.r.RecommendedTests(output="bar"),
+    ]
+    assert list(filter_lints(iter(test_lints), [])) == test_lints
+    assert list(filter_lints(iter(test_lints), ["NoCustomGhaWorkflows"])) == test_lints
+    assert list(filter_lints(iter(test_lints), ["RecommendedTests"])) == test_lints[:-2]
+    assert (
+        list(filter_lints(iter(test_lints), ["NoMaintainers", "RecommendedTests"]))
+        == test_lints[:-3]
+    )
+
+
+def test_filter_legacy_lints():
+    test_lints = [
+        msg.r.CompiledWheelsNotAllowed(
+            urls=["https://example.com/foo-1.2.3-cp310-cp310-linux_x86_64.whl"]
+        ),
+        msg.r.PureWheelsNotAllowedNoarch(
+            urls=["https://example.com/foo-1.2.3-py3-none-any.whl"]
+        ),
+    ]
+    assert list(filter_lints(iter(test_lints), [])) == test_lints
+    assert (
+        list(filter_lints(iter(test_lints), ["CompiledWheelsNotAllowed"]))
+        == test_lints[1:]
+    )
+    assert list(filter_lints(iter(test_lints), ["lint_check_usage_of_whls"])) == []
+
+
+def test_check_legacy_lints_list():
+    all_messages = {msg.__name__: msg for msg in _collect_messages()}
+    unknown_messages = []
+    unskippable_messages = []
+
+    for lints in LEGACY_LINT_MAPPING.values():
+        for lint in lints:
+            if lint not in all_messages:
+                unknown_messages.append(lint)
+            elif not all_messages[lint].skippable:
+                unskippable_messages.append(lint)
+
+    assert unknown_messages == []
+    assert unskippable_messages == []
+
+
+def test_hint_legacy_linter_skips(tmp_path):
+    cfyml = tmp_path / "conda-forge.yml"
+    recipe_dir = tmp_path / "recipe"
+    recipe_dir.mkdir()
+    (recipe_dir / "meta.yaml").write_text("""
+        package:
+          name: foo
+        """)
+
+    cfyml.write_text(textwrap.dedent(r"""
+        linter:
+          skip:
+            - lint_noarch_selectors
+            - hint_pip_no_build_backend
+            - RattlerSpdir
+        """))
+
+    hints = [
+        x
+        for x in linter.lint_recipe({}, tmp_path)
+        if isinstance(x, msg.fc.LegacyLinterSkip)
+    ]
+    expected = [
+        msg.fc.LegacyLinterSkip(
+            legacy_value="lint_noarch_selectors",
+            replacement=["NoarchSelectorsV0", "NoarchSelectorsV1"],
+        ),
+        msg.fc.LegacyLinterSkip(
+            legacy_value="hint_pip_no_build_backend",
+            replacement=["PythonBuildBackendHost"],
+        ),
+    ]
+
+    assert hints == expected
 
 
 if __name__ == "__main__":
