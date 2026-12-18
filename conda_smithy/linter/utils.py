@@ -8,6 +8,7 @@ import re
 import time
 import tomllib
 from collections.abc import Generator, Iterable, Mapping, Sequence
+from enum import StrEnum
 from functools import lru_cache, wraps
 from glob import glob
 from typing import Any, Optional, Union
@@ -83,6 +84,52 @@ VALID_PYTHON_BUILD_BACKENDS = [
     "uv-build",
     "pbr",
 ]
+
+
+class LegacyLints(StrEnum):
+    LINT_CHECK_USAGE_OF_WHLS = "lint_check_usage_of_whls"
+    LINT_NOARCH_SELECTORS = "lint_noarch_selectors"
+    LINT_STDLIB = "lint_stdlib"
+    HINT_OS_VERSION = "hint_os_version"
+    HINT_PIP_NO_BUILD_BACKEND = "hint_pip_no_build_backend"
+    HINT_PYTHON_MIN = "hint_python_min"
+    HINT_NOARCH_PYTHON_TEST_LATEST = "hint_noarch_python_test_latest"
+    HINT_PYTHON_VERSION_INDEPENDENT_TEST_LATEST = (
+        "hint_python_version_independent_test_latest"
+    )
+    HINT_ABI3_CROSS_PYTHON_RUN_EXPORTS = "hint_abi3_cross_python_run_exports"
+    HINT_ABI3_MISSING_ABI3AUDIT = "hint_abi3_missing_abi3audit"
+    HINT_REDUNDANT_PYTHON_MIN = "hint_redundant_python_min"
+    HINT_RATTLER_BUILD_SP_DIR = "hint_rattler_build_sp_dir"
+
+
+LEGACY_LINT_MAPPING = {
+    LegacyLints.LINT_CHECK_USAGE_OF_WHLS: (
+        "CompiledWheelsNotAllowed",
+        "PureWheelsNotAllowedNoarch",
+        "PureWheelsNotAllowed",
+    ),
+    LegacyLints.LINT_NOARCH_SELECTORS: (
+        "NoarchSelectorsV0",
+        "NoarchSelectorsV1",
+    ),
+    LegacyLints.LINT_STDLIB: (
+        "StdlibJinja",
+        "StdlibSysroot",
+        "StdlibMacos",
+    ),
+    LegacyLints.HINT_OS_VERSION: ("OsVersionLower",),
+    LegacyLints.HINT_PIP_NO_BUILD_BACKEND: ("PythonBuildBackendHost",),
+    LegacyLints.HINT_PYTHON_MIN: ("PythonMinPin",),
+    LegacyLints.HINT_NOARCH_PYTHON_TEST_LATEST: ("NoarchPythonTestLatest",),
+    LegacyLints.HINT_PYTHON_VERSION_INDEPENDENT_TEST_LATEST: (
+        "PythonVersionIndependentTestLatest",
+    ),
+    LegacyLints.HINT_ABI3_CROSS_PYTHON_RUN_EXPORTS: ("Abi3CrossPythonRunExports",),
+    LegacyLints.HINT_ABI3_MISSING_ABI3AUDIT: ("Abi3MissingAbi3Audit",),
+    LegacyLints.HINT_REDUNDANT_PYTHON_MIN: ("RedundantPythonMin",),
+    LegacyLints.HINT_RATTLER_BUILD_SP_DIR: ("RattlerSpdir",),
+}
 
 
 # TODO: Remove structured_lints arg here and below, once we have proper schema check in place.
@@ -548,3 +595,24 @@ def _wrap_hint(func, *, args_after_hints: int = 0):
     return _wrap_lint(
         func, lints=False, hints=True, args_after_lints_hints=args_after_hints
     )
+
+
+def convert_legacy_lints(lints_to_skip: list[str]) -> Generator[str, None, None]:
+    """Replace legacy ``linter.skip`` values with new ones"""
+    for x in lints_to_skip:
+        replacements = LEGACY_LINT_MAPPING.get(x)
+        if replacements is not None:
+            yield msg.fc.LegacyLinterSkip(legacy_value=x, replacement=replacements)
+            yield from replacements
+        else:
+            yield x
+
+
+def filter_lints(
+    lints: Iterable[LinterMessage], lints_to_skip: list[str]
+) -> Generator[LinterMessage, None, None]:
+    """Remove ``LinterMessage`` classes listed in ``lints_to_skip``"""
+    lints_to_skip = list(convert_legacy_lints(lints_to_skip))
+    for x in lints:
+        if not x.skippable or x.__class__.__name__ not in lints_to_skip:
+            yield x

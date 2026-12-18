@@ -53,7 +53,7 @@ MICROMAMBA_TMPDIR=$(mktemp -d)
 MICROMAMBA_EXE=${MICROMAMBA_TMPDIR}/micromamba
 
 echo "Downloading micromamba ${MICROMAMBA_VERSION}"
-curl --fail --retry 5 --retry-delay 5 -L -o "${MICROMAMBA_EXE}" "${MICROMAMBA_URL}"
+curl --fail --retry 5 --retry-delay 5 --retry-all-errors -L -o "${MICROMAMBA_EXE}" "${MICROMAMBA_URL}"
 echo "${MICROMAMBA_SHA256} *${MICROMAMBA_EXE}" | shasum -a 256 -c
 chmod +x "${MICROMAMBA_EXE}"
 
@@ -79,7 +79,7 @@ PIXI_EXE="${PIXI_BIN_DIR}/pixi"
 
 echo "Downloading pixi ${PIXI_VERSION}"
 mkdir -p "${PIXI_BIN_DIR}"
-curl --fail --retry 5 --retry-delay 5 -L -o "${PIXI_EXE}" "${PIXI_URL}"
+curl --fail --retry 5 --retry-delay 5 --retry-all-errors -L -o "${PIXI_EXE}" "${PIXI_URL}"
 echo "${PIXI_SHA256} *${PIXI_EXE}" | shasum -a 256 -c
 chmod +x "${PIXI_EXE}"
 export PATH="${PIXI_BIN_DIR}:$PATH"
@@ -106,7 +106,7 @@ popd
 echo Downloading Miniforge
 MINIFORGE_URL="https://github.com/conda-forge/miniforge/releases/${MINIFORGE_VERSION}/download"
 MINIFORGE_FILE="Miniforge3-MacOSX-$(uname -m).sh"
-curl --fail --retry 5 --retry-delay 5 -L -O "${MINIFORGE_URL}/${MINIFORGE_FILE}"
+curl --fail --retry 5 --retry-delay 5 --retry-all-errors -L -O "${MINIFORGE_URL}/${MINIFORGE_FILE}"
 echo "${MINIFORGE_SHA256} *${MINIFORGE_FILE}" | shasum -a 256 -c
 
 echo Installing Miniforge
