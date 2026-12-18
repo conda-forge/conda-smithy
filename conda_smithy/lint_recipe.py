@@ -36,7 +36,6 @@ from conda_smithy.linter.hints import (
     _hint_dependency_pins,
     _hint_deprecated_environment_variables,
     _hint_legacy_pypi_url,
-    _hint_noarch_python_test_latest,
     _hint_noarch_python_use_python_min,
     _hint_os_version,
     _hint_pip_no_build_backend,
@@ -68,6 +67,7 @@ from conda_smithy.linter.lints import (
     _lint_no_comment_selectors,
     _lint_noarch,
     _lint_noarch_and_runtime_dependencies,
+    _lint_noarch_python_test_latest,
     _lint_non_noarch_builds,
     _lint_osx_pins,
     _lint_package_version,
@@ -871,9 +871,13 @@ def _run_conda_forge_specific(
             recipe_version,
         )
 
-    # 10b: noarch python recipes should test the minimum AND latest python
-    if "hint_noarch_python_test_latest" not in lints_to_skip and recipe_version == 1:
-        yield from _hint_noarch_python_test_latest(
+    # 10b: noarch python recipes must test the minimum AND latest python
+    # (was a hint until 2026.12; keep honoring the old skip name)
+    if (
+        "lint_noarch_python_test_latest" not in lints_to_skip
+        and "hint_noarch_python_test_latest" not in lints_to_skip
+    ):
+        yield from _lint_noarch_python_test_latest(
             test_section,
             requirements_section.get("run") or [],
             outputs_section,

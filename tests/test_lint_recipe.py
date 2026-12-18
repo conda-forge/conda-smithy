@@ -27,6 +27,7 @@ from conda_smithy.linter.utils import (
     CONDA_BUILD_TOOL,
     RATTLER_BUILD_TOOL,
     VALID_PYTHON_BUILD_BACKENDS,
+    split_lints_hints,
 )
 from conda_smithy.utils import get_yaml, render_meta_yaml
 
@@ -4577,9 +4578,9 @@ def test_lint_recipe_v1_python_min_in_python_version(text):
 
 
 @pytest.mark.parametrize(
-    "text,expected_hint",
+    "text,expected_lint",
     [
-        # scalar python_version only tests python_min -> hint
+        # scalar python_version only tests python_min -> lint
         (
             textwrap.dedent("""
                 package:
@@ -4602,7 +4603,7 @@ def test_lint_recipe_v1_python_min_in_python_version(text):
                 """),
             True,
         ),
-        # custom latest variable -> no hint
+        # custom latest variable -> no lint
         (
             textwrap.dedent("""
                 context:
@@ -4630,7 +4631,7 @@ def test_lint_recipe_v1_python_min_in_python_version(text):
                 """),
             False,
         ),
-        # linter cheating variables -> hint
+        # linter cheating variables -> lint
         (
             textwrap.dedent("""
                 package:
@@ -4655,7 +4656,7 @@ def test_lint_recipe_v1_python_min_in_python_version(text):
                 """),
             True,
         ),
-        # python_min AND latest -> no hint
+        # python_min AND latest -> no lint
         (
             textwrap.dedent("""
                 package:
@@ -4680,7 +4681,7 @@ def test_lint_recipe_v1_python_min_in_python_version(text):
                 """),
             False,
         ),
-        # upper-bounded python in run caps the test env -> no hint
+        # upper-bounded python in run caps the test env -> no lint
         (
             textwrap.dedent("""
                 package:
@@ -4703,7 +4704,7 @@ def test_lint_recipe_v1_python_min_in_python_version(text):
                 """),
             False,
         ),
-        # abi3-style conditional list including "*" -> no hint
+        # abi3-style conditional list including "*" -> no lint
         (
             textwrap.dedent("""
                 package:
@@ -4729,7 +4730,7 @@ def test_lint_recipe_v1_python_min_in_python_version(text):
                 """),
             False,
         ),
-        # not noarch -> no hint
+        # not noarch -> no lint
         (
             textwrap.dedent("""
                 package:
@@ -4747,7 +4748,7 @@ def test_lint_recipe_v1_python_min_in_python_version(text):
                 """),
             False,
         ),
-        # no python test at all -> no hint
+        # no python test at all -> no lint
         (
             textwrap.dedent("""
                 package:
@@ -4768,18 +4769,92 @@ def test_lint_recipe_v1_python_min_in_python_version(text):
                 """),
             False,
         ),
+        # every python test must cover latest, not just one of them -> lint
+        (
+            textwrap.dedent("""
+                package:
+                  name: mypackage
+
+                build:
+                  noarch: python
+
+                requirements:
+                  run:
+                    - python >=${{ python_min }}
+
+                tests:
+                  - python:
+                      imports:
+                        - mypackage
+                      python_version:
+                        - ${{ python_min }}.*
+                        - "*"
+                  - python:
+                      imports:
+                        - mypackage.extras
+                      python_version: ${{ python_min }}.*
+                """),
+            True,
+        ),
     ],
     ids=(f"recipe-{i}" for i in count(1)),
 )
-def test_lint_recipe_v1_noarch_python_test_latest(text, expected_hint):
+def test_lint_recipe_v1_noarch_python_test_latest(text, expected_lint):
     with tempfile.TemporaryDirectory() as tmpdir:
-        with open(os.path.join(tmpdir, "recipe.yaml"), "w") as f:
-            f.write(text)
-        _, hints = linter.main(tmpdir, return_hints=True, conda_forge=True)
-        has_hint = any(
-            "testing against both the minimum and a latest" in h for h in hints
+        meta = get_yaml(preserve_quotes=True).load(text)
+        lints, hints_ = split_lints_hints(
+            linter.lint_recipe(meta, tmpdir, conda_forge=True, recipe_version=1)
         )
-        assert has_hint == expected_hint, hints
+        assert_no_lint(hints_, msg.r.NoarchPythonTestLatest)
+        if expected_lint:
+            assert_lint(lints, msg.r.NoarchPythonTestLatest)
+        else:
+            assert_no_lint(lints, msg.r.NoarchPythonTestLatest)
+
+
+@pytest.mark.parametrize(
+    "skip_name",
+    [None, "lint_noarch_python_test_latest", "hint_noarch_python_test_latest"],
+)
+def test_lint_recipe_v1_noarch_python_test_latest_skip(tmp_path, skip_name):
+    text = textwrap.dedent("""
+        package:
+          name: mypackage
+
+        build:
+          noarch: python
+
+        requirements:
+          host:
+            - python ${{ python_min }}.*
+          run:
+            - python >=${{ python_min }}
+
+        tests:
+          - python:
+              imports:
+                - mypackage
+              python_version: ${{ python_min }}.*
+        """)
+    recipe_dir = tmp_path / "recipe"
+    recipe_dir.mkdir()
+    (recipe_dir / "recipe.yaml").write_text(text)
+    if skip_name:
+        (tmp_path / "conda-forge.yml").write_text(
+            f"linter:\n  skip:\n    - {skip_name}\n"
+        )
+    # the skip names must pass conda-forge.yml validation
+    validation_errors, _ = linter.lintify_forge_yaml(recipe_dir=str(recipe_dir))
+    assert validation_errors == []
+    # main() only returns strings, so get the structured lints directly
+    meta = get_yaml(preserve_quotes=True).load(text)
+    lints = linter.lint_recipe(
+        meta, str(recipe_dir), conda_forge=True, recipe_version=1
+    )
+    if skip_name is None:
+        assert_lint(lints, msg.r.NoarchPythonTestLatest)
+    else:
+        assert_no_lint(lints, msg.r.NoarchPythonTestLatest)
 
 
 @pytest.mark.parametrize(
