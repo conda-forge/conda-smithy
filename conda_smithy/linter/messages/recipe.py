@@ -69,6 +69,7 @@ class UnexpectedSection(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-000"
+    added_in = "<3.56"
     message = "The top level meta key ${section} is unexpected"
     section: str
 
@@ -107,6 +108,7 @@ class SectionOrder(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-001"
+    added_in = "<3.56"
     message = "The top level meta keys are in an unexpected order. Expecting ${order}."
     order: list[str]
 
@@ -123,6 +125,7 @@ class MissingAboutItem(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-002"
+    added_in = "<3.56"
     message = "The ${item} item is expected in the about section."
     item: str
 
@@ -135,6 +138,7 @@ class NoMaintainers(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-003"
+    added_in = "<3.56"
     message = (
         "The recipe could do with some maintainers listed in "
         "the `extra/recipe-maintainers` section."
@@ -150,6 +154,7 @@ class MaintainersMustBeList(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-004"
+    added_in = "<3.56"
     message = "Recipe maintainers should be a json list."
 
 
@@ -161,6 +166,7 @@ class RequiredTests(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-005"
+    added_in = "<3.56"
     message = "The recipe must have some tests."
 
 
@@ -172,6 +178,7 @@ class RecommendedTests(LinterMessage, _AnyRecipeMessage):
 
     kind = "hint"
     identifier = "R-006"
+    added_in = "<3.56"
     message = "It looks like the '${output}' output doesn't have any tests."
     output: str
     skippable = True
@@ -185,6 +192,7 @@ class UnknownLicense(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-007"
+    added_in = "<3.56"
     message = "The recipe license cannot be unknown."
 
 
@@ -196,6 +204,7 @@ class BuildNumberMissing(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-008"
+    added_in = "<3.56"
     message = "The recipe must have a `build/number` section."
 
 
@@ -208,6 +217,7 @@ class RequirementsOrder(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-009"
+    added_in = "<3.56"
     message = (
         "The `requirements/` sections should be defined "
         "in the following order: ${expected}; instead saw: ${seen}."
@@ -230,6 +240,7 @@ class LicenseFieldMentionsLicense(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-010"
+    added_in = "<3.56"
     message = 'The recipe `license` should not include the word "License".'
 
 
@@ -241,6 +252,7 @@ class TooManyEmptyLines(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-011"
+    added_in = "<3.56"
     message = (
         "There are ${n_lines} too many lines.  "
         "There should be one empty line at the end of the "
@@ -257,6 +269,7 @@ class TooFewEmptyLines(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-012"
+    added_in = "<3.56"
     message = (
         "There are too few lines.  There should be one empty "
         "line at the end of the file."
@@ -271,6 +284,7 @@ class LicenseFamily(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-013"
+    added_in = "<3.56"
     message = "license_file entry is missing, but is required."
 
 
@@ -286,6 +300,7 @@ class InvalidPackageName(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-014"
+    added_in = "<3.56"
     message = (
         "Recipe name has invalid characters. only lowercase alpha, "
         "numeric, underscores, hyphens and dots allowed"
@@ -300,6 +315,7 @@ class MissingVersion(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-015"
+    added_in = "<3.56"
     message = "Package version is missing."
 
 
@@ -311,6 +327,7 @@ class InvalidVersion(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-016"
+    added_in = "<3.56"
     message = "Package version ${version} doesn't match conda spec: ${error}"
     version: str
     error: str
@@ -324,6 +341,7 @@ class PinnedNumpy(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-017"
+    added_in = "<3.56"
     message = (
         "Using pinned numpy packages is a deprecated pattern. Consider "
         "using the method outlined "
@@ -344,6 +362,7 @@ class UnexpectedSubsection(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-018"
+    added_in = "<3.56"
     message = (
         "The ${section} section contained an unexpected subsection name. "
         "${subsection} is not a valid subsection name."
@@ -360,6 +379,7 @@ class SourceHash(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-019"
+    added_in = "<3.56"
     message = (
         "When defining a source/url please add a sha256, sha1 "
         "or md5 checksum (sha256 preferably)."
@@ -375,6 +395,7 @@ class NoarchValue(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-020"
+    added_in = "<3.56"
     valid: ClassVar[list[str]] = ["python", "generic"]
     # Note that null and none literals are accepted by rattler-build, but not by the linter
     # A jinja expression is required outside python and generic
@@ -454,6 +475,7 @@ class RequirementJoinVersionOperator(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-021"
+    added_in = "<3.56"
     message = (
         "``requirements: ${section}: ${requirement}`` should not "
         "contain a space between relational operator and the version, i.e. "
@@ -474,6 +496,7 @@ class RequirementSeparateNameVersion(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-022"
+    added_in = "<3.56"
     message = (
         "``requirements: ${section}: ${requirement}`` must "
         "contain a space between the name and the pin, i.e. "
@@ -494,6 +517,7 @@ class LanguageHostRun(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-023"
+    added_in = "<3.56"
     message = "If ${language} is a host requirement, it should be a run requirement."
     language: str
 
@@ -508,6 +532,7 @@ class LanguageHostRunUnpinned(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-024"
+    added_in = "<3.56"
     message = (
         "Non noarch packages should have ${language} requirement "
         "without any version constraints."
@@ -523,6 +548,7 @@ class JinjaExpression(LinterMessage, _AnyRecipeMessage):
 
     kind = "hint"
     identifier = "R-025"
+    added_in = "<3.56"
     message = (
         "Jinja2 variable references are suggested to "
         "take a ``${dollar}{{<one space><variable name><one space>}}`` "
@@ -543,6 +569,7 @@ class PythonLowerBound(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-026"
+    added_in = "<3.56"
     message = (
         "noarch: python recipes are required to have a lower bound "
         "on the python version. Typically this means putting "
@@ -567,6 +594,7 @@ class PinSubpackagePinCompatible(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-027"
+    added_in = "<3.56"
     message = (
         "${should_use} should be used instead of ${in_use} for `${pin}` "
         "because it is ${what} known outputs of this recipe: ${subpackages}."
@@ -593,6 +621,7 @@ class CompiledWheelsNotAllowed(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-028"
+    added_in = "<3.56"
     message = (
         "Detected compiled wheel(s) in source: ${urls}. "
         "This is disallowed. All packages should be built from source except in "
@@ -614,6 +643,7 @@ class PureWheelsNotAllowed(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-029"
+    added_in = "<3.56"
     message = (
         "Detected pure Python wheel(s) in source: ${urls}. "
         "This is discouraged. Please consider using a source distribution (sdist) instead."
@@ -634,6 +664,7 @@ class PureWheelsNotAllowedNoarch(LinterMessage, _AnyRecipeMessage):
 
     kind = "hint"
     identifier = "R-030"
+    added_in = "<3.56"
     message = (
         "Detected pure Python wheel(s) in source: ${urls}. "
         "This is generally ok for pure Python wheels and noarch=python "
@@ -654,6 +685,7 @@ class RustLicenses(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-031"
+    added_in = "<3.56"
     message = (
         "Rust packages must include the licenses of the Rust dependencies. "
         "For more info, visit: https://conda-forge.org/docs/maintainer/adding_pkgs/#rust"
@@ -668,6 +700,7 @@ class GoLicenses(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-032"
+    added_in = "<3.56"
     message = (
         "Go packages must include the licenses of the Go dependencies. "
         "For more info, visit: https://conda-forge.org/docs/maintainer/adding_pkgs/#go"
@@ -682,6 +715,7 @@ class StdlibJinja(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-033"
+    added_in = "<3.56"
     message = (
         "This recipe is using a compiler, which now requires adding a build "
         'dependence on `${dollar}{{ stdlib("c") }}` as well. Note that this rule applies to '
@@ -703,6 +737,7 @@ class StdlibSysroot(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-034"
+    added_in = "<3.56"
     message = (
         "You're setting a requirement on sysroot_linux-<arch> directly; this should "
         'now be done by adding a build dependence on `${dollar}{{ stdlib("c") }}`, and '
@@ -725,6 +760,7 @@ class StdlibMacos(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-035"
+    added_in = "<3.56"
     message = (
         "You're setting a constraint on the `__osx` virtual package directly; this "
         'should now be done by adding a build dependence on `${dollar}{{ stdlib("c") }}`, '
@@ -748,6 +784,7 @@ class NotParsableLint(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-036"
+    added_in = "<3.56"
     message = (
         "The recipe is not parsable by any of the known "
         "recipe parsers (${parsers}). Please "
@@ -770,6 +807,7 @@ class NotParsableHint(LinterMessage, _AnyRecipeMessage):
 
     kind = "hint"
     identifier = "R-037"
+    added_in = "<3.56"
     parser: str
     skippable = True
 
@@ -807,6 +845,7 @@ class PythonIsAbi3Bool(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-038"
+    added_in = "<3.56"
     message = (
         "The `is_abi3` variant variable is now a boolean value instead of a "
         "string (i.e., 'true' or 'false'). Please change syntax like "
@@ -822,6 +861,7 @@ class ExtraFeedstockNameSuffix(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-039"
+    added_in = "<3.56"
     message = (
         "The feedstock-name in the `extra` section must not end with "
         "'-feedstock'. The '-feedstock' suffix is automatically appended "
@@ -837,6 +877,7 @@ class VersionParsedAsFloat(LinterMessage, _AnyRecipeMessage):
 
     kind = "lint"
     identifier = "R-040"
+    added_in = "<3.56"
     key: str
     value: float
     recipe_version: RECIPE_VERSIONS
@@ -863,6 +904,7 @@ class SuggestNoarch(LinterMessage, _AnyRecipeMessage):
 
     kind = "hint"
     identifier = "R-041"
+    added_in = "<3.56"
     message = (
         "Whenever possible python packages should use noarch. "
         "See https://conda-forge.org/docs/maintainer/knowledge_base.html#noarch-builds"
@@ -881,6 +923,7 @@ class ScriptShellcheckReport(LinterMessage):
 
     kind = "hint"
     identifier = "R-042"
+    added_in = "<3.56"
     max_lines: ClassVar[int] = 50
     command: list[str] | None = None
     output_lines: list[str] | None = None
@@ -941,6 +984,7 @@ class ScriptShellcheckFailure(LinterMessage):
 
     kind = "hint"
     identifier = "R-043"
+    added_in = "<3.56"
     message = "There have been errors while scanning with shellcheck."
     path: str = "recipe/*.sh"
 
@@ -956,6 +1000,7 @@ class LicenseSpdx(LinterMessage, _AnyRecipeMessage):
 
     kind = "hint"
     identifier = "R-044"
+    added_in = "<3.56"
     message = (
         "License is not an SPDX identifier (or a custom LicenseRef) "
         "nor an SPDX license expression.\n\n"
@@ -976,6 +1021,7 @@ class InvalidLicenseException(LinterMessage, _AnyRecipeMessage):
 
     kind = "hint"
     identifier = "R-045"
+    added_in = "<3.56"
     message = (
         "License exception is not an SPDX exception.\n\n"
         "Documentation on acceptable licenses can be found "
@@ -993,6 +1039,7 @@ class PythonBuildBackendHost(LinterMessage, _AnyRecipeMessage):
 
     kind = "hint"
     identifier = "R-046"
+    added_in = "<3.56"
     message = (
         "No valid build backend found for Python recipe for package "
         "`${package_name}` using `pip`. Python recipes using `pip` need to "
@@ -1014,6 +1061,7 @@ class PythonMinPin(LinterMessage, _AnyRecipeMessage):
 
     kind = "hint"
     identifier = "R-047"
+    added_in = "<3.56"
     message = (
         "`noarch: python` recipes should usually follow the syntax in "
         "our [documentation](https://conda-forge.org/docs/maintainer/knowledge_base/#noarch-python) "
@@ -1050,6 +1098,7 @@ class SpaceSeparatedSpecs(LinterMessage, _AnyRecipeMessage):
 
     kind = "hint"
     identifier = "R-048"
+    added_in = "<3.56"
     message = (
         "${output} output has some malformed specs:\n"
         "${bad_specs_list}\n"
@@ -1079,6 +1128,7 @@ class UsePip(LinterMessage, _AnyRecipeMessage):
 
     kind = "hint"
     identifier = "R-049"
+    added_in = "<3.56"
     message = (
         "Whenever possible python packages should use pip. "
         "See https://conda-forge.org/docs/maintainer/adding_pkgs.html#use-pip"
@@ -1097,6 +1147,7 @@ class LegacyPypiUrl(LinterMessage, _AnyRecipeMessage):
 
     kind = "hint"
     identifier = "R-050"
+    added_in = "<3.56"
     message = (
         "PyPI default URL is now files.pythonhosted.org, and not pypi.io."
         " You may want to update the default source url."
@@ -1206,6 +1257,7 @@ class FormattedSelectors(LinterMessage, _MetaYamlMessage):
 
     kind = "lint"
     identifier = "R0-001"
+    added_in = "<3.56"
     message = (
         "Selectors are suggested to take a "
         "``<two spaces>#<one space>[<expression>]`` form."
@@ -1224,6 +1276,7 @@ class OldPythonSelectorsLint(LinterMessage, _MetaYamlMessage):
 
     kind = "lint"
     identifier = "R0-002"
+    added_in = "<3.56"
     message = (
         "Old-style Python selectors (py27, py35, etc) are only available "
         "for Python 2.7, 3.4, 3.5, and 3.6. Please use explicit comparisons "
@@ -1243,6 +1296,7 @@ class OldPythonSelectorsHint(LinterMessage, _MetaYamlMessage):
 
     kind = "hint"
     identifier = "R0-003"
+    added_in = "<3.56"
     message = (
         "Old-style Python selectors (py27, py34, py35, py36) are "
         "deprecated. Instead, consider using the int ``py``. For "
@@ -1259,6 +1313,7 @@ class NoarchSelectorsV0(LinterMessage, _MetaYamlMessage):
 
     kind = "lint"
     identifier = "R0-004"
+    added_in = "<3.56"
     message = (
         "`noarch` packages can't have ${skips}selectors. If "
         "the selectors are necessary, please remove "
@@ -1285,6 +1340,7 @@ class JinjaDefinitions(LinterMessage, _MetaYamlMessage):
 
     kind = "lint"
     identifier = "R0-005"
+    added_in = "<3.56"
     message = (
         "Jinja2 variable definitions are suggested to "
         "take a ``{%<one space>set<one space>"
@@ -1303,6 +1359,7 @@ class LegacyToolchain(LinterMessage, _MetaYamlMessage):
 
     kind = "lint"
     identifier = "R0-006"
+    added_in = "<3.56"
     message = (
         "Using toolchain directly in this manner is deprecated. Consider "
         "using the compilers outlined "
@@ -1320,6 +1377,7 @@ class InvalidLicenseFamily(LinterMessage, _MetaYamlMessage):
 
     kind = "lint"
     identifier = "R0-007"
+    added_in = "<3.56"
     message = (
         "about/license_family '${license_family}' not allowed. "
         "Allowed families are ${allowed_license_families}."
@@ -1345,6 +1403,7 @@ class SectionHasInvalidType(LinterMessage, _MetaYamlMessage):
 
     kind = "lint"
     identifier = "R0-008"
+    added_in = "<3.56"
     message = (
         'The "${name}" section was expected to be a ${allowed_types_formatted}, but '
         "got a ${section_type}."
@@ -1392,6 +1451,7 @@ class NoCommentSelectors(LinterMessage, _RecipeYamlMessage):
 
     kind = "lint"
     identifier = "R1-001"
+    added_in = "<3.56"
     message = (
         "Selectors in comment form no longer work in v1 recipes. Instead,"
         " if / then / else maps must be used. See lines ${lines}."
@@ -1407,6 +1467,7 @@ class NoarchSelectorsV1(LinterMessage, _RecipeYamlMessage):
 
     kind = "lint"
     identifier = "R1-002"
+    added_in = "<3.56"
     message = (
         "`noarch` packages can't have ${skips}selectors. If "
         "the selectors are necessary, please remove "
@@ -1428,6 +1489,7 @@ class RattlerBldBat(LinterMessage, _RecipeYamlMessage):
 
     kind = "hint"
     identifier = "R1-003"
+    added_in = "<3.56"
     message = (
         "Found `bld.bat` in recipe directory, but this is a recipe v1 "
         "(rattler-build recipe). rattler-build uses `build.bat` instead of `bld.bat` "

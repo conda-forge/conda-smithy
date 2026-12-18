@@ -45,7 +45,7 @@ class LinterMessage:
     #: Whether the problem is a lint (error) or a hint (warning)
     kind: ClassVar[Literal["lint", "hint"]]
     #: conda-smithy version where the message introduced
-    added_in: ClassVar[str] = "<3.56"
+    added_in: ClassVar[str]
     #: conda-smithy version where the message was deprecated
     deprecated_in: ClassVar[str] = ""
     #: Whether the lint should be allowed in `linter.skip`
