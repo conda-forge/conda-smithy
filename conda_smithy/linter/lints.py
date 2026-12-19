@@ -1375,9 +1375,6 @@ lint_build_section_should_be_before_run = _wrap_lint(
     _lint_build_section_should_be_before_run
 )
 lint_sources_should_have_hash = _wrap_lint(_lint_sources_should_have_hash)
-lint_sources_should_not_have_empty_file_hash = _wrap_lint(
-    _lint_sources_should_not_have_empty_file_hash
-)
 lint_license_should_not_have_license = _wrap_lint(_lint_license_should_not_have_license)
 lint_should_be_empty_line = _wrap_lint(_lint_should_be_empty_line)
 lint_license_family_should_be_valid = _wrap_lint(
