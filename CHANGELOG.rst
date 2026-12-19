@@ -4,11 +4,58 @@ conda-smithy Change Log
 
 .. current developments
 
-v2026.12.19
+2026.12.19
 ====================
+
+**Added:**
+
+* Suggest ``${{ python_check_max }}.*`` as an alternative to ``*`` for v1 ``python_version`` tests (#2807)
+* New lint ``RC-004``: a recipe variants file overrides ``c_compiler``, ``cxx_compiler`` or ``fortran_compiler`` without the matching ``*_compiler_version``, so it would get the version of the global default compiler (e.g. ``clang-cl`` with MSVC's ``2022``). (#2778)
+* New hint ``RC-005``: a compiler override is the same as conda-forge's global pinning and can be removed. (#2778)
+* New lint ``RC-006``: a Visual Studio compiler with the year in its name (e.g. ``vs2019``), which should be ``vs`` with the year as ``*_compiler_version``. (#2778)
+* ``linter.skip`` in feedstock configuration now accepts ``LinterMessage`` class names to provide a more fine-grained control over skipped lints. An additional subset of lints can now be skipped. (#2793)
+
+**Changed:**
+
+* Widen `py-rattler` constraint to allow v0.30. (#2805)
+* ``osx-arm64`` CI jobs will now use Github Actions runners by default. (#2808)
+* All hosted GitHub Actions now use drive ``D:`` for builds. (#2787)
+* On macOS and Windows, the ``micromamba`` and ``pixi`` bootstrap binaries are now downloaded from the conda-forge mirror at https://github.com/conda-forge/micromamba-pixi-releases. ``pixi`` is pinned to a fixed version and its checksum is verified, instead of running the upstream install script. (#2783)
+* Set EOL format across script & YAMLs (#2236)
+
+**Deprecated:**
+
+* The legacy ``linter.skip`` values are now deprecated in favor of ``LinterMessage`` class names, and trigger a hint. (#2793)
+
+**Fixed:**
+
+* Allow the Windows Python launcher to run ``py build-locally.py`` in rerendered feedstocks. (#2323)
+* Prefer the conda-forge main channel in generated README instructions when a feedstock also targets other channels or labels. (#2670 via #2774)
+* Use the platform variables from conda-forge-ci-setup to decide whether to run tests in Windows builds. (#2679 via #2789)
+* Pass ``channel_priority`` from ``conda-forge.yml`` to ``rattler-build`` for v1 recipe builds. rattler-build uses its own resolver and does not read conda's condarc, so the setting was previously silently ignored on v1 recipes. The value is forwarded verbatim (only for rattler-build; conda-build already reads it from conda-forge.yml).
+* All previously supported legacy ``linter.skip`` values are now permitted in the schema. (#2793)
+* macOS bootstrap downloads for micromamba, pixi, and Miniforge now use ``curl --retry-all-errors``, so transient receive and connection errors such as curl exit code 56 are retried.
+* Fixed version migrations dropping a value from a recipe's variant list when every value of the migration is already present in it, e.g. ``[8.311, 8.312, 8.318]`` with a migration to ``8.318`` no longer loses ``8.311``.
+* Apply ``channel_priority`` to ``rattler-build`` on Linux, macOS and Windows.
+  Since ``rattler-build`` does not support ``flexible``, that setting disables
+  channel priority for the entire solve.
+* Preserve the newline before the build setup message in generated Windows build scripts.
 
 **Authors:**
 
+* Isuru Fernando
+* Jaime Rodríguez-Guerra
+* Michał Górny
+* H. Vetinari
+* John Kirkham
+* Chris Burr
+* Nicholas Bollweg
+* Dan Yeaw
+* velonica0
+* ssyunuss
+* Salim B
+* David L. Qiu
+* Boulea7
 
 
 
