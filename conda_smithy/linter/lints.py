@@ -231,7 +231,7 @@ def _lint_sources_should_not_have_empty_file_hash(
             continue
         for algorithm, empty_hash in _EMPTY_FILE_HASHES.items():
             value = source_section.get(algorithm)
-            if isinstance(value, str) and value.strip().lower() == empty_hash:
+            if isinstance(value, str) and value.lower() == empty_hash:
                 yield msg.r.SourceHashEmptyFile(algorithm=algorithm)
 
 
