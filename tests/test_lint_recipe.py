@@ -2947,6 +2947,35 @@ def test_lint_no_builds():
         assert not any(lint.startswith(expected_message) for lint in lints)
 
 
+@pytest.mark.parametrize(
+    "remote_url,expected",
+    [
+        ("https://github.com/conda-forge/perl-packagers-feedstock", False),
+        ("https://github.com/conda-forge/foo-feedstock", True),
+        # Only conda-forge repositories get the exemption.
+        ("https://github.com/someone/perl-packagers-feedstock", True),
+    ],
+)
+@mock.patch("conda_smithy.linter.lints.get_repo")
+def test_lint_no_builds_packagers_feedstock(repo_mock, remote_url, expected):
+    expected_message = "The feedstock has no `.ci_support` files and "
+    remotes_mock = repo_mock.return_value.remotes
+    remotes_mock.names.return_value = ["origin"]
+    remotes_mock["origin"].url = remote_url
+
+    with tmp_directory() as feedstock_dir:
+        recipe_dir = os.path.join(feedstock_dir, "recipe")
+        os.makedirs(recipe_dir, exist_ok=True)
+        with open(os.path.join(recipe_dir, "meta.yaml"), "w") as fh:
+            fh.write("""
+                package:
+                   name: foo
+                """)
+
+        lints = linter.main(recipe_dir, conda_forge=True)
+        assert any(lint.startswith(expected_message) for lint in lints) is expected
+
+
 def test_lint_duplicate_cfyml():
     expected_message = (
         "The ``conda-forge.yml`` file is not allowed to have duplicate keys."

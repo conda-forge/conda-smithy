@@ -1130,7 +1130,6 @@ def _lint_recipe_is_parsable(
     if parse_results:
         if any(pv is not None for pv in parse_results.values()):
             if not any(parse_results.values()):
-
                 yield msg.r.NotParsableLint(parsers=list(parse_results))
             for parser_name, pv in parse_results.items():
                 if pv is False:
@@ -1275,29 +1274,13 @@ def _lint_invalid_workflow_settings(
                 )
 
 
-def _lint_feedstock_name(
-    meta,
-    feedstock_config,
-    recipe_version: int,
-    recipe_dir: str,
-) -> Generator[LinterMessage]:
-    """Lint that feedstock-name is specified when it doesn't match the recipe name"""
-
-    # v1 recipes use "recipe" or "package", v0 just "package"
-    recipe_section = (
-        meta["recipe"]
-        if recipe_version == 1 and "recipe" in meta
-        else meta.get("package", {})
-    )
-    recipe_name = recipe_section.get("name")
-    feedstock_name = meta.get("extra", {}).get("feedstock-name") or recipe_name
-    user_or_org = feedstock_config.get("github", {}).get("user_or_org", "conda-forge")
-
-    # If we have no feedstock_name (which falls back to recipe name) or no
-    # recipe dir, something is wrong. Return early not to raise exceptions.
-    if feedstock_name is None or recipe_dir is None:
-        return
-
+def _get_feedstock_name(recipe_dir: str, user_or_org: str) -> str | None:
+    """
+    Find the git repository containing recipe_dir and return the feedstock name
+    (without the ``-feedstock`` suffix) from its ``upstream`` or ``origin`` remote,
+    provided it is a ``github.com/{user_or_org}/*-feedstock`` URL.
+    Returns None if nothing could be found.
+    """
     repo = get_repo(recipe_dir)
     # If we have no repo, we have nothing to check against.
     if repo is None:
@@ -1324,7 +1307,35 @@ def _lint_feedstock_name(
         or (match := feedstock_name_re.fullmatch(parsed_url.path)) is None
     ):
         return
-    expected_name = match.group(1)
+    return match.group(1)
+
+
+def _lint_feedstock_name(
+    meta,
+    feedstock_config,
+    recipe_version: int,
+    recipe_dir: str,
+) -> Generator[LinterMessage]:
+    """Lint that feedstock-name is specified when it doesn't match the recipe name"""
+    # v1 recipes use "recipe" or "package", v0 just "package"
+    recipe_section = (
+        meta["recipe"]
+        if recipe_version == 1 and "recipe" in meta
+        else meta.get("package", {})
+    )
+    recipe_name = recipe_section.get("name")
+    feedstock_name = meta.get("extra", {}).get("feedstock-name") or recipe_name
+    user_or_org = feedstock_config.get("github", {}).get("user_or_org", "conda-forge")
+
+    # If we have no feedstock_name (which falls back to recipe name) or no
+    # recipe dir, something is wrong. Return early not to raise exceptions.
+    if feedstock_name is None or recipe_dir is None:
+        return
+
+    expected_name = _get_feedstock_name(recipe_dir, user_or_org)
+    # No suitable repository or remote found: nothing to check against.
+    if expected_name is None:
+        return
 
     if feedstock_name != expected_name:
         yield msg.cf.MismatchedFeedstockName(
