@@ -25,6 +25,11 @@ export CONFIG_FILE="${CI_SUPPORT}/${CONFIG}.yaml"
 export PIXI_CACHE_DIR="${MINIFORGE_HOME}"
 export RATTLER_CACHE_DIR="${CONDA_BLD_PATH}/pkg_cache"
 
+if [[ "${CI:-}" != "" ]] && ! mkdir -p "${CONDA_BLD_PATH}" 2>/dev/null; then
+    /usr/bin/sudo mkdir -p "${CONDA_BLD_PATH}"
+    /usr/bin/sudo chown "${USER}" "${CONDA_BLD_PATH}"
+fi
+
 ( endgroup "Configuring build environment" ) 2> /dev/null
 
 arch=$(uname -m)
