@@ -1,5 +1,4 @@
 import copy
-import json
 import logging
 import os
 import sys
@@ -7,16 +6,14 @@ import time
 from collections.abc import Generator, Mapping
 from functools import lru_cache
 from glob import glob
-from inspect import cleandoc
+from itertools import chain
 from pathlib import Path
-from textwrap import indent
 from typing import Any, Optional
 
 import github
 import github.Auth
 import github.Organization
 import github.Team
-import jsonschema
 import requests
 from conda_build.license_family import allowed_license_families
 from conda_build.metadata import (
@@ -106,7 +103,7 @@ from conda_smithy.linter.utils import (
     split_lints_hints,
 )
 from conda_smithy.utils import get_yaml, render_meta_yaml
-from conda_smithy.validate_schema import validate_json_schema
+from conda_smithy.validate_schema import _validate_json_schema, validate_json_schema
 
 NEEDED_FAMILIES = ["gpl", "bsd", "mit", "apache", "psf"]
 
@@ -158,6 +155,11 @@ def _get_recipe_config_keys(recipe_dir: Optional[str] = None) -> dict:
     return recipe_config_keys
 
 
+@deprecated(
+    "2026.12",
+    "2027.3",
+    addendum="Internal function.",
+)
 def lintify_forge_yaml(
     recipe_dir: Optional[str] = None, feedstock_config: Any = None
 ) -> (list, list):
@@ -986,41 +988,6 @@ def _run_conda_forge_specific(
     yield from _lint_feedstock_name(meta, feedstock_config, recipe_version, recipe_dir)
 
 
-def _format_validation_msg(error: jsonschema.ValidationError):
-    """Use the data on the validation error to generate improved reporting.
-
-    If available, get the help URL from the first level of the JSON path:
-
-        $(.top_level_key.2nd_level_key)
-    """
-    help_url = "https://conda-forge.org/docs/maintainer/conda_forge_yml"
-    path = error.json_path.split(".")
-    descriptionless_schema = {}
-    subschema_text = ""
-
-    if error.schema:
-        descriptionless_schema = {
-            k: v for (k, v) in error.schema.items() if k != "description"
-        }
-
-    if len(path) > 1:
-        help_url += f"""/#{path[1].split("[")[0].replace("_", "-")}"""
-        subschema_text = json.dumps(descriptionless_schema, indent=2)
-
-    return cleandoc(f"""
-        In conda-forge.yml: [`{error.json_path}`]({help_url}) `=` `{error.instance}`.
-{indent(error.message, " " * 12 + "> ")}
-            <details>
-            <summary>Schema</summary>
-
-            ```json
-{indent(subschema_text, " " * 12)}
-            ```
-
-            </details>
-        """)
-
-
 @deprecated(
     "2026.11",
     "2027.2",
@@ -1106,30 +1073,26 @@ def main(recipe_dir, conda_forge=False, return_hints=False, feedstock_dir=None):
     # rattler-build-conda-compat
     # is setting a global option to force yaml to be parsed as a string
     # see https://github.com/prefix-dev/rattler-build-conda-compat/issues/88
-    validation_errors, validation_hints = lintify_forge_yaml(
-        recipe_dir=recipe_dir, feedstock_config=feedstock_config
-    )
-
     lints_to_skip = feedstock_config.get("linter", {}).get("skip", [])
     lints, hints = split_lints_hints(
         filter_lints(
-            lint_recipe(
-                meta,
-                recipe_dir,
-                conda_forge,
-                recipe_version=recipe_version,
-                feedstock_config=feedstock_config,
+            chain(
+                _validate_json_schema(feedstock_config),
+                lint_recipe(
+                    meta,
+                    recipe_dir,
+                    conda_forge,
+                    recipe_version=recipe_version,
+                    feedstock_config=feedstock_config,
+                ),
             ),
             lints_to_skip,
         )
     )
 
     results = [x.as_string() for x in lints]
-    results.extend([_format_validation_msg(err) for err in validation_errors])
-
     if return_hints:
         hint_strings = [x.as_string() for x in hints]
-        hint_strings.extend(validation_hints)
         return results, hint_strings
     else:
         return results
