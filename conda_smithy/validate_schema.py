@@ -1,5 +1,6 @@
 import json
 import os
+from collections.abc import Generator
 from pathlib import Path
 
 import requests
@@ -7,6 +8,10 @@ from jsonschema import Draft202012Validator, validators
 from jsonschema.exceptions import ValidationError
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
+
+from conda_smithy.deprecations import deprecated
+from conda_smithy.linter import messages as msg
+from conda_smithy.linter.messages.base import LinterMessage
 
 CONDA_FORGE_YAML_DEFAULTS_FILE = (
     Path(__file__).resolve().parent / "data" / "conda-forge.yml"
@@ -37,10 +42,10 @@ def get_validator_class(deprecated_validator):
     )
 
 
-def validate_json_schema(
+def _validate_json_schema(
     config,
     schema_file: str | Path | None = None,
-) -> tuple[list[ValidationError], list[str]]:
+) -> Generator[LinterMessage]:
     # Validate the merged configuration against a JSON schema
     if not schema_file:
         schema_file = CONDA_FORGE_YAML_SCHEMA_FILE
@@ -69,4 +74,38 @@ def validate_json_schema(
     validator = get_validator_class(deprecated_validator)(
         _json_schema, registry=Registry(retrieve=_get_json_schema)
     )
-    return list(validator.iter_errors(config)), deprecated_validator.hints
+    for validation_error in validator.iter_errors(config):
+        yield msg.fc.SchemaValidationError(
+            filename="conda-forge.yml",
+            help_url="https://conda-forge.org/docs/maintainer/conda_forge_yml",
+            error=validation_error,
+        )
+    for validation_hint in deprecated_validator.hints:
+        yield msg.fc.SchemaValidationHint(
+            filename="conda-forge.yml",
+            help_url="https://conda-forge.org/docs/maintainer/conda_forge_yml",
+            hint=validation_hint,
+        )
+
+
+@deprecated(
+    "2026.12",
+    "2027.3",
+    addendum="Internal function.",
+)
+def validate_json_schema(
+    config,
+    schema_file: str | Path | None = None,
+) -> tuple[list[ValidationError], list[str]]:
+    errors = []
+    hints = []
+
+    for lint in _validate_json_schema(config, schema_file):
+        if isinstance(lint, msg.fc.SchemaValidationError):
+            errors.append(lint.error)
+        elif isinstance(lint, msg.fc.SchemaValidationHint):
+            hints.append(lint.hint)
+        else:
+            assert False, "unexpected result from _validate_json_schema()"
+
+    return errors, hints

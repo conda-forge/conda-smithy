@@ -223,6 +223,32 @@
       "skippable": false
     },
     {
+      "name": "SchemaValidationError",
+      "identifier": "FC-004",
+      "category": "FC",
+      "kind": "lint",
+      "added_in": "2026.12",
+      "deprecated_in": "",
+      "documentation": "The document failed validaton.",
+      "message": "${filename} failed schema validation: ${error}",
+      "examples": [],
+      "path": "conda-forge.yml",
+      "skippable": false
+    },
+    {
+      "name": "SchemaValidationHint",
+      "identifier": "FC-005",
+      "category": "FC",
+      "kind": "hint",
+      "added_in": "2026.12",
+      "deprecated_in": "",
+      "documentation": "The document validaton triggered hints.",
+      "message": "${filename} validation triggered a hint: ${hint}",
+      "examples": [],
+      "path": "conda-forge.yml",
+      "skippable": false
+    },
+    {
       "name": "UnexpectedSection",
       "identifier": "R-000",
       "category": "R",
