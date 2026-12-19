@@ -1077,6 +1077,7 @@
         "RecommendedTests",
         "RedundantPythonMin",
         "ScriptShellcheckReport",
+        "SourceHashEmptyFile",
         "StdlibJinja",
         "StdlibMacos",
         "StdlibSysroot",

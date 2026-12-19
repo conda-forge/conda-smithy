@@ -86,6 +86,7 @@ from conda_smithy.linter.lints import (
     _lint_should_be_empty_line,
     _lint_single_space_in_pinned_requirements,
     _lint_sources_should_have_hash,
+    _lint_sources_should_not_have_empty_file_hash,
     _lint_stdlib,
     _lint_subheaders,
     _lint_usage_of_legacy_patterns,
@@ -291,6 +292,11 @@ def lint_recipe(
 
     # 9: Files downloaded should have a hash.
     yield from _lint_sources_should_have_hash(
+        sources_section,
+    )
+
+    # 9a: The hash should not be the checksum of an empty file.
+    yield from _lint_sources_should_not_have_empty_file_hash(
         sources_section,
     )
 

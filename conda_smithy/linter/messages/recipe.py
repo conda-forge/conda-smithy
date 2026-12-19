@@ -1235,6 +1235,35 @@ class Abi3MissingAbi3Audit(LinterMessage, _AnyRecipeMessage):
     skippable = True
 
 
+@dataclass(kw_only=True)
+class SourceHashEmptyFile(LinterMessage, _AnyRecipeMessage):
+    """
+    A source's checksum matches the checksum of an empty (zero-byte) file.
+    This almost always indicates that the file was not actually downloaded
+    when the checksum was computed -- for example because a redirect was
+    not followed, or an error page was saved in place of the real archive
+    -- rather than the source being intentionally empty.
+    """
+
+    kind = "lint"
+    identifier = "R-054"
+    added_in = "2026.12"
+    message = (
+        "The ${algorithm} checksum given for this source is the checksum "
+        "of an empty file. This usually happens when the source was not "
+        "downloaded correctly (e.g. a redirect was not followed, or an "
+        "error page was saved instead of the real file). Please verify "
+        "the URL and recompute the checksum from the actual downloaded "
+        "file."
+    )
+    skippable = True
+    algorithm: str
+
+    @classmethod
+    def examples(cls) -> list[Self]:
+        return [cls(algorithm="sha256")]
+
+
 # endregion
 # region Recipe v0
 
