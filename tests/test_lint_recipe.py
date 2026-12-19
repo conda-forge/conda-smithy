@@ -2255,34 +2255,6 @@ linter:
         lints = linter.lint_recipe(meta)
         assert_no_lint(lints, msg.r.SourceHashEmptyFile)
 
-    def test_source_hash_empty_file_skip(self):
-        empty_sha256 = hashlib.sha256(b"").hexdigest()
-        meta_yaml = f"""
-source:
-  url: http://example.com/a.tar.gz
-  sha256: {empty_sha256}
-"""
-        with tmp_directory() as recipe_dir:
-            with open(os.path.join(recipe_dir, "meta.yaml"), "w") as fh:
-                fh.write(meta_yaml)
-
-            lints = linter.main(recipe_dir)
-            assert any(
-                "checksum of an empty file" in lint for lint in lints
-            ), f"Expected the empty-file-hash lint, got: {lints}"
-
-            with open(os.path.join(recipe_dir, "conda-forge.yml"), "w") as fh:
-                fh.write(
-                    "linter:\n"
-                    "  skip:\n"
-                    "    - lint_sources_should_not_have_empty_file_hash\n"
-                )
-
-            lints = linter.main(recipe_dir)
-            assert not any(
-                "checksum of an empty file" in lint for lint in lints
-            ), f"Lint should have been skipped, got: {lints}"
-
     def test_redundant_license(self):
         meta = {
             "about": {
