@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import itertools
 import logging
 import os
@@ -218,9 +217,9 @@ def _lint_sources_should_have_hash(
 #: source whose declared checksum matches one of these almost certainly
 #: was not downloaded correctly (e.g. a redirect was not followed).
 _EMPTY_FILE_HASHES = {
-    "sha256": hashlib.sha256(b"").hexdigest(),
-    "sha1": hashlib.sha1(b"").hexdigest(),
-    "md5": hashlib.md5(b"").hexdigest(),
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+    "md5": "d41d8cd98f00b204e9800998ecf8427e",
 }
 
 
