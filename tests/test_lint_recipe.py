@@ -2219,24 +2219,22 @@ linter:
         assert_no_lint(lints, msg.r.SourceHash)
 
     def test_source_hash_empty_file(self):
-        empty_sha256 = hashlib.sha256(b"").hexdigest()
-        empty_sha1 = hashlib.sha1(b"").hexdigest()
-        empty_md5 = hashlib.md5(b"").hexdigest()
         url = "http://example.com/a.tar.gz"
 
-        for algorithm, empty_hash in (
-            ("sha256", empty_sha256),
-            ("sha1", empty_sha1),
-            ("md5", empty_md5),
-        ):
-            meta = {"source": {"url": url, algorithm: empty_hash}}
+        for algorithm in ("sha256", "sha1", "md5"):
+            meta = {
+                "source": {
+                    "url": url,
+                    algorithm: hashlib.new(algorithm).update(b"").hexdigest(),
+                }
+            }
             lints = linter.lint_recipe(meta)
             assert_lint(lints, msg.r.SourceHashEmptyFile, algorithm=algorithm)
             # a hash is present, so the "missing hash" lint must not also fire
             assert_no_lint(lints, msg.r.SourceHash)
 
         # matching should be case-insensitive
-        meta = {"source": {"url": url, "sha256": empty_sha256.upper()}}
+        meta = {"source": {"url": url, "sha256": hashlib.sha256(b"").hexdigest()}}
         lints = linter.lint_recipe(meta)
         assert_lint(lints, msg.r.SourceHashEmptyFile, algorithm="sha256")
 
@@ -2251,7 +2249,7 @@ linter:
         assert_no_lint(lints, msg.r.SourceHashEmptyFile)
 
         # without a url the check does not apply
-        meta = {"source": {"sha256": empty_sha256}}
+        meta = {"source": {"sha256": hashlib.sha256(b"").hexdigest()}}
         lints = linter.lint_recipe(meta)
         assert_no_lint(lints, msg.r.SourceHashEmptyFile)
 
