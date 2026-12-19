@@ -943,7 +943,8 @@
       "examples": [
         "The sha256 checksum given for this source is the checksum of an empty file. This usually happens when the source was not downloaded correctly (e.g. a redirect was not followed, or an error page was saved instead of the real file). Please verify the URL and recompute the checksum from the actual downloaded file."
       ],
-      "path": "recipe/(meta|recipe).yaml"
+      "path": "recipe/(meta|recipe).yaml",
+      "skippable": true
     },
     {
       "name": "FormattedSelectors",
