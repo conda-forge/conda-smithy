@@ -2222,10 +2222,12 @@ linter:
         url = "http://example.com/a.tar.gz"
 
         for algorithm in ("sha256", "sha1", "md5"):
+            h = hashlib.new(algorithm)
+            h.update(b"")
             meta = {
                 "source": {
                     "url": url,
-                    algorithm: hashlib.new(algorithm).update(b"").hexdigest(),
+                    algorithm: h.hexdigest(),
                 }
             }
             lints = linter.lint_recipe(meta)
