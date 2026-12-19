@@ -296,10 +296,9 @@ def lint_recipe(
     )
 
     # 9a: The hash should not be the checksum of an empty file.
-    if "lint_sources_should_not_have_empty_file_hash" not in lints_to_skip:
-        yield from _lint_sources_should_not_have_empty_file_hash(
-            sources_section,
-        )
+    yield from _lint_sources_should_not_have_empty_file_hash(
+        sources_section,
+    )
 
     # 10: License should not include the word 'license'.
     yield from _lint_license_should_not_have_license(
