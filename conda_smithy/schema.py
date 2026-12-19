@@ -661,6 +661,36 @@ class WorkflowSettings(BaseModel):
         default=[],
     )
 
+    extra_build_options: Optional[
+        Union[
+            str,
+            list[conditional_value(str, None)],
+            Nullable,
+        ]
+    ] = Field(
+        description=cleandoc(r"""
+        Additional command-line options to pass to the build tool selected by
+        `conda_build_tool` when building on CI. The options must be supported
+        by that tool. For example, with `rattler-build`:
+
+        ```yaml
+        conda_build_tool: rattler-build
+        workflow_settings:
+          extra_build_options:
+            - os: win
+              value: --allow-symlinks-on-windows
+        ```
+
+        The value is split on whitespace; quoting is not supported. If multiple
+        entries match a workflow, only the last one is used. The options are
+        not used while rerendering, nor for local builds.
+
+        conda-forge feedstocks cannot use `--no-include-recipe`; rerendering
+        fails if it is set.
+        """),
+        default=[],
+    )
+
 
 class GitHubTrustedPublisher(BaseModel):
     """A GitHub Actions workflow allowed to publish this feedstock."""
