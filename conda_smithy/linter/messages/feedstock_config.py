@@ -4,6 +4,8 @@ Messages concerning feedstock configuration (`conda-forge.yml`)
 
 from dataclasses import dataclass
 
+import jsonschema.exceptions
+
 from conda_smithy.linter.messages.base import LinterMessage
 
 CATEGORIES = {
@@ -68,3 +70,29 @@ class LegacyLinterSkip(LinterMessage, _CondaForgeYmlMessage):
     )
     legacy_value: str
     replacement: list[str]
+
+
+@dataclass(kw_only=True)
+class SchemaValidationError(LinterMessage, _CondaForgeYmlMessage):
+    """The document failed validaton."""
+
+    kind = "lint"
+    identifier = "FC-004"
+    added_in = "2026.12"
+    message = "${filename} failed schema validation: ${error}"
+    filename: str
+    help_url: str
+    error: jsonschema.exceptions.ValidationError
+
+
+@dataclass(kw_only=True)
+class SchemaValidationHint(LinterMessage, _CondaForgeYmlMessage):
+    """The document validaton triggered hints."""
+
+    kind = "hint"
+    identifier = "FC-005"
+    added_in = "2026.12"
+    message = "${filename} validation triggered a hint: ${hint}"
+    filename: str
+    help_url: str
+    hint: str
