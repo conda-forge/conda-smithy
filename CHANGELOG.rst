@@ -4,6 +4,34 @@ conda-smithy Change Log
 
 .. current developments
 
+v2026.12.20
+====================
+
+**Changed:**
+
+* Switched release procedure from `rever` to github actions. (#2816)
+* Mount the feedstock at ``/opt/conda-bld/feedstock_root`` instead of
+  ``/home/conda/feedstock_root`` (and the recipe at ``/opt/conda-bld/recipe_root``) in
+  Linux Docker builds, and build in
+  ``/opt/conda-bld`` instead of ``~/miniforge3/conda-bld`` on macOS CI by default.
+  The build prefixes embedded in packages then live under a root-owned directory,
+  so an unprivileged user (e.g. one named ``conda`` or ``runner``) can't create
+  them on the machines the packages are installed on. (#2809)
+
+**Fixed:**
+
+* Only pass ``-it`` to ``docker run`` in ``build-locally.py`` when stdin and stdout are a terminal, so local builds work when invoked from scripts and other non-interactive shells
+
+**Authors:**
+
+* Isuru Fernando
+* Matthew R. Becker
+* Michał Górny
+* H. Vetinari
+* Chris Burr
+
+
+
 v2026.12.19
 ====================
 
