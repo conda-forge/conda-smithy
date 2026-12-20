@@ -29,10 +29,10 @@ jobs:
     steps:
       - name: Check for bot token
         env:
-          CONDA_FORGE_ADMIN_TOKEN: ${{ secrets.CONDA_FORGE_ADMIN_TOKEN }}
+          CF_ADMIN_GITHUB_TOKEN: ${{ secrets.CF_ADMIN_GITHUB_TOKEN }}
         run: |
-          if [[ -z "${CONDA_FORGE_ADMIN_TOKEN}" ]]; then
-            echo "::error::The CONDA_FORGE_ADMIN_TOKEN secret is not set"
+          if [[ -z "${CF_ADMIN_GITHUB_TOKEN}" ]]; then
+            echo "::error::The CF_ADMIN_GITHUB_TOKEN secret is not set"
             exit 1
           fi
 
@@ -41,7 +41,7 @@ jobs:
           # rever's authors activity needs the full history and all tags
           fetch-depth: 0
           # push as conda-forge-admin, which can push to main
-          token: ${{ secrets.CONDA_FORGE_ADMIN_TOKEN }}
+          token: ${{ secrets.CF_ADMIN_GITHUB_TOKEN }}
 
       - name: Configure git user
         run: |
@@ -112,7 +112,7 @@ jobs:
 
       - name: Create GitHub release
         env:
-          GH_TOKEN: ${{ secrets.CONDA_FORGE_ADMIN_TOKEN }}
+          GH_TOKEN: ${{ secrets.CF_ADMIN_GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           gh release create "v${VERSION}" \
