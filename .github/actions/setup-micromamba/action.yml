@@ -1,0 +1,33 @@
+name: Set up micromamba
+description: >-
+  Wraps mamba-org/setup-micromamba so that the micromamba version used by
+  this repo's workflows is pinned in one place.
+
+inputs:
+  environment-file:
+    description: Passed through to mamba-org/setup-micromamba.
+    required: false
+    default: ""
+  environment-name:
+    description: Passed through to mamba-org/setup-micromamba.
+    required: false
+    default: ""
+  create-args:
+    description: Passed through to mamba-org/setup-micromamba.
+    required: false
+    default: ""
+  cache-environment:
+    description: Passed through to mamba-org/setup-micromamba.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+      with:
+        micromamba-version: 2.10.0-0
+        environment-file: ${{ inputs.environment-file }}
+        environment-name: ${{ inputs.environment-name }}
+        create-args: ${{ inputs.create-args }}
+        cache-environment: ${{ inputs.cache-environment }}
