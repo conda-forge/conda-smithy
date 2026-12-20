@@ -22,6 +22,11 @@ CONDA_FORGE_YAML_SCHEMA_FILE = (
 )
 
 
+@deprecated(
+    "2026.12",
+    "2027.3",
+    addendum="Internal class",
+)
 class DeprecatedValidator:
     def __init__(self):
         self.hints: list[str] = []
@@ -31,6 +36,15 @@ class DeprecatedValidator:
             self.hints.append(
                 f"'{schema['title']}' is deprecated.\n{schema['description']}"
             )
+
+
+class _DeprecatedValidator:
+    def __init__(self):
+        self.deprecations: list[tuple[str, str]] = []
+
+    def __call__(self, validator, value, instance, schema):
+        if value and instance is not None:
+            self.deprecations.append((schema["title"], schema["description"]))
 
 
 def get_validator_class(deprecated_validator):
@@ -70,7 +84,7 @@ def _validate_json_schema(
             "CONDA_SMITHY_BOT_SCHEMA_URI"
         ]
 
-    deprecated_validator = DeprecatedValidator()
+    deprecated_validator = _DeprecatedValidator()
     validator = get_validator_class(deprecated_validator)(
         _json_schema, registry=Registry(retrieve=_get_json_schema)
     )
@@ -80,11 +94,11 @@ def _validate_json_schema(
             help_url="https://conda-forge.org/docs/maintainer/conda_forge_yml",
             error=validation_error,
         )
-    for validation_hint in deprecated_validator.hints:
+    for title, description in deprecated_validator.deprecations:
         yield msg.fc.SchemaValidationHint(
             filename="conda-forge.yml",
             help_url="https://conda-forge.org/docs/maintainer/conda_forge_yml",
-            hint=validation_hint,
+            hint=f"'{title}' is deprecated.\n{description}",
         )
 
 
