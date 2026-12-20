@@ -1073,22 +1073,18 @@ def main(recipe_dir, conda_forge=False, return_hints=False, feedstock_dir=None):
     # rattler-build-conda-compat
     # is setting a global option to force yaml to be parsed as a string
     # see https://github.com/prefix-dev/rattler-build-conda-compat/issues/88
-    lints_to_skip = feedstock_config.get("linter", {}).get("skip", [])
-    lints, hints = split_lints_hints(
-        filter_lints(
-            chain(
-                _validate_json_schema(feedstock_config),
-                lint_recipe(
-                    meta,
-                    recipe_dir,
-                    conda_forge,
-                    recipe_version=recipe_version,
-                    feedstock_config=feedstock_config,
-                ),
-            ),
-            lints_to_skip,
-        )
+    validation_results = _validate_json_schema(feedstock_config)
+    recipe_results = lint_recipe(
+        meta,
+        recipe_dir,
+        conda_forge,
+        recipe_version=recipe_version,
+        feedstock_config=feedstock_config,
     )
+    combined_results = chain(validation_results, recipe_results)
+    lints_to_skip = feedstock_config.get("linter", {}).get("skip", [])
+    filtered_results = filter_lints(combined_results, lints_to_skip)
+    lints, hints = split_lints_hints(filtered_results)
 
     results = [x.as_string() for x in lints]
     if return_hints:
