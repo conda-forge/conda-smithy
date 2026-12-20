@@ -74,7 +74,9 @@ rm -f "$DONE_CANARY"
 
 # Allow people to specify extra default arguments to `docker run` (e.g. `--rm`)
 DOCKER_RUN_ARGS="${CONDA_FORGE_DOCKER_RUN_ARGS}"
-if [ -z "${CI}" ]; then
+# Only request an interactive TTY when one is available, otherwise
+# `docker run` fails with "the input device is not a TTY"
+if [ -z "${CI}" ] && [ -t 0 ] && [ -t 1 ]; then
     DOCKER_RUN_ARGS="-it ${DOCKER_RUN_ARGS}"
 fi
 
