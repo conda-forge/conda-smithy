@@ -236,14 +236,14 @@
       "skippable": false
     },
     {
-      "name": "SchemaValidationHint",
+      "name": "SchemaDeprecatedKey",
       "identifier": "FC-005",
       "category": "FC",
       "kind": "hint",
       "added_in": "2026.12",
       "deprecated_in": "",
-      "documentation": "The document validaton triggered hints.",
-      "message": "${filename} validation triggered a hint: ${hint}",
+      "documentation": "The document uses a deprecated key.",
+      "message": "${filename}: '${title}' is deprecated.\n${description}",
       "examples": [],
       "path": "conda-forge.yml",
       "skippable": false

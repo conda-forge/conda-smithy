@@ -126,13 +126,14 @@ class SchemaValidationError(LinterMessage, _CondaForgeYmlMessage):
 
 
 @dataclass(kw_only=True)
-class SchemaValidationHint(LinterMessage, _CondaForgeYmlMessage):
-    """The document validaton triggered hints."""
+class SchemaDeprecatedKey(LinterMessage, _CondaForgeYmlMessage):
+    """The document uses a deprecated key."""
 
     kind = "hint"
     identifier = "FC-005"
     added_in = "2026.12"
-    message = "${filename} validation triggered a hint: ${hint}"
+    message = "${filename}: '${title}' is deprecated.\n${description}"
     filename: str
     help_url: str
-    hint: str
+    title: str
+    description: str

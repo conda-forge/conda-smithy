@@ -95,10 +95,11 @@ def _validate_json_schema(
             error=validation_error,
         )
     for title, description in deprecated_validator.deprecations:
-        yield msg.fc.SchemaValidationHint(
+        yield msg.fc.SchemaDeprecatedKey(
             filename="conda-forge.yml",
             help_url="https://conda-forge.org/docs/maintainer/conda_forge_yml",
-            hint=f"'{title}' is deprecated.\n{description}",
+            title=title,
+            description=description,
         )
 
 
@@ -117,8 +118,8 @@ def validate_json_schema(
     for lint in _validate_json_schema(config, schema_file):
         if isinstance(lint, msg.fc.SchemaValidationError):
             errors.append(lint.error)
-        elif isinstance(lint, msg.fc.SchemaValidationHint):
-            hints.append(lint.hint)
+        elif isinstance(lint, msg.fc.SchemaDeprecatedKey):
+            hints.append(str(lint))
         else:
             assert False, "unexpected result from _validate_json_schema()"
 
