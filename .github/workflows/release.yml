@@ -67,10 +67,9 @@ jobs:
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
 
       - name: Set up release env
-        uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+        uses: ./.github/actions/setup-micromamba
         with:
           environment-name: release
-          micromamba-version: 2.10.0-0
           create-args: >-
             python=3.14
             rever
