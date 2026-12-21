@@ -50,6 +50,8 @@ class LinterMessage:
     deprecated_in: ClassVar[str] = ""
     #: Whether the lint should be allowed in `linter.skip`
     skippable: bool = False
+    #: Whether the linter fixed the issue (if possible)
+    fixed: bool = False
 
     @classmethod
     def examples(cls) -> list[Self]:

@@ -1152,6 +1152,7 @@ class LegacyPypiUrl(LinterMessage, _AnyRecipeMessage):
         "PyPI default URL is now files.pythonhosted.org, and not pypi.io."
         " You may want to update the default source url."
     )
+    fixed: bool = False
 
 
 @dataclass(kw_only=True)
