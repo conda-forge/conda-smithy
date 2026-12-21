@@ -137,3 +137,10 @@ class SchemaDeprecatedKey(LinterMessage, _CondaForgeYmlMessage):
     help_url: str
     title: str
     description: str
+
+    def _render_attributes(self) -> dict[str, str]:
+        return {
+            "filename": self.filename,
+            "title": self.title,
+            "description": indent(self.description, "    "),
+        }
