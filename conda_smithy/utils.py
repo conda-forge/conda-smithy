@@ -415,3 +415,8 @@ def fill_workflow_settings_defaults(
     for k, v in simple_defaults.items():
         if workflow_settings.get(k) is None:
             workflow_settings[k] = v
+
+    # Normalize whitespace, so that multiline YAML strings can be used safely
+    workflow_settings["extra_build_options"] = " ".join(
+        (workflow_settings.get("extra_build_options") or "").split()
+    )

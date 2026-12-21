@@ -3639,6 +3639,218 @@ def test_channel_priority_passed_to_rattler_build_only(
             assert "--channel-priority " not in script, name
 
 
+EXTRA_BUILD_OPTIONS_PROVIDERS = {
+    "github_actions": configure_feedstock.render_github_actions,
+    "azure": configure_feedstock.render_azure,
+}
+
+
+def _render_extra_build_options(py_recipe, jinja_env, provider, setting):
+    """Render with the given setting, return rendered options and env by OS."""
+    forge_dir = py_recipe.recipe
+    with open(Path(forge_dir, "conda-forge.yml"), "a") as f:
+        f.write(textwrap.dedent(f"""\
+            provider:
+              linux_64: {provider}
+              osx_64: {provider}
+              win_64: {provider}
+        """))
+        f.write(textwrap.dedent(setting))
+
+    config = configure_feedstock._load_forge_config(
+        forge_dir, "recipe/default_config.yaml"
+    )
+    EXTRA_BUILD_OPTIONS_PROVIDERS[provider](
+        jinja_env=jinja_env, forge_config=config, forge_dir=forge_dir
+    )
+
+    options = {}
+    env = {}
+    if provider == "github_actions":
+        workflow = yaml.safe_load(
+            Path(forge_dir, ".github/workflows/conda-build.yml").read_text()
+        )
+        job = workflow["jobs"]["build"]
+        for entry in job["strategy"]["matrix"]["include"]:
+            os_name = entry["CONFIG"].split("_")[0]
+            options.setdefault(os_name, set()).add(entry.get("extra_build_options"))
+        for os_name, step_id in (
+            ("linux", "build-linux"),
+            ("osx", "build-macos"),
+            ("win", "build-windows"),
+        ):
+            (step,) = (s for s in job["steps"] if s.get("id") == step_id)
+            env[os_name] = step["env"].get("EXTRA_CB_OPTIONS")
+    else:
+        for os_name in ("linux", "osx", "win"):
+            workflow = yaml.safe_load(
+                Path(
+                    forge_dir, f".azure-pipelines/azure-pipelines-{os_name}.yml"
+                ).read_text()
+            )
+            job = workflow["jobs"][0]
+            options[os_name] = {
+                entry.get("extra_build_options")
+                for entry in job["strategy"]["matrix"].values()
+            }
+            (step,) = (
+                s for s in job["steps"] if s.get("displayName", "").startswith("Run ")
+            )
+            env[os_name] = (step["env"] or {}).get("EXTRA_CB_OPTIONS")
+
+    return options, env
+
+
+@pytest.mark.parametrize("provider", EXTRA_BUILD_OPTIONS_PROVIDERS)
+@pytest.mark.parametrize(
+    "setting,expected",
+    [
+        pytest.param(
+            """\
+            workflow_settings:
+              extra_build_options: --foo --bar=baz
+            """,
+            {
+                "linux": {"--foo --bar=baz"},
+                "osx": {"--foo --bar=baz"},
+                "win": {"--foo --bar=baz"},
+            },
+            id="plain",
+        ),
+        pytest.param(
+            """\
+            workflow_settings:
+              extra_build_options: |
+                --foo
+                --bar="a: b" # c
+            """,
+            {
+                "linux": {'--foo --bar="a: b" # c'},
+                "osx": {'--foo --bar="a: b" # c'},
+                "win": {'--foo --bar="a: b" # c'},
+            },
+            id="multiline-special-characters",
+        ),
+        pytest.param(
+            """\
+            workflow_settings:
+              extra_build_options:
+                - os: win
+                  value: --foo
+                - platform: osx_64
+                  value: --bar
+            """,
+            {"linux": {""}, "osx": {"--bar"}, "win": {"--foo"}},
+            id="conditional",
+        ),
+    ],
+)
+def test_extra_build_options(py_recipe, jinja_env, provider, setting, expected):
+    options, env = _render_extra_build_options(py_recipe, jinja_env, provider, setting)
+    assert options == expected
+
+    reference = {
+        "github_actions": "${{ matrix.extra_build_options }}",
+        "azure": "$(extra_build_options)",
+    }[provider]
+    assert env == dict.fromkeys(("linux", "osx", "win"), reference)
+
+    # the variable needs to be forwarded into the container, and the scripts
+    # need to pass it to the build tool
+    scripts = Path(py_recipe.recipe, ".scripts")
+    docker_script = (scripts / "run_docker_build.sh").read_text()
+    assert "           -e EXTRA_CB_OPTIONS \\\n" in docker_script
+    for script, usage in (
+        ("build_steps.sh", "    ${EXTRA_CB_OPTIONS:-} \\\n"),
+        ("run_osx_build.sh", "    ${EXTRA_CB_OPTIONS:-} \\\n"),
+        ("run_win_build.bat", "    %EXTRA_CB_OPTIONS% ^\n"),
+    ):
+        assert usage in (scripts / script).read_text()
+
+
+@pytest.mark.parametrize("provider", EXTRA_BUILD_OPTIONS_PROVIDERS)
+def test_extra_build_options_unset(py_recipe, jinja_env, provider):
+    """Nothing changes in the rendered files when the option is not used."""
+    options, env = _render_extra_build_options(py_recipe, jinja_env, provider, "")
+    assert options == {"linux": {None}, "osx": {None}, "win": {None}}
+    assert env == {"linux": None, "osx": None, "win": None}
+    docker_script = Path(py_recipe.recipe, ".scripts", "run_docker_build.sh")
+    assert "EXTRA_CB_OPTIONS" not in docker_script.read_text()
+
+
+NO_INCLUDE_RECIPE_SETTINGS = [
+    pytest.param("--no-include-recipe", id="plain"),
+    pytest.param("--foo\n--no-include-recipe --bar\n", id="multiline"),
+    pytest.param("--no-include-rec", id="abbreviated"),
+    pytest.param(
+        [
+            {"os": "win", "value": "--no-include-recipe"},
+            {"value": "--foo"},
+        ],
+        id="overridden-conditional",
+    ),
+]
+
+
+def _write_extra_build_options(tmp_path, options, **config):
+    config["workflow_settings"] = {"extra_build_options": options}
+    (tmp_path / "conda-forge.yml").write_text(yaml.safe_dump(config))
+
+
+@pytest.mark.parametrize("options", NO_INCLUDE_RECIPE_SETTINGS)
+@pytest.mark.parametrize(
+    "config",
+    [
+        pytest.param({}, id="default-org"),
+        pytest.param({"github": {"user_or_org": "conda-forge"}}, id="explicit-org"),
+        pytest.param({"github": {"user_or_org": "Conda-Forge"}}, id="org-case"),
+        pytest.param(
+            {
+                "github": {"user_or_org": "other-org"},
+                "conda_forge_output_validation": True,
+            },
+            id="output-validation",
+        ),
+    ],
+)
+def test_no_include_recipe_rejected_for_conda_forge(tmp_path, options, config):
+    _write_extra_build_options(tmp_path, options, **config)
+    with pytest.raises(ValueError, match="--no-include-rec.* is not allowed"):
+        configure_feedstock._load_forge_config(tmp_path, None)
+
+
+def test_no_include_recipe_fails_rerender_without_changes(tmp_path):
+    """The rerender stops before it touches any file in the feedstock."""
+    _write_extra_build_options(tmp_path, "--no-include-recipe")
+    variants = tmp_path / "variants.yaml"
+    variants.write_text("{}")
+    before = {path: path.read_text() for path in tmp_path.rglob("*")}
+
+    with pytest.raises(ValueError, match="--no-include-recipe.* is not allowed"):
+        configure_feedstock.main(
+            str(tmp_path),
+            no_check_uptodate=True,
+            exclusive_config_file="variants.yaml",
+        )
+
+    assert {path: path.read_text() for path in tmp_path.rglob("*")} == before
+
+
+@pytest.mark.parametrize("options", NO_INCLUDE_RECIPE_SETTINGS)
+def test_no_include_recipe_allowed_elsewhere(tmp_path, options):
+    _write_extra_build_options(tmp_path, options, github={"user_or_org": "other-org"})
+    config = configure_feedstock._load_forge_config(tmp_path, None)
+    assert config["workflow_settings"]["extra_build_options"] == options
+
+
+@pytest.mark.parametrize(
+    "options", ["--allow-symlinks-on-windows", "--no-build-id --foo", "", None, []]
+)
+def test_other_extra_build_options_allowed_for_conda_forge(tmp_path, options):
+    _write_extra_build_options(tmp_path, options)
+    configure_feedstock._load_forge_config(tmp_path, None)
+
+
 def test_get_migrations_in_dir_timestamp_formats(tmp_path):
     """The same instant is the same migration, however it is written."""
     for name, ts in [
