@@ -1256,7 +1256,6 @@ class SourceHashEmptyFile(LinterMessage, _AnyRecipeMessage):
         "the URL and recompute the checksum from the actual downloaded "
         "file."
     )
-    skippable = True
     algorithm: str
 
     @classmethod
