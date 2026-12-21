@@ -1075,16 +1075,20 @@ def main(
         )
     )
 
-    if fix and any(x.fixed for x in chain(lints, hints)):
-        with open(recipe_file, "w", encoding="utf-8") as fp:
-            yl.dump(meta, fp)
+    if fix:
+        fixed = [x.as_string() for x in chain(lints, hints) if x.fixed]
+        if fixed:
+            with open(recipe_file, "w", encoding="utf-8") as fp:
+                yl.dump(meta, fp)
 
-    results = [x.as_string() for x in lints]
+    results = [x.as_string() for x in lints if not x.fixed]
     results.extend([_format_validation_msg(err) for err in validation_errors])
+    hint_strings = [x.as_string() for x in hints if not x.fixed]
+    hint_strings.extend(validation_hints)
 
-    if return_hints:
-        hint_strings = [x.as_string() for x in hints]
-        hint_strings.extend(validation_hints)
+    if fix:
+        return results, hint_strings, fixed
+    elif return_hints:
         return results, hint_strings
     else:
         return results

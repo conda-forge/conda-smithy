@@ -645,13 +645,24 @@ class RecipeLint(Subcommand):
 
         all_good = True
         for recipe in args.recipe_directory:
-            lints, hints = linter.main(
+            ret = linter.main(
                 os.path.join(recipe),
                 conda_forge=args.conda_forge,
                 return_hints=True,
                 feedstock_dir=args.feedstock_dir,
                 fix=args.fix,
             )
+            if args.fix:
+                lints, hints, fixed = ret
+            else:
+                lints, hints = ret
+            if fixed:
+                print(
+                    "{} had some issues auto-fixed:\n  {}".format(
+                        recipe,
+                        "\n  ".join([lint.replace("\n", "\n    ") for lint in fixed]),
+                    )
+                )
             if lints:
                 all_good = False
                 print(

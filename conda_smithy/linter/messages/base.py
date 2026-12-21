@@ -140,8 +140,7 @@ class LinterMessage:
         return asdict(self)
 
     def __str__(self) -> str:
-        prefix = "[FIXED] " if self.fixed else ""
-        return f"{prefix}{self._render()}"
+        return self._render()
 
     # convenience alias; FIXME: remove once we bump major
     # FIXME: Remove usage from append_if_absent too!
