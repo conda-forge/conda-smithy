@@ -247,7 +247,7 @@
   email: isuru.11@cse.mrt.ac.lk
   alternate_emails:
   - isuruf@gmail.com
-  num_commits: 692
+  num_commits: 693
   first_commit: 2017-01-08 22:03:03
   github: isuruf
 - name: Julian Rüth
@@ -697,7 +697,7 @@
   email: mgorny@gentoo.org
   alternate_emails:
   - mgorny@quansight.com
-  num_commits: 267
+  num_commits: 268
   first_commit: 2024-11-06 09:06:27
   github: mgorny
 - name: Matt Chan
@@ -874,3 +874,7 @@
   email: 145515129+Boulea7@users.noreply.github.com
   num_commits: 1
   first_commit: 2026-12-03 07:31:22
+- name: automatic conda-forge administrator
+  email: condaforge@gmail.com
+  num_commits: 2
+  first_commit: 2026-12-20 23:26:01

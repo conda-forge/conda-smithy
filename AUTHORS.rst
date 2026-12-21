@@ -122,6 +122,7 @@ Authors are sorted by number of commits.
 * Benjamin Bertrand
 * Atishay Jain
 * alokshresthadev
+* automatic conda-forge administrator
 * lorenz
 * Tom Augspurger
 * Ryan May
