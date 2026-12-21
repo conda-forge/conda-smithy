@@ -6,7 +6,6 @@ import time
 from collections.abc import Generator, Mapping
 from functools import lru_cache
 from glob import glob
-from itertools import chain
 from pathlib import Path
 from typing import Any, Optional
 
@@ -158,7 +157,7 @@ def _get_recipe_config_keys(recipe_dir: Optional[str] = None) -> dict:
 @deprecated(
     "2026.12",
     "2027.3",
-    addendum="Internal function.",
+    addendum="Use lint_recipe() instead.",
 )
 def lintify_forge_yaml(
     recipe_dir: Optional[str] = None, feedstock_config: Any = None
@@ -219,7 +218,10 @@ def lint_recipe(
     recipe_dirname = os.path.basename(recipe_dir) if recipe_dir else "recipe"
     is_staged_recipes = recipe_dirname != "recipe"
 
-    # 0: Top level keys should be expected
+    # 0: Lint conda-forge.yml
+    yield from _validate_json_schema(feedstock_config)
+
+    # 0b: Top level keys should be expected
     unexpected_sections = []
     if recipe_version == 0:
         expected_keys = EXPECTED_SECTION_ORDER
@@ -1067,18 +1069,15 @@ def main(recipe_dir, conda_forge=False, return_hints=False, feedstock_dir=None):
     recipe_version = 1 if build_tool == RATTLER_BUILD_TOOL else 0
 
     feedstock_config = _get_feedstock_config(recipe_dir)
-
-    validation_results = _validate_json_schema(feedstock_config)
-    recipe_results = lint_recipe(
+    results = lint_recipe(
         meta,
         recipe_dir,
         conda_forge,
         recipe_version=recipe_version,
         feedstock_config=feedstock_config,
     )
-    combined_results = chain(validation_results, recipe_results)
     lints_to_skip = feedstock_config.get("linter", {}).get("skip", [])
-    filtered_results = filter_lints(combined_results, lints_to_skip)
+    filtered_results = filter_lints(results, lints_to_skip)
     lints, hints = split_lints_hints(filtered_results)
 
     results = [x.as_string() for x in lints]
