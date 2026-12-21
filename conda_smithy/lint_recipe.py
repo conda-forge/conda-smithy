@@ -450,7 +450,7 @@ def lint_recipe(
     yield from _hint_check_spdx(about_section)
 
     # 5: yield from _hint pypi.io -> files.pythonhosted.org
-    yield from _hint_legacy_pypi_url(sources_section)
+    yield from _hint_legacy_pypi_url(sources_section, fix=fix)
 
     # 6: warn of `name =version=build` specs, suggest `name version build`
     # see https://github.com/conda/conda-build/issues/5571#issuecomment-2604505922

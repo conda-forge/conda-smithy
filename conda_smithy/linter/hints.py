@@ -41,6 +41,7 @@ def _hint_pip_usage(build_section) -> Generator[LinterMessage]:
 
 def _hint_legacy_pypi_url(
     sources_section: list[dict[str, Any]],
+    fix: bool = False,
 ) -> Generator[LinterMessage]:
     """
     Grayskull and conda-forge default recipe used to have pypi.io as a default,
@@ -51,8 +52,18 @@ def _hint_legacy_pypi_url(
     for source_section in sources_section:
         source = source_section.get("url", "") or ""
         sources = [source] if isinstance(source, str) else source
-        if any(s.startswith("https://pypi.io/") for s in sources):
-            yield msg.r.LegacyPypiUrl()
+        found = False
+        for i, s in enumerate(sources):
+            if s.startswith("https://pypi.io/"):
+                found = True
+                if fix:
+                    sources[i] = s.replace(
+                        "https://pypi.io/", "https://files.pythonhosted.org/", 1
+                    )
+        if found:
+            if fix and isinstance(source, str):
+                source_section["url"] = sources[0]
+            yield msg.r.LegacyPypiUrl(fixed=fix)
 
 
 def _hint_suggest_noarch(

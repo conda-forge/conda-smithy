@@ -50,6 +50,8 @@ class LinterMessage:
     deprecated_in: ClassVar[str] = ""
     #: Whether the lint should be allowed in `linter.skip`
     skippable: bool = False
+    #: Whether the linter fixed the issue (if possible)
+    fixed: bool = False
 
     @classmethod
     def examples(cls) -> list[Self]:
@@ -138,7 +140,7 @@ class LinterMessage:
         return asdict(self)
 
     def __str__(self) -> str:
-        return self._render()
+        return self._render() + (" [FIXED]" if self.fixed else "")
 
     # convenience alias; FIXME: remove once we bump major
     # FIXME: Remove usage from append_if_absent too!
