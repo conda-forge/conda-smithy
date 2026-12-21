@@ -2,20 +2,24 @@ from __future__ import annotations
 
 import copy
 import inspect
+import logging
 import os
 import re
 import time
 import tomllib
 from collections.abc import Generator, Iterable, Mapping, Sequence
+from enum import StrEnum
 from functools import lru_cache, wraps
 from glob import glob
 from typing import Any, Optional, Union
 
 import requests
 from conda.models.version import InvalidVersionSpec, VersionOrder
+from conda_build.config import Config
 from conda_build.metadata import (
     FIELDS as _CONDA_BUILD_FIELDS,
 )
+from conda_build.metadata import get_selectors, select_lines
 from rattler_build_conda_compat import loader as rattler_loader
 from rattler_build_conda_compat.recipe_sources import get_all_sources
 from requests.exceptions import Timeout
@@ -24,6 +28,8 @@ from conda_smithy.deprecations import deprecated
 from conda_smithy.linter import messages as msg
 from conda_smithy.linter.messages.base import LinterMessage
 from conda_smithy.utils import get_yaml
+
+logger = logging.getLogger(__name__)
 
 FIELDS = copy.deepcopy(_CONDA_BUILD_FIELDS)
 
@@ -78,6 +84,52 @@ VALID_PYTHON_BUILD_BACKENDS = [
     "uv-build",
     "pbr",
 ]
+
+
+class LegacyLints(StrEnum):
+    LINT_CHECK_USAGE_OF_WHLS = "lint_check_usage_of_whls"
+    LINT_NOARCH_SELECTORS = "lint_noarch_selectors"
+    LINT_STDLIB = "lint_stdlib"
+    HINT_OS_VERSION = "hint_os_version"
+    HINT_PIP_NO_BUILD_BACKEND = "hint_pip_no_build_backend"
+    HINT_PYTHON_MIN = "hint_python_min"
+    HINT_NOARCH_PYTHON_TEST_LATEST = "hint_noarch_python_test_latest"
+    HINT_PYTHON_VERSION_INDEPENDENT_TEST_LATEST = (
+        "hint_python_version_independent_test_latest"
+    )
+    HINT_ABI3_CROSS_PYTHON_RUN_EXPORTS = "hint_abi3_cross_python_run_exports"
+    HINT_ABI3_MISSING_ABI3AUDIT = "hint_abi3_missing_abi3audit"
+    HINT_REDUNDANT_PYTHON_MIN = "hint_redundant_python_min"
+    HINT_RATTLER_BUILD_SP_DIR = "hint_rattler_build_sp_dir"
+
+
+LEGACY_LINT_MAPPING = {
+    LegacyLints.LINT_CHECK_USAGE_OF_WHLS: (
+        "CompiledWheelsNotAllowed",
+        "PureWheelsNotAllowedNoarch",
+        "PureWheelsNotAllowed",
+    ),
+    LegacyLints.LINT_NOARCH_SELECTORS: (
+        "NoarchSelectorsV0",
+        "NoarchSelectorsV1",
+    ),
+    LegacyLints.LINT_STDLIB: (
+        "StdlibJinja",
+        "StdlibSysroot",
+        "StdlibMacos",
+    ),
+    LegacyLints.HINT_OS_VERSION: ("OsVersionLower",),
+    LegacyLints.HINT_PIP_NO_BUILD_BACKEND: ("PythonBuildBackendHost",),
+    LegacyLints.HINT_PYTHON_MIN: ("PythonMinPin",),
+    LegacyLints.HINT_NOARCH_PYTHON_TEST_LATEST: ("NoarchPythonTestLatest",),
+    LegacyLints.HINT_PYTHON_VERSION_INDEPENDENT_TEST_LATEST: (
+        "PythonVersionIndependentTestLatest",
+    ),
+    LegacyLints.HINT_ABI3_CROSS_PYTHON_RUN_EXPORTS: ("Abi3CrossPythonRunExports",),
+    LegacyLints.HINT_ABI3_MISSING_ABI3AUDIT: ("Abi3MissingAbi3Audit",),
+    LegacyLints.HINT_REDUNDANT_PYTHON_MIN: ("RedundantPythonMin",),
+    LegacyLints.HINT_RATTLER_BUILD_SP_DIR: ("RattlerSpdir",),
+}
 
 
 # TODO: Remove structured_lints arg here and below, once we have proper schema check in place.
@@ -314,11 +366,16 @@ def load_linter_toml_metadata():
     return tomllib.loads(hints_toml_str)
 
 
+def _try_get_global_pinning_yaml() -> Optional[str]:
+    """conda-forge's global pinning file, or None if it cannot be fetched."""
+    url = f"{PINNING_FEEDSTOCK_RAW}/recipe/conda_build_config.yaml"
+    return _try_fetch_url_content_cached(url)
+
+
 def get_global_pinning_python_min() -> Optional[str]:
     """The default `python_min` from conda-forge's global pinning, as a
     string, or None if it cannot be fetched."""
-    url = f"{PINNING_FEEDSTOCK_RAW}/recipe/conda_build_config.yaml"
-    if (pinning_yaml := _try_fetch_url_content_cached(url)) is None:
+    if (pinning_yaml := _try_get_global_pinning_yaml()) is None:
         return None
     python_min = get_yaml().load(pinning_yaml).get("python_min")
     if isinstance(python_min, Sequence) and not isinstance(python_min, str):
@@ -326,6 +383,54 @@ def get_global_pinning_python_min() -> Optional[str]:
         # exceptions gated by selector comments (e.g. win-arm64)
         python_min = python_min[0] if python_min else None
     return str(python_min) if python_min is not None else None
+
+
+def _get_selector_namespace(subdir: str) -> dict[str, Any]:
+    """Selector namespace for `subdir`, e.g. `win-arm64`."""
+    platform, arch = subdir.split("-", 1)
+    return get_selectors(Config(host_platform=platform, host_arch=arch))
+
+
+def _drop_empty_values(variant_config: Any) -> dict[str, Any]:
+    if not isinstance(variant_config, Mapping):
+        return {}
+    # keys whose values were all removed by selectors are loaded as None
+    return {k: v for k, v in variant_config.items() if v is not None}
+
+
+def _try_load_recipe_config_for_subdir(
+    recipe_config_file: str, subdir: str
+) -> Optional[dict[str, Any]]:
+    """Variant config of `recipe/{conda_build_config,variants}.yaml` with the
+    selectors evaluated for `subdir`, or None if the file cannot be parsed.
+
+    As in conda-build, variant keys used in selectors count as False."""
+    namespace = _get_selector_namespace(subdir)
+    try:
+        if os.path.basename(recipe_config_file) == "variants.yaml":
+            return rattler_loader.parse_recipe_config_file(
+                recipe_config_file, namespace, allow_missing_selector=True
+            )
+        with open(recipe_config_file, encoding="utf-8") as fh:
+            text = fh.read()
+        content = get_yaml().load(
+            select_lines(text, namespace, variants_in_place=False)
+        )
+        return _drop_empty_values(content)
+    except Exception as e:
+        logger.debug("Could not evaluate %s for %s: %r", recipe_config_file, subdir, e)
+        return None
+
+
+def _try_get_global_pinning_for_subdir(subdir: str) -> Optional[dict[str, Any]]:
+    """conda-forge's global pinning with the selectors evaluated for
+    `subdir`, or None if it cannot be fetched."""
+    if (pinning_yaml := _try_get_global_pinning_yaml()) is None:
+        return None
+    namespace = _get_selector_namespace(subdir)
+    return _drop_empty_values(
+        get_yaml().load(select_lines(pinning_yaml, namespace, variants_in_place=False))
+    )
 
 
 def flatten_v1_if_else(requirements: list[str | dict] | str) -> list[str]:
@@ -512,3 +617,24 @@ def _wrap_hint(func, *, args_after_hints: int = 0):
     return _wrap_lint(
         func, lints=False, hints=True, args_after_lints_hints=args_after_hints
     )
+
+
+def convert_legacy_lints(lints_to_skip: list[str]) -> Generator[str, None, None]:
+    """Replace legacy ``linter.skip`` values with new ones"""
+    for x in lints_to_skip:
+        replacements = LEGACY_LINT_MAPPING.get(x)
+        if replacements is not None:
+            yield msg.fc.LegacyLinterSkip(legacy_value=x, replacement=replacements)
+            yield from replacements
+        else:
+            yield x
+
+
+def filter_lints(
+    lints: Iterable[LinterMessage], lints_to_skip: list[str]
+) -> Generator[LinterMessage, None, None]:
+    """Remove ``LinterMessage`` classes listed in ``lints_to_skip``"""
+    lints_to_skip = list(convert_legacy_lints(lints_to_skip))
+    for x in lints:
+        if not x.skippable or x.__class__.__name__ not in lints_to_skip:
+            yield x

@@ -151,7 +151,7 @@ DEFAULT_PROVIDERS = {
     "linux_riscv64": "github_actions",
     "linux_s390x": "github_actions",  # emulated
     "osx_64": "azure",
-    "osx_arm64": "azure",
+    "osx_arm64": "github_actions",
     "win_64": "github_actions",
     "win_arm64": "github_actions",
 }
@@ -161,7 +161,7 @@ NATIVE_CI_PROVIDER = {
     "linux_aarch64": "github_actions",
     "linux_riscv64": "github_actions",
     "osx_64": "azure",
-    "osx_arm64": "azure",
+    "osx_arm64": "github_actions",
     "win_64": "github_actions",
     "win_arm64": "github_actions",
 }
@@ -1556,6 +1556,13 @@ def _get_platforms_of_provider(provider, forge_config):
 
 
 def _render_template_files(forge_config, jinja_env, template_files, forge_dir):
+    # rattler-build only accepts strict and disabled. Allow lower-priority
+    # channels for flexible solves without changing conda-build's configuration.
+    rattler_priority_mapping = {"flexible": "disabled"}
+    priority = forge_config.get("channel_priority")
+    rattler_channel_priority = rattler_priority_mapping.get(priority, priority)
+    forge_config["rattler_channel_priority"] = rattler_channel_priority
+
     for template_file in template_files:
         template = jinja_env.get_template(os.path.basename(template_file) + ".tmpl")
         target_fname = os.path.join(forge_dir, template_file)
@@ -1676,34 +1683,31 @@ def _github_actions_specific_setup(jinja_env, forge_config, forge_dir, platform)
 
         data["gha_runs_on"] = []
         with_gpu = False
+        on_hosted_win_runner = False
         on_namespace = False
         for label in labels:
             if label.startswith("cirun-"):
                 # Patch Cirun runners to add some extra debug info
                 label += "--${{ github.run_id }}-" + data["config_name_short"]
+            elif label.startswith("namespace-profile-"):
+                on_namespace = True
+                if "-on-linux-" in label:
+                    label += ";container.privileged=true;container.mount-scratch=true"
+            # All non-hosted GHA runners use a provider-* prefix.
+            elif label.startswith("windows-"):
+                on_hosted_win_runner = True
             if "gpu" in label.lower():
                 # Having 'gpu' in one label name is enough to trigger
                 # the extra docker args needed on Linux
                 with_gpu = True
-            if label.startswith("namespace-profile-"):
-                on_namespace = True
-                if "-on-linux-" in label:
-                    label += ";container.privileged=true;container.mount-scratch=true"
             data["gha_runs_on"].append(label)
 
-        # Note that win-arm64 runners do not have D:
-        on_hosted_win_64_runner = {
-            "windows-latest",
-            "windows-2022",
-            "windows-2025",
-            "windows-2025-vs2026",
-        }.intersection(data["gha_runs_on"])
         fill_workflow_settings_defaults(
             workflow_settings,
             "github_actions",
             platform,
             data["build_platform"],
-            "D:" if on_hosted_win_64_runner or on_namespace else "C:",
+            "D:" if on_hosted_win_runner or on_namespace else "C:",
         )
         data.update(workflow_settings)
         # support scripts are all executable, and may also be templates (for artifact creation)
@@ -1859,7 +1863,7 @@ def _azure_specific_setup(jinja_env, forge_config, forge_dir, platform):
             if docker_image := data.get("config", {}).get("docker_image"):
                 config_rendered["DOCKER_IMAGE"] = docker_image[-1]
         elif platform == "win":
-            config_rendered["build_platform"] = data["build_platform"]
+            config_rendered["CF_BUILD_PLATFORM"] = data["build_platform"]
         elif platform != "osx":
             raise ValueError(f"Unknown build platform: '{data['build_platform']}'")
 

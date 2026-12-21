@@ -69,6 +69,9 @@ Authors are sorted by number of commits.
 * Philippe Blain
 * Ben Mares
 * Mervin Fansler
+* Dan Yeaw
+* velonica0
+* ssyunuss
 * Matt McCormick
 * Jan Janßen
 * xoviat
@@ -77,8 +80,6 @@ Authors are sorted by number of commits.
 * David Hirschfeld
 * Finn Womack
 * M Bussonnier
-* Dan Yeaw
-* velonica0
 * Josh Barnes
 * Tobias Megies
 * Jonathan Helmus
@@ -121,6 +122,7 @@ Authors are sorted by number of commits.
 * Benjamin Bertrand
 * Atishay Jain
 * alokshresthadev
+* automatic conda-forge administrator
 * lorenz
 * Tom Augspurger
 * Ryan May
@@ -164,3 +166,6 @@ Authors are sorted by number of commits.
 * Sophia Castellarin
 * Jirawat Iamsamang
 * Lionel GUEZ
+* Salim B
+* David L. Qiu
+* Boulea7

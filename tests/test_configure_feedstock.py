@@ -307,6 +307,7 @@ def test_upload_on_branch_azure(upload_on_branch_recipe, jinja_env):
     ) as fp:
         build_script_win = fp.read()
     assert "BUILD_SOURCEBRANCHNAME" in build_script_win
+    assert "echo Running build setup" in build_script_win.splitlines()
 
     with open(
         os.path.join(
@@ -320,6 +321,61 @@ def test_upload_on_branch_azure(upload_on_branch_recipe, jinja_env):
         'UPLOAD_ON_BRANCH="foo-branch"' in content_lin["jobs"][0]["steps"][1]["script"]
     )
     assert "BUILD_SOURCEBRANCHNAME" in content_lin["jobs"][0]["steps"][1]["script"]
+
+
+@pytest.mark.parametrize("provider", ["azure", "github_actions"])
+def test_windows_build_platform(py_recipe, jinja_env, provider):
+    """
+    Test to ensure `target_platform` isn't used as a variable in the build scripts.
+
+    Using `target_platform` as a variable can lead to issues, due to the way that
+    environment variables on unix are case-sensitive (so $FOO and $foo are different),
+    whereas on windows (and through Python's os.environ that's used by conda-build),
+    they may coincide. This can lead to spuriously undefined values, see #2679.
+    """
+    config = py_recipe.config
+    config["provider"]["win"] = provider
+    config["build_platform"]["win_arm64"] = "win_64"
+    root = Path(py_recipe.recipe)
+    render = getattr(configure_feedstock, f"render_{provider}")
+    render(jinja_env=jinja_env, forge_config=config, forge_dir=py_recipe.recipe)
+
+    if provider == "azure":
+        workflow = yaml.safe_load(
+            (root / ".azure-pipelines/azure-pipelines-win.yml").read_text()
+        )
+        job = workflow["jobs"][0]
+        rows = job["strategy"]["matrix"].values()
+        step = next(s for s in job["steps"] if s["displayName"] == "Run Windows build")
+        platform_ref = "$(CF_BUILD_PLATFORM)"
+    else:
+        workflow = yaml.safe_load(
+            (root / ".github/workflows/conda-build.yml").read_text()
+        )
+        job = workflow["jobs"]["build"]
+        rows = job["strategy"]["matrix"]["include"]
+        step = next(s for s in job["steps"] if s["name"] == "Build on windows")
+        platform_ref = "${{ matrix.CF_BUILD_PLATFORM }}"
+
+    cross_builds = [row for row in rows if row["CONFIG"].startswith("win_arm64")]
+    assert {row["CF_BUILD_PLATFORM"] for row in cross_builds} == {"win-64"}
+    assert step["env"]["CF_BUILD_PLATFORM"] == platform_ref
+    assert "BUILD_PLATFORM" not in {name.upper() for name in step["env"]}
+    assert all("build_platform" not in row for row in cross_builds)
+    if config["conda_build_tool"] == "rattler-build":
+        script = (root / ".scripts/run_win_build.bat").read_text()
+        assert "--target-platform %CF_HOST_PLATFORM%" in script
+
+
+@pytest.mark.parametrize("test_mode", ["native", "native_and_emulated"])
+def test_windows_cross_build_platform_check(py_recipe, jinja_env, test_mode):
+    py_recipe.config["provider"]["win"] = "azure"
+    py_recipe.config["test"] = test_mode
+    configure_feedstock.render_azure(
+        jinja_env=jinja_env, forge_config=py_recipe.config, forge_dir=py_recipe.recipe
+    )
+    script = (Path(py_recipe.recipe) / ".scripts" / "run_win_build.bat").read_text()
+    assert 'if not "%CF_HOST_PLATFORM%" == "%CF_BUILD_PLATFORM%" (' in script
 
 
 def test_upload_on_branch_github_actions(upload_on_branch_recipe, jinja_env):
@@ -525,6 +581,42 @@ def test_secrets(py_recipe, jinja_env):
                 step.get("env", {}).get("BINSTAR_TOKEN", None) == "$(BINSTAR_TOKEN)"
                 for step in config["steps"]
             )
+
+
+@pytest.mark.parametrize(
+    "conda_install_tool,download_line",
+    [
+        (
+            "micromamba",
+            "curl --fail --retry 5 --retry-delay 5 --retry-all-errors -L -o "
+            '"${MICROMAMBA_EXE}" "${MICROMAMBA_URL}"',
+        ),
+        (
+            "pixi",
+            "curl --fail --retry 5 --retry-delay 5 --retry-all-errors -L -o "
+            '"${PIXI_EXE}" "${PIXI_URL}"',
+        ),
+        (
+            "conda",
+            "curl --fail --retry 5 --retry-delay 5 --retry-all-errors -L -O "
+            '"${MINIFORGE_URL}/${MINIFORGE_FILE}"',
+        ),
+    ],
+    ids=["micromamba", "pixi", "miniforge"],
+)
+def test_osx_build_downloads_retry_all_errors(
+    py_recipe, jinja_env, conda_install_tool, download_line
+):
+    py_recipe.config["conda_install_tool"] = conda_install_tool
+    configure_feedstock.render_azure(
+        jinja_env=jinja_env,
+        forge_config=py_recipe.config,
+        forge_dir=py_recipe.recipe,
+    )
+
+    script = (Path(py_recipe.recipe) / ".scripts" / "run_osx_build.sh").read_text()
+    curl_lines = [line for line in script.splitlines() if line.startswith("curl ")]
+    assert curl_lines == [download_line]
 
 
 @pytest.mark.parametrize("store_artifacts", ["false", "true"])
@@ -2709,8 +2801,8 @@ def test_tools_build_paths_gha(py_recipe, jinja_env, win64_label: str, cross: bo
 
     expected = {
         target_built_on_linux_64: ("~/miniforge3", "build_artifacts"),
-        target_built_on_osx_arm64: ("~/miniforge3", "~/miniforge3/conda-bld"),
-        target_built_on_win_arm64: (r"C:\Miniforge", r"C:\\bld\\"),
+        target_built_on_osx_arm64: ("~/miniforge3", "/opt/conda-bld"),
+        target_built_on_win_arm64: (r"D:\Miniforge", r"D:\\bld\\"),
         target_built_on_win_64: (
             (r"C:\Miniforge", r"C:\\bld\\")
             if (win64_label or "").startswith("blacksmith")
@@ -2770,7 +2862,7 @@ def test_tools_build_paths_azure(py_recipe, jinja_env, cross: bool):
             target_built_on_linux_64: ("~/miniforge3", "build_artifacts"),
         },
         "osx": {
-            target_built_on_osx_arm64: ("~/miniforge3", "~/miniforge3/conda-bld"),
+            target_built_on_osx_arm64: ("~/miniforge3", "/opt/conda-bld"),
         },
         "win": {
             target_built_on_win_64: (r"D:\Miniforge", r"D:\\bld\\"),
@@ -2965,7 +3057,7 @@ def test_tools_build_paths_gha_override_tools_dir(py_recipe, jinja_env):
         workflow = yaml.safe_load(f)
 
     expected = {
-        "macos-15-intel": ("~/foo", "~/foo/conda-bld"),
+        "macos-15-intel": ("~/foo", "/opt/conda-bld"),
         "ubuntu-latest": ("~/foo", "build_artifacts"),
         "windows-11-arm": (r"C:\foo", r"C:\\bld\\"),
         "windows-2022": (r"C:\foo", r"C:\\bld\\"),
@@ -3510,29 +3602,24 @@ def test_namespace_pagefile_label(py_recipe, jinja_env):
     )
 
 
-def test_channel_priority_passed_to_rattler_build_only(py_recipe, jinja_env):
-    """channel_priority reaches ``rattler-build build`` verbatim, and only there.
-
-    rattler-build uses its own resolver and does not read conda's condarc, so the
-    ``conda config --env --set channel_priority`` translation conda-build relies on
-    (in conda-forge-ci-setup) has no effect on a v1 recipe. conda-smithy must pass the
-    value explicitly as ``--channel-priority`` on the ``rattler-build build`` command.
-
-    Two invariants are locked in here:
-
-    * The value is passed **as-is**, not remapped. ``flexible`` is used precisely
-      because rattler-build does not (yet) accept it: conda-smithy should forward it
-      faithfully and let rattler-build decide, rather than silently rewriting it to
-      ``disabled`` (which would become a latent bug the day rattler-build gains a
-      flexible mode).
-    * The flag is emitted **only** for rattler-build. conda-build already consumes
-      ``channel_priority`` from conda-forge.yml via conda-forge-ci-setup, so a
-      ``--channel-priority`` argument there would be redundant (and conda-build does
-      not accept it).
-    """
+@pytest.mark.parametrize(
+    ("priority", "expected"),
+    [
+        ("strict", "strict"),
+        ("disabled", "disabled"),
+        ("flexible", "disabled"),
+        (None, None),
+    ],
+)
+def test_channel_priority_passed_to_rattler_build_only(
+    py_recipe, jinja_env, priority, expected
+):
+    """Only rattler-build needs a CLI flag. conda-build uses conda's config."""
     config = copy.deepcopy(py_recipe.config)
-    config["channel_priority"] = "flexible"
+    config["channel_priority"] = priority
     config["provider"]["linux_64"] = "github_actions"
+    config["provider"]["osx"] = "github_actions"
+    config["provider"]["win"] = "github_actions"
 
     configure_feedstock.render_github_actions(
         jinja_env=jinja_env,
@@ -3540,14 +3627,16 @@ def test_channel_priority_passed_to_rattler_build_only(py_recipe, jinja_env):
         forge_dir=py_recipe.recipe,
     )
 
-    build_steps = Path(py_recipe.recipe, ".scripts", "build_steps.sh").read_text()
-
-    if config.get("conda_build_tool") == "rattler-build":
-        assert "rattler-build build" in build_steps
-        assert "--channel-priority flexible" in build_steps, (
-            "the rattler-build invocation must carry channel_priority from "
-            "conda-forge.yml, passed through verbatim"
-        )
+    for name in ("build_steps.sh", "run_osx_build.sh", "run_win_build.bat"):
+        script = Path(py_recipe.recipe, ".scripts", name).read_text()
+        if config["conda_build_tool"] == "rattler-build":
+            command = "rattler-build.exe" if name.endswith(".bat") else "rattler-build"
+            assert f"{command} build" in script, name
+            build = script.split(f"{command} build", 1)[1].split("\n\n", 1)[0]
+            flags = re.findall(r"--channel-priority (\S+)", build)
+            assert flags == ([expected] if expected else []), name
+        else:
+            assert "--channel-priority " not in script, name
 
 
 def test_get_migrations_in_dir_timestamp_formats(tmp_path):

@@ -1,5 +1,6 @@
 import json
 import os
+from collections.abc import Generator
 from pathlib import Path
 
 import requests
@@ -7,6 +8,10 @@ from jsonschema import Draft202012Validator, validators
 from jsonschema.exceptions import ValidationError
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
+
+from conda_smithy.deprecations import deprecated
+from conda_smithy.linter import messages as msg
+from conda_smithy.linter.messages.base import LinterMessage
 
 CONDA_FORGE_YAML_DEFAULTS_FILE = (
     Path(__file__).resolve().parent / "data" / "conda-forge.yml"
@@ -17,6 +22,11 @@ CONDA_FORGE_YAML_SCHEMA_FILE = (
 )
 
 
+@deprecated(
+    "2026.12",
+    "2027.3",
+    addendum="Internal class",
+)
 class DeprecatedValidator:
     def __init__(self):
         self.hints: list[str] = []
@@ -28,6 +38,15 @@ class DeprecatedValidator:
             )
 
 
+class _DeprecatedValidator:
+    def __init__(self):
+        self.deprecations: list[tuple[str, str]] = []
+
+    def __call__(self, validator, value, instance, schema):
+        if value and instance is not None:
+            self.deprecations.append((schema["title"], schema["description"]))
+
+
 def get_validator_class(deprecated_validator):
     all_validators = dict(Draft202012Validator.VALIDATORS)
     all_validators["deprecated"] = deprecated_validator
@@ -37,10 +56,10 @@ def get_validator_class(deprecated_validator):
     )
 
 
-def validate_json_schema(
+def _validate_json_schema(
     config,
     schema_file: str | Path | None = None,
-) -> tuple[list[ValidationError], list[str]]:
+) -> Generator[LinterMessage]:
     # Validate the merged configuration against a JSON schema
     if not schema_file:
         schema_file = CONDA_FORGE_YAML_SCHEMA_FILE
@@ -65,8 +84,43 @@ def validate_json_schema(
             "CONDA_SMITHY_BOT_SCHEMA_URI"
         ]
 
-    deprecated_validator = DeprecatedValidator()
+    deprecated_validator = _DeprecatedValidator()
     validator = get_validator_class(deprecated_validator)(
         _json_schema, registry=Registry(retrieve=_get_json_schema)
     )
-    return list(validator.iter_errors(config)), deprecated_validator.hints
+    for validation_error in validator.iter_errors(config):
+        yield msg.fc.SchemaValidationError(
+            filename="conda-forge.yml",
+            help_url="https://conda-forge.org/docs/maintainer/conda_forge_yml",
+            error=validation_error,
+        )
+    for title, description in deprecated_validator.deprecations:
+        yield msg.fc.SchemaDeprecatedKey(
+            filename="conda-forge.yml",
+            help_url="https://conda-forge.org/docs/maintainer/conda_forge_yml",
+            title=title,
+            description=description,
+        )
+
+
+@deprecated(
+    "2026.12",
+    "2027.3",
+    addendum="Internal function.",
+)
+def validate_json_schema(
+    config,
+    schema_file: str | Path | None = None,
+) -> tuple[list[ValidationError], list[str]]:
+    errors = []
+    hints = []
+
+    for lint in _validate_json_schema(config, schema_file):
+        if isinstance(lint, msg.fc.SchemaValidationError):
+            errors.append(lint.error)
+        elif isinstance(lint, msg.fc.SchemaDeprecatedKey):
+            hints.append(str(lint))
+        else:
+            assert False, "unexpected result from _validate_json_schema()"
+
+    return errors, hints

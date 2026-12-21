@@ -1,0 +1,122 @@
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: >-
+          Version to release, e.g. 2026.12.20. Defaults to today's date (UTC)
+          in YYYY.M.D format, without leading zeros.
+        required: false
+        default: ""
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -el {0}
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: release
+    runs-on: ubuntu-latest
+    if: github.repository == 'conda-forge/conda-smithy' && github.ref == 'refs/heads/main'
+    steps:
+      - name: Check for bot token
+        env:
+          CF_ADMIN_GITHUB_TOKEN: ${{ secrets.CF_ADMIN_GITHUB_TOKEN }}
+        run: |
+          if [[ -z "${CF_ADMIN_GITHUB_TOKEN}" ]]; then
+            echo "::error::The CF_ADMIN_GITHUB_TOKEN secret is not set"
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # rever's authors activity needs the full history and all tags
+          fetch-depth: 0
+          # push as conda-forge-admin, which can push to main
+          token: ${{ secrets.CF_ADMIN_GITHUB_TOKEN }}
+
+      - name: Configure git user
+        run: |
+          git config --global user.name "automatic conda-forge administrator"
+          git config --global user.email "condaforge@gmail.com"
+
+      - name: Determine version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version="${INPUT_VERSION:-$(date -u +%Y.%-m.%-d)}"
+          version="${version#v}"
+          if [[ ! "${version}" =~ ^[0-9]{4}\.[1-9][0-9]?\.[1-9][0-9]?(\.[0-9]+)?$ ]]; then
+            echo "::error::Invalid version '${version}', expected YYYY.M.D without leading zeros"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v${version}" >/dev/null; then
+            echo "::error::Tag v${version} already exists; manually pass version (with day+1) to release again today"
+            exit 1
+          fi
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up release env
+        uses: ./.github/actions/setup-micromamba
+        with:
+          environment-name: release
+          create-args: >-
+            python=3.14
+            rever
+            xonsh
+            python-build
+            setuptools
+            setuptools-scm
+
+      - name: Update AUTHORS and CHANGELOG
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          # runs the activities configured in rever.xsh; each one commits its changes.
+          # rever calls `git shortlog` without a revision, which reads from stdin
+          # unless it is a terminal, so give it a pseudo-terminal via `script`.
+          script -qec "rever ${VERSION}" /dev/null < /dev/null
+          git log --oneline origin/main..HEAD
+
+      - name: Tag release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git tag -a "v${VERSION}" -m "conda-smithy ${VERSION}"
+
+      - name: Build sdist
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          python -m build --sdist --no-isolation
+          test -f "dist/conda_smithy-${VERSION}.tar.gz"
+
+      - name: Push commits and tag
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git push --atomic origin HEAD:main "v${VERSION}"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.CF_ADMIN_GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "v${VERSION}" \
+            --verify-tag \
+            --title "v${VERSION}" \
+            --notes-file rever/LATEST \
+            "dist/conda_smithy-${VERSION}.tar.gz"

@@ -1,5 +1,4 @@
 import copy
-import json
 import logging
 import os
 import sys
@@ -7,16 +6,13 @@ import time
 from collections.abc import Generator, Mapping
 from functools import lru_cache
 from glob import glob
-from inspect import cleandoc
 from pathlib import Path
-from textwrap import indent
 from typing import Any, Optional
 
 import github
 import github.Auth
 import github.Organization
 import github.Team
-import jsonschema
 import requests
 from conda_build.license_family import allowed_license_families
 from conda_build.metadata import (
@@ -35,6 +31,7 @@ from conda_smithy.linter.hints import (
     _hint_check_spdx,
     _hint_dependency_pins,
     _hint_deprecated_environment_variables,
+    _hint_legacy_linter_skips,
     _hint_legacy_pypi_url,
     _hint_noarch_python_use_python_min,
     _hint_os_version,
@@ -53,6 +50,7 @@ from conda_smithy.linter.lints import (
     _lint_build_section_should_be_before_run,
     _lint_build_section_should_have_a_number,
     _lint_check_usage_of_whls,
+    _lint_compiler_overrides,
     _lint_feedstock_name,
     _lint_feedstock_name_not_end_with_feedstock,
     _lint_floats_quoted,
@@ -97,13 +95,14 @@ from conda_smithy.linter.utils import (
     _get_all_test_requirements,
     _get_section,
     _lint_recipe_name_str,
+    filter_lints,
     find_local_config_file,
     flatten_v1_if_else,
     load_linter_toml_metadata,
     split_lints_hints,
 )
 from conda_smithy.utils import get_yaml, render_meta_yaml
-from conda_smithy.validate_schema import validate_json_schema
+from conda_smithy.validate_schema import _validate_json_schema, validate_json_schema
 
 NEEDED_FAMILIES = ["gpl", "bsd", "mit", "apache", "psf"]
 
@@ -155,10 +154,18 @@ def _get_recipe_config_keys(recipe_dir: Optional[str] = None) -> dict:
     return recipe_config_keys
 
 
-def lintify_forge_yaml(recipe_dir: Optional[str] = None) -> (list, list):
-    feedstock_config_keys = _get_feedstock_config(recipe_dir)
+@deprecated(
+    "2026.12",
+    "2027.3",
+    addendum="Use lint_recipe() instead.",
+)
+def lintify_forge_yaml(
+    recipe_dir: Optional[str] = None, feedstock_config: Any = None
+) -> (list, list):
+    if feedstock_config is None:
+        feedstock_config = _get_feedstock_config(recipe_dir)
     # This is where we validate against the jsonschema and execute our custom validators.
-    return validate_json_schema(feedstock_config_keys)
+    return validate_json_schema(feedstock_config)
 
 
 def lint_recipe(
@@ -166,10 +173,11 @@ def lint_recipe(
     recipe_dir: Optional[str] = None,
     conda_forge: bool = False,
     recipe_version: int = 0,
+    feedstock_config: Any = None,
 ) -> Generator[LinterMessage]:
     major_sections = list(meta.keys())
-    feedstock_config_keys = _get_feedstock_config(recipe_dir)
-    lints_to_skip = feedstock_config_keys.get("linter", {}).get("skip", [])
+    if feedstock_config is None:
+        feedstock_config = _get_feedstock_config(recipe_dir)
 
     # If the recipe_dir exists (no guarantee within this function),
     # find the recipe(s) within it.
@@ -210,7 +218,10 @@ def lint_recipe(
     recipe_dirname = os.path.basename(recipe_dir) if recipe_dir else "recipe"
     is_staged_recipes = recipe_dirname != "recipe"
 
-    # 0: Top level keys should be expected
+    # 0: Lint conda-forge.yml
+    yield from _validate_json_schema(feedstock_config)
+
+    # 0b: Top level keys should be expected
     unexpected_sections = []
     if recipe_version == 0:
         expected_keys = EXPECTED_SECTION_ORDER
@@ -237,65 +248,42 @@ def lint_recipe(
 
     # 3a: The recipe should have some maintainers.
     # 3b: Maintainers should be a list
-    yield from _lint_recipe_maintainers(
-        extra_section,
-    )
+    yield from _lint_recipe_maintainers(extra_section)
 
     # 3c: feedstock-name should not end with "-feedstock"
-    yield from _lint_feedstock_name_not_end_with_feedstock(
-        extra_section,
-    )
+    yield from _lint_feedstock_name_not_end_with_feedstock(extra_section)
 
     # 4: The recipe should have some tests.
     yield from _lint_recipe_have_tests(
-        recipe_dir,
-        test_section,
-        outputs_section,
-        recipe_version,
+        recipe_dir, test_section, outputs_section, recipe_version
     )
 
     # 5: License cannot be 'unknown.'
-    yield from _lint_license_cannot_be_unknown(
-        about_section,
-    )
+    yield from _lint_license_cannot_be_unknown(about_section)
 
     # 6: Selectors should be in a tidy form.
     if recipe_version == 0:
         # v1 does not have selectors in comments form
-        yield from _lint_selectors_should_be_in_tidy_form(
-            recipe_fname,
-        )
+        yield from _lint_selectors_should_be_in_tidy_form(recipe_fname)
 
     # 6a: Comment-style selectors must not be used in v1 recipes.
     if recipe_version == 1:
-        yield from _lint_no_comment_selectors(
-            recipe_fname,
-        )
+        yield from _lint_no_comment_selectors(recipe_fname)
 
     # 7: The build section should have a build number.
-    yield from _lint_build_section_should_have_a_number(
-        build_section,
-    )
+    yield from _lint_build_section_should_have_a_number(build_section)
 
     # 8: The build section should be before the run section in requirements.
-    yield from _lint_build_section_should_be_before_run(
-        requirements_section,
-    )
+    yield from _lint_build_section_should_be_before_run(requirements_section)
 
     # 9: Files downloaded should have a hash.
-    yield from _lint_sources_should_have_hash(
-        sources_section,
-    )
+    yield from _lint_sources_should_have_hash(sources_section)
 
     # 10: License should not include the word 'license'.
-    yield from _lint_license_should_not_have_license(
-        about_section,
-    )
+    yield from _lint_license_should_not_have_license(about_section)
 
     # 11: There should be one empty line at the end of the file.
-    yield from _lint_should_be_empty_line(
-        recipe_fname,
-    )
+    yield from _lint_should_be_empty_line(recipe_fname)
 
     # 12: License family must be valid (conda-build checks for that)
     # we skip it for v1 builds as it will validate it
@@ -333,20 +321,15 @@ def lint_recipe(
             meta,
             recipe_dir,
             recipe_version=recipe_version,
-            feedstock_config=feedstock_config_keys,
+            feedstock_config=feedstock_config,
         )
 
     # 15: Check if we are using legacy patterns
-    yield from _lint_usage_of_legacy_patterns(
-        requirements_section,
-    )
+    yield from _lint_usage_of_legacy_patterns(requirements_section)
 
     # 16: Subheaders should be in the allowed subheadings
     if recipe_version == 0:
-        yield from _lint_subheaders(
-            major_sections,
-            meta,
-        )
+        yield from _lint_subheaders(major_sections, meta)
 
     # 17: Validate noarch
     noarch_value = build_section.get("noarch")
@@ -356,45 +339,36 @@ def lint_recipe(
     recipe_config_keys = _get_recipe_config_keys(recipe_dir)
 
     # 18: noarch doesn't work with selectors for runtime dependencies
-    noarch_platforms = len(feedstock_config_keys.get("noarch_platforms", [])) > 1
-    if "lint_noarch_selectors" not in lints_to_skip:
-        if recipe_version == 1:
-            raw_requirements_section = meta.get("requirements", {})
-            yield from _lint_recipe_v1_noarch_and_runtime_dependencies(
-                noarch_value,
-                raw_requirements_section,
-                build_section,
-                noarch_platforms,
-                meta,
-                recipe_config_keys["conda_build_config.yaml"],
-            )
-        else:
-            yield from _lint_noarch_and_runtime_dependencies(
-                noarch_value,
-                recipe_fname,
-                feedstock_config_keys,
-                recipe_config_keys["conda_build_config.yaml"],
-            )
+    noarch_platforms = len(feedstock_config.get("noarch_platforms", [])) > 1
+    if recipe_version == 1:
+        raw_requirements_section = meta.get("requirements", {})
+        yield from _lint_recipe_v1_noarch_and_runtime_dependencies(
+            noarch_value,
+            raw_requirements_section,
+            build_section,
+            noarch_platforms,
+            meta,
+            recipe_config_keys["conda_build_config.yaml"],
+        )
+    else:
+        yield from _lint_noarch_and_runtime_dependencies(
+            noarch_value,
+            recipe_fname,
+            feedstock_config,
+            recipe_config_keys["conda_build_config.yaml"],
+        )
 
     # 19: check version
     if recipe_version == 1:
-        yield from conda_recipe_v1_linter._lint_package_version(
-            meta,
-        )
+        yield from conda_recipe_v1_linter._lint_package_version(meta)
     else:
-        yield from _lint_package_version(
-            package_section,
-        )
+        yield from _lint_package_version(package_section)
 
     # 20: Jinja2 variable definitions should be nice.
-    yield from _lint_jinja_variables_definitions(
-        recipe_fname,
-    )
+    yield from _lint_jinja_variables_definitions(recipe_fname)
 
     # 21: Legacy usage of compilers
-    yield from _lint_legacy_usage_of_compilers(
-        build_requirements,
-    )
+    yield from _lint_legacy_usage_of_compilers(build_requirements)
 
     # 22: Single space in pinned requirements
     yield from _lint_single_space_in_pinned_requirements(
@@ -415,27 +389,18 @@ def lint_recipe(
 
     # 25: require a lower bound on python version
     yield from _lint_require_lower_bound_on_python_version(
-        run_reqs,
-        outputs_section,
-        noarch_value,
+        run_reqs, outputs_section, noarch_value
     )
 
     # 26: pin_subpackage is for subpackages and pin_compatible is for
     # non-subpackages of the recipe. Contact @carterbox for troubleshooting
     # this lint.
     yield from _lint_pin_subpackages(
-        meta,
-        outputs_section,
-        package_section,
-        recipe_version=recipe_version,
+        meta, outputs_section, package_section, recipe_version=recipe_version
     )
 
     # 27: Check usage of whl files as a source
-    if "lint_check_usage_of_whls" not in lints_to_skip:
-        yield from _lint_check_usage_of_whls(
-            recipe_fname,
-            noarch_value,
-        )
+    yield from _lint_check_usage_of_whls(recipe_fname, noarch_value)
 
     # 28: Check that Rust licenses are bundled.
     yield from _lint_rust_licenses_are_bundled(
@@ -452,25 +417,22 @@ def lint_recipe(
         yield msg.rv.MoreThanOneConfigFile()
 
     # 31: stdlib-related lints
-    if "lint_stdlib" not in lints_to_skip:
-        for config_fn in recipe_config_keys.keys():
-            yield from _lint_stdlib(
-                meta,
-                requirements_section,
-                recipe_dir,
-                config_fn,
-                # the version of the config file does not change the version of the recipe
-                recipe_version=recipe_version,
-            )
+    for config_fn in recipe_config_keys.keys():
+        yield from _lint_stdlib(
+            meta,
+            requirements_section,
+            recipe_dir,
+            config_fn,
+            # the version of the config file does not change the version of the recipe
+            recipe_version=recipe_version,
+        )
 
     # 32: floats should be quoted
     yield from _lint_floats_quoted(meta, recipe_version=recipe_version)
 
     # hints
     # 1: suggest pip
-    yield from _hint_pip_usage(
-        build_section,
-    )
+    yield from _hint_pip_usage(build_section)
 
     # 2: suggest python noarch (skip on feedstocks)
     raw_requirements_section = meta.get("requirements", {})
@@ -485,37 +447,29 @@ def lint_recipe(
     )
 
     # 3: suggest fixing all recipe/*.sh shellcheck findings
-    yield from _hint_shellcheck_usage(
-        recipe_dir, feedstock_config=feedstock_config_keys
-    )
+    yield from _hint_shellcheck_usage(recipe_dir, feedstock_config=feedstock_config)
 
     # 4: Check for SPDX
-    yield from _hint_check_spdx(
-        about_section,
-    )
+    yield from _hint_check_spdx(about_section)
 
     # 5: yield from _hint pypi.io -> files.pythonhosted.org
-    yield from _hint_legacy_pypi_url(
-        sources_section,
-    )
+    yield from _hint_legacy_pypi_url(sources_section)
 
     # 6: warn of `name =version=build` specs, suggest `name version build`
     # see https://github.com/conda/conda-build/issues/5571#issuecomment-2604505922
     if recipe_version == 0:
         yield from _hint_space_separated_specs(
-            requirements_section,
-            test_section,
-            outputs_section,
+            requirements_section, test_section, outputs_section
         )
 
     # 7. check for obsolete os_version
-    if "hint_os_version" not in lints_to_skip:
-        yield from _hint_os_version(
-            feedstock_config_keys,
-        )
+    yield from _hint_os_version(feedstock_config)
 
     # 8. check for bld.bat with rattler-build
     yield from _hint_rattler_build_bld_bat(recipe_dir, recipe_version)
+
+    # 9. check for legacy linter.skip values
+    yield from _hint_legacy_linter_skips(feedstock_config)
 
 
 @deprecated(
@@ -708,7 +662,6 @@ def _run_conda_forge_specific(
 
     if feedstock_config is None:
         feedstock_config = _get_feedstock_config(recipe_dir)
-    lints_to_skip = feedstock_config.get("linter", {}).get("skip", [])
 
     # Retrieve sections from meta
     structured_lints = []
@@ -822,29 +775,28 @@ def _run_conda_forge_specific(
         ci_support_files = []
 
     # 8: Ensure the recipe specifies a Python build backend if needed
-    if "hint_pip_no_build_backend" not in lints_to_skip:
-        host_or_build_reqs = (requirements_section.get("host") or []) or (
-            requirements_section.get("build") or []
-        )
+    host_or_build_reqs = (requirements_section.get("host") or []) or (
+        requirements_section.get("build") or []
+    )
+    if recipe_version == 1:
+        host_or_build_reqs = flatten_v1_if_else(host_or_build_reqs)
+    yield from _hint_pip_no_build_backend(host_or_build_reqs, recipe_name)
+    for out in outputs_section:
         if recipe_version == 1:
-            host_or_build_reqs = flatten_v1_if_else(host_or_build_reqs)
-        yield from _hint_pip_no_build_backend(host_or_build_reqs, recipe_name)
-        for out in outputs_section:
-            if recipe_version == 1:
-                output_requirements = rattler_loader.load_all_requirements(out)
-                build_reqs = output_requirements.get("build") or []
-                host_reqs = output_requirements.get("host") or []
+            output_requirements = rattler_loader.load_all_requirements(out)
+            build_reqs = output_requirements.get("build") or []
+            host_reqs = output_requirements.get("host") or []
+        else:
+            _req = out.get("requirements") or {}
+            if isinstance(_req, Mapping):
+                build_reqs = _req.get("build") or []
+                host_reqs = _req.get("host") or []
             else:
-                _req = out.get("requirements") or {}
-                if isinstance(_req, Mapping):
-                    build_reqs = _req.get("build") or []
-                    host_reqs = _req.get("host") or []
-                else:
-                    build_reqs = []
-                    host_reqs = []
+                build_reqs = []
+                host_reqs = []
 
-            name = out.get("name", "").strip()
-            yield from _hint_pip_no_build_backend(host_reqs or build_reqs, name)
+        name = out.get("name", "").strip()
+        yield from _hint_pip_no_build_backend(host_reqs or build_reqs, name)
 
     # 9: No duplicates in conda-forge.yml
     if (
@@ -861,22 +813,17 @@ def _run_conda_forge_specific(
             yield msg.fc.NoDuplicateKeys()
 
     # 10: check for proper noarch python syntax
-    if "hint_python_min" not in lints_to_skip:
-        yield from _hint_noarch_python_use_python_min(
-            requirements_section.get("host") or [],
-            requirements_section.get("run") or [],
-            test_reqs,
-            outputs_section,
-            noarch_value,
-            recipe_version,
-        )
+    yield from _hint_noarch_python_use_python_min(
+        requirements_section.get("host") or [],
+        requirements_section.get("run") or [],
+        test_reqs,
+        outputs_section,
+        noarch_value,
+        recipe_version,
+    )
 
     # 10b: noarch python recipes must test the minimum AND latest python
-    # (was a hint until 2026.12; keep honoring the old skip name)
-    if (
-        "lint_noarch_python_test_latest" not in lints_to_skip
-        and "hint_noarch_python_test_latest" not in lints_to_skip
-    ):
+    if recipe_version == 1:
         yield from _lint_noarch_python_test_latest(
             test_section,
             requirements_section.get("run") or [],
@@ -886,10 +833,7 @@ def _run_conda_forge_specific(
         )
 
     # 10c: python version-independent (abi3) recipes should test latest too
-    if (
-        "hint_python_version_independent_test_latest" not in lints_to_skip
-        and recipe_version == 1
-    ):
+    if recipe_version == 1:
         yield from _hint_python_version_independent_test_latest(
             test_section,
             requirements_section.get("run") or [],
@@ -900,56 +844,35 @@ def _run_conda_forge_specific(
 
     # 10d: abi3 recipes no longer need the manual cross-python
     # `ignore_run_exports` workaround; rattler-build handles it natively
-    if (
-        "hint_abi3_cross_python_run_exports" not in lints_to_skip
-        and recipe_version == 1
-    ):
+    if recipe_version == 1:
         yield from _hint_abi3_cross_python_run_exports(
-            requirements_section,
-            outputs_section,
-            build_section,
-            recipe_version,
+            requirements_section, outputs_section, build_section, recipe_version
         )
 
     # 10e: abi3 recipes should verify their extension modules with abi3audit
-    if "hint_abi3_missing_abi3audit" not in lints_to_skip:
-        yield from _hint_abi3_missing_abi3audit(
-            test_section,
-            outputs_section,
-            build_section,
-            requirements_section,
-            recipe_version,
-        )
+    yield from _hint_abi3_missing_abi3audit(
+        test_section,
+        outputs_section,
+        build_section,
+        requirements_section,
+        recipe_version,
+    )
 
     if os.path.exists(recipe_fname):
         with open(recipe_fname, encoding="utf-8") as fh:
             recipe_text = fh.read()
 
         # 11: ensure we can parse the recipe
-        yield from _lint_recipe_is_parsable(
-            recipe_text,
-            recipe_version=recipe_version,
-        )
+        yield from _lint_recipe_is_parsable(recipe_text, recipe_version=recipe_version)
 
         # 11b: redefining python_min to the global pinning default is redundant
-        if "hint_redundant_python_min" not in lints_to_skip:
-            yield from _hint_redundant_python_min(
-                meta,
-                recipe_text,
-                recipe_version,
-            )
+        yield from _hint_redundant_python_min(meta, recipe_text, recipe_version)
 
         # 12: ensure is_abi3 is boolean
-        yield from _lint_recipe_is_abi3_bool(
-            recipe_text,
-        )
+        yield from _lint_recipe_is_abi3_bool(recipe_text)
 
         # 12b: defining SP_DIR is an obsolete rattler-build workaround
-        if "hint_rattler_build_sp_dir" not in lints_to_skip:
-            yield from _hint_rattler_build_sp_dir(
-                recipe_text,
-                recipe_version,
-            )
+        yield from _hint_rattler_build_sp_dir(recipe_text, recipe_version)
 
     # 13: no empty conda_build_config.yaml files
     cbc_pth = os.path.join(recipe_dir or "", "conda_build_config.yaml")
@@ -965,6 +888,11 @@ def _run_conda_forge_specific(
     for config_fn, content in recipe_config_keys.items():
         if content is not None:
             yield from _lint_osx_pins(recipe_dir, config_fn, recipe_version)
+
+    # 14b: compiler names overridden without their version (or redundantly)
+    for config_fn, content in recipe_config_keys.items():
+        if content is not None:
+            yield from _lint_compiler_overrides(recipe_dir, config_fn)
 
     # 15: Do not allow custom Github Actions workflows
     gha_workflows_dir = Path(recipe_dir or "", "..", ".github", "workflows")
@@ -991,41 +919,6 @@ def _run_conda_forge_specific(
 
     # 19: Check for missing feedstock-name (if necessary).
     yield from _lint_feedstock_name(meta, feedstock_config, recipe_version, recipe_dir)
-
-
-def _format_validation_msg(error: jsonschema.ValidationError):
-    """Use the data on the validation error to generate improved reporting.
-
-    If available, get the help URL from the first level of the JSON path:
-
-        $(.top_level_key.2nd_level_key)
-    """
-    help_url = "https://conda-forge.org/docs/maintainer/conda_forge_yml"
-    path = error.json_path.split(".")
-    descriptionless_schema = {}
-    subschema_text = ""
-
-    if error.schema:
-        descriptionless_schema = {
-            k: v for (k, v) in error.schema.items() if k != "description"
-        }
-
-    if len(path) > 1:
-        help_url += f"""/#{path[1].split("[")[0].replace("_", "-")}"""
-        subschema_text = json.dumps(descriptionless_schema, indent=2)
-
-    return cleandoc(f"""
-        In conda-forge.yml: [`{error.json_path}`]({help_url}) `=` `{error.instance}`.
-{indent(error.message, " " * 12 + "> ")}
-            <details>
-            <summary>Schema</summary>
-
-            ```json
-{indent(subschema_text, " " * 12)}
-            ```
-
-            </details>
-        """)
 
 
 @deprecated(
@@ -1106,23 +999,21 @@ def main(recipe_dir, conda_forge=False, return_hints=False, feedstock_dir=None):
 
     recipe_version = 1 if build_tool == RATTLER_BUILD_TOOL else 0
 
-    # this call to lint the confa-forge.yml has to come before the
-    # actual recipe linter is called
-    # rattler-build-conda-compat
-    # is setting a global option to force yaml to be parsed as a string
-    # see https://github.com/prefix-dev/rattler-build-conda-compat/issues/88
-    validation_errors, validation_hints = lintify_forge_yaml(recipe_dir=recipe_dir)
-
-    lints, hints = split_lints_hints(
-        lint_recipe(meta, recipe_dir, conda_forge, recipe_version=recipe_version)
+    feedstock_config = _get_feedstock_config(recipe_dir)
+    results = lint_recipe(
+        meta,
+        recipe_dir,
+        conda_forge,
+        recipe_version=recipe_version,
+        feedstock_config=feedstock_config,
     )
+    lints_to_skip = feedstock_config.get("linter", {}).get("skip", [])
+    filtered_results = filter_lints(results, lints_to_skip)
+    lints, hints = split_lints_hints(filtered_results)
 
     results = [x.as_string() for x in lints]
-    results.extend([_format_validation_msg(err) for err in validation_errors])
-
     if return_hints:
         hint_strings = [x.as_string() for x in hints]
-        hint_strings.extend(validation_hints)
         return results, hint_strings
     else:
         return results

@@ -1008,13 +1008,38 @@
       "title": "GithubConfig",
       "type": "object"
     },
+    "LegacyLints": {
+      "enum": [
+        "lint_check_usage_of_whls",
+        "lint_noarch_selectors",
+        "lint_stdlib",
+        "hint_os_version",
+        "hint_pip_no_build_backend",
+        "hint_python_min",
+        "hint_noarch_python_test_latest",
+        "hint_python_version_independent_test_latest",
+        "hint_abi3_cross_python_run_exports",
+        "hint_abi3_missing_abi3audit",
+        "hint_redundant_python_min",
+        "hint_rattler_build_sp_dir"
+      ],
+      "title": "LegacyLints",
+      "type": "string"
+    },
     "LinterConfig": {
       "properties": {
         "skip": {
           "anyOf": [
             {
               "items": {
-                "$ref": "#/$defs/Lints"
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/LegacyLints"
+                  },
+                  {
+                    "$ref": "#/$defs/Lints"
+                  }
+                ]
               },
               "type": "array"
             },
@@ -1031,14 +1056,32 @@
     },
     "Lints": {
       "enum": [
-        "lint_check_usage_of_whls",
-        "lint_noarch_selectors",
-        "lint_stdlib",
-        "lint_noarch_python_test_latest",
-        "hint_noarch_python_test_latest",
-        "hint_os_version",
-        "hint_pip_no_build_backend",
-        "hint_python_min"
+        "Abi3CrossPythonRunExports",
+        "Abi3MissingAbi3Audit",
+        "CompiledWheelsNotAllowed",
+        "NoMaintainers",
+        "NoarchPythonTestLatest",
+        "NoarchSelectorsV0",
+        "NoarchSelectorsV1",
+        "NotParsableHint",
+        "NotParsableLint",
+        "OsVersionLower",
+        "PackageToAvoid",
+        "PinnedDependencyOverridden",
+        "PureWheelsNotAllowed",
+        "PureWheelsNotAllowedNoarch",
+        "PythonBuildBackendHost",
+        "PythonMinPin",
+        "PythonVersionIndependentTestLatest",
+        "RattlerSpdir",
+        "RecommendedTests",
+        "RedundantPythonMin",
+        "ScriptShellcheckReport",
+        "StdlibJinja",
+        "StdlibMacos",
+        "StdlibSysroot",
+        "SuggestNoarch",
+        "UsePip"
       ],
       "title": "Lints",
       "type": "string"
@@ -1244,7 +1287,7 @@
             }
           ],
           "default": [],
-          "description": "Directory to build in.",
+          "description": "Directory to build in. On Linux, defaults to the feedstock's\n`build_artifacts` directory; it is mounted in the Docker container at\n`/opt/conda-bld/feedstock_root/build_artifacts`, where the build happens.\nOn macOS, defaults to `/opt/conda-bld`. On Windows, defaults to `\\bld\\`\non the drive of `tools_install_dir`.",
           "title": "Build Workspace Dir"
         },
         "pagefile_size": {
