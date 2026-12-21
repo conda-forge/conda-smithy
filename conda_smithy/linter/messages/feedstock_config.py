@@ -2,7 +2,12 @@
 Messages concerning feedstock configuration (`conda-forge.yml`)
 """
 
+import json
 from dataclasses import dataclass
+from inspect import cleandoc
+from textwrap import indent
+
+import jsonschema.exceptions
 
 from conda_smithy.linter.messages.base import LinterMessage
 
@@ -68,3 +73,74 @@ class LegacyLinterSkip(LinterMessage, _CondaForgeYmlMessage):
     )
     legacy_value: str
     replacement: list[str]
+
+
+@dataclass(kw_only=True)
+class SchemaValidationError(LinterMessage, _CondaForgeYmlMessage):
+    """The document failed validaton."""
+
+    kind = "lint"
+    identifier = "FC-004"
+    added_in = "2026.12"
+    message = "${filename} failed schema validation: ${error}"
+    filename: str
+    help_url: str
+    error: jsonschema.exceptions.ValidationError
+
+    def _render_attributes(self) -> dict[str, str]:
+        """Use the data on the validation error to generate improved reporting.
+
+        If available, get the help URL from the first level of the JSON path:
+
+            $(.top_level_key.2nd_level_key)
+        """
+        help_url = self.help_url
+        path = self.error.json_path.split(".")
+        descriptionless_schema = {}
+        subschema_text = ""
+
+        if self.error.schema:
+            descriptionless_schema = {
+                k: v for (k, v) in self.error.schema.items() if k != "description"
+            }
+
+        if len(path) > 1:
+            help_url += f"""/#{path[1].split("[")[0].replace("_", "-")}"""
+            subschema_text = json.dumps(descriptionless_schema, indent=2)
+
+        return {
+            "filename": self.filename,
+            "error": cleandoc(f"""
+                [`{self.error.json_path}`]({help_url}) `=` `{self.error.instance}`.
+{indent(self.error.message, " " * 20 + "> ")}
+                    <details>
+                    <summary>Schema</summary>
+
+                    ```json
+{indent(subschema_text, " " * 20)}
+                    ```
+
+                    </details>
+                """),
+        }
+
+
+@dataclass(kw_only=True)
+class SchemaDeprecatedKey(LinterMessage, _CondaForgeYmlMessage):
+    """The document uses a deprecated key."""
+
+    kind = "hint"
+    identifier = "FC-005"
+    added_in = "2026.12"
+    message = "${filename}: '${title}' is deprecated.\n${description}"
+    filename: str
+    help_url: str
+    title: str
+    description: str
+
+    def _render_attributes(self) -> dict[str, str]:
+        return {
+            "filename": self.filename,
+            "title": self.title,
+            "description": indent(self.description, "    "),
+        }
