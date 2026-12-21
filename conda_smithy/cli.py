@@ -633,6 +633,11 @@ class RecipeLint(Subcommand):
             default=None,
             help="feedstock directory",
         )
+        scp.add_argument(
+            "--fix",
+            action="store_true",
+            help="Automatically resolve lints and hints when possible (v1 recipes only)",
+        )
         scp.add_argument("recipe_directory", default=[os.getcwd()], nargs="*")
 
     def __call__(self, args):
@@ -645,6 +650,7 @@ class RecipeLint(Subcommand):
                 conda_forge=args.conda_forge,
                 return_hints=True,
                 feedstock_dir=args.feedstock_dir,
+                fix=args.fix,
             )
             if lints:
                 all_good = False

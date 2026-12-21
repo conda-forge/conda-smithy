@@ -173,6 +173,7 @@ def lint_recipe(
     conda_forge: bool = False,
     recipe_version: int = 0,
     feedstock_config: Any = None,
+    fix: bool = False,
 ) -> Generator[LinterMessage]:
     major_sections = list(meta.keys())
     if feedstock_config is None:
@@ -1006,13 +1007,23 @@ def find_recipe_directory(
     return (recipe_dir, build_tool)
 
 
-def main(recipe_dir, conda_forge=False, return_hints=False, feedstock_dir=None):
+def main(
+    recipe_dir,
+    conda_forge=False,
+    return_hints=False,
+    feedstock_dir=None,
+    fix: bool = False,
+):
     recipe_dir, build_tool = find_recipe_directory(recipe_dir, feedstock_dir)
 
     if build_tool == RATTLER_BUILD_TOOL:
         recipe_file = os.path.join(recipe_dir, "recipe.yaml")
     else:
         recipe_file = os.path.join(recipe_dir, "meta.yaml")
+        if fix:
+            # TODO: make it fatal?
+            LOGGER.warning("--fix is not supported for v0 recipes")
+            fix = False
 
     if not os.path.exists(recipe_file):
         raise OSError(f"No recipe file found in {recipe_dir}")
@@ -1025,6 +1036,13 @@ def main(recipe_dir, conda_forge=False, return_hints=False, feedstock_dir=None):
         # we have to preserve the string quoting information for properly
         # rendering the context section of the recipe
         yl = get_yaml(preserve_quotes=True)
+        if fix:
+            # match conda-forge-bot/conda_forge_tick/utils.py
+            yl.indent(mapping=2, sequence=4, offset=2)
+            yl.width = 320
+            yl.default_flow_style = False
+            # do not use yaml anchors
+            yl.representer.ignore_aliases = lambda x: True
         with open(recipe_file, encoding="utf-8") as fp:
             meta = yl.load(fp.read())
 
@@ -1050,10 +1068,15 @@ def main(recipe_dir, conda_forge=False, return_hints=False, feedstock_dir=None):
                 conda_forge,
                 recipe_version=recipe_version,
                 feedstock_config=feedstock_config,
+                fix=fix,
             ),
             lints_to_skip,
         )
     )
+
+    if fix:
+        with open(recipe_file, "w", encoding="utf-8") as fp:
+            yl.dump(meta, fp)
 
     results = [x.as_string() for x in lints]
     results.extend([_format_validation_msg(err) for err in validation_errors])
