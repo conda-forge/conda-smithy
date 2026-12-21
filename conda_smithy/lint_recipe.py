@@ -1068,11 +1068,6 @@ def main(recipe_dir, conda_forge=False, return_hints=False, feedstock_dir=None):
 
     feedstock_config = _get_feedstock_config(recipe_dir)
 
-    # this call to lint the confa-forge.yml has to come before the
-    # actual recipe linter is called
-    # rattler-build-conda-compat
-    # is setting a global option to force yaml to be parsed as a string
-    # see https://github.com/prefix-dev/rattler-build-conda-compat/issues/88
     validation_results = _validate_json_schema(feedstock_config)
     recipe_results = lint_recipe(
         meta,
