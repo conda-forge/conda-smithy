@@ -8,6 +8,7 @@ from collections.abc import Generator, Mapping
 from functools import lru_cache
 from glob import glob
 from inspect import cleandoc
+from itertools import chain
 from pathlib import Path
 from textwrap import indent
 from typing import Any, Optional
@@ -1074,7 +1075,7 @@ def main(
         )
     )
 
-    if fix:
+    if fix and any(x.fixed for x in chain(lints, hints)):
         with open(recipe_file, "w", encoding="utf-8") as fp:
             yl.dump(meta, fp)
 
