@@ -426,6 +426,20 @@ def lint_recipe(
     # 32: floats should be quoted
     yield from _lint_floats_quoted(meta, recipe_version=recipe_version)
 
+    # 25: requirements should be all in lower-case
+    build_reqs = requirements_section.get("build") or []
+    host_reqs = requirements_section.get("host") or []
+    run_reqs = requirements_section.get("run") or []
+    test_reqs = test_section.get("requires") or []
+    for reqs in [build_reqs, host_reqs, run_reqs, test_reqs]:
+        pkg = re.split("=|>|<|#", str(reqs))[0]
+        if pkg.islower():
+            continue
+        else:
+            lints.append(
+                "Package {0} should be in lower-case.".format(str(pkg))
+            )
+
     # hints
     # 1: suggest pip
     yield from _hint_pip_usage(build_section)
