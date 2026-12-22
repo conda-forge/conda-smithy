@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 from __future__ import annotations
 
+import hashlib
 import os
 import platform
 import shutil
@@ -2217,6 +2218,41 @@ linter:
         meta = {"source": {"url": None, "md5": None}}
         lints = linter.lint_recipe(meta)
         assert_no_lint(lints, msg.r.SourceHash)
+
+    def test_source_hash_empty_file(self):
+        url = "http://example.com/a.tar.gz"
+
+        for algorithm in ("sha256", "sha1", "md5"):
+            meta = {
+                "source": {
+                    "url": url,
+                    algorithm: hashlib.new(algorithm).hexdigest(),
+                }
+            }
+            lints = linter.lint_recipe(meta)
+            assert_lint(lints, msg.r.SourceHashEmptyFile, algorithm=algorithm)
+            # a hash is present, so the "missing hash" lint must not also fire
+            assert_no_lint(lints, msg.r.SourceHash)
+
+        # matching should be case-insensitive
+        meta = {"source": {"url": url, "sha256": hashlib.sha256(b"").hexdigest()}}
+        lints = linter.lint_recipe(meta)
+        assert_lint(lints, msg.r.SourceHashEmptyFile, algorithm="sha256")
+
+        # a real checksum must not trigger it
+        meta = {
+            "source": {
+                "url": url,
+                "sha256": "3a6943c75a0d292ab6e008bce58ee6503776969479f991f5ad03a5d877af29ae",
+            }
+        }
+        lints = linter.lint_recipe(meta)
+        assert_no_lint(lints, msg.r.SourceHashEmptyFile)
+
+        # without a url the check does not apply
+        meta = {"source": {"sha256": hashlib.sha256(b"").hexdigest()}}
+        lints = linter.lint_recipe(meta)
+        assert_no_lint(lints, msg.r.SourceHashEmptyFile)
 
     def test_redundant_license(self):
         meta = {

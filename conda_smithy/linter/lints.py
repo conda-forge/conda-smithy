@@ -214,6 +214,28 @@ def _lint_sources_should_have_hash(
             yield msg.r.SourceHash()
 
 
+#: Checksums of an empty (zero-byte) input, keyed by algorithm name. A
+#: source whose declared checksum matches one of these almost certainly
+#: was not downloaded correctly (e.g. a redirect was not followed).
+_EMPTY_FILE_HASHES = {
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+    "md5": "d41d8cd98f00b204e9800998ecf8427e",
+}
+
+
+def _lint_sources_should_not_have_empty_file_hash(
+    sources_section: list[dict[str, Any]],
+) -> Generator[LinterMessage]:
+    for source_section in sources_section:
+        if "url" not in source_section:
+            continue
+        for algorithm, empty_hash in _EMPTY_FILE_HASHES.items():
+            value = source_section.get(algorithm)
+            if isinstance(value, str) and value.lower() == empty_hash:
+                yield msg.r.SourceHashEmptyFile(algorithm=algorithm)
+
+
 def _lint_license_should_not_have_license(about_section) -> Generator[LinterMessage]:
     license = about_section.get("license", "").lower()
     if (
