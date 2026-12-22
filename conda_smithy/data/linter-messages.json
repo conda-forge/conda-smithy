@@ -1262,7 +1262,7 @@
         "`c_compiler` is overridden to `vs` on win-64, win-arm64 in conda_build_config.yaml, which is already the default in conda-forge's global pinning. Please remove the override."
       ],
       "path": "recipe/(conda_build_config|variants).yaml",
-      "skippable": false
+      "skippable": true
     },
     {
       "name": "VersionInCompilerName",
