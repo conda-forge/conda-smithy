@@ -539,7 +539,7 @@
   github: nehaljwani
 - name: H. Vetinari
   email: h.vetinari@gmx.com
-  num_commits: 230
+  num_commits: 231
   first_commit: 2021-11-14 02:53:10
   github: h-vetinari
 - name: Benjamin Tovar
@@ -876,5 +876,5 @@
   first_commit: 2026-12-03 07:31:22
 - name: automatic conda-forge administrator
   email: condaforge@gmail.com
-  num_commits: 2
+  num_commits: 4
   first_commit: 2026-12-20 23:26:01
