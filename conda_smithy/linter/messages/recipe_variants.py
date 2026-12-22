@@ -168,6 +168,7 @@ class RedundantCompilerOverride(LinterMessage, _ConfigFileMessage):
         "${recipe_config_file}, which is already the default in conda-forge's "
         "global pinning. Please remove the override."
     )
+    skippable = True
     recipe_config_file: str
     key: str
     value: str
