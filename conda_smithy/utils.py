@@ -388,7 +388,8 @@ def fill_workflow_settings_defaults(
         )
         workflow_settings["build_workspace_dir"] = {
             "linux": "build_artifacts",
-            "osx": "/opt/conda-bld",
+            # root-owned, but not under /opt: CMake moves the etc/var dirs of /opt/* prefixes to /etc/opt/...
+            "osx": "/Library/conda-bld",
             # use C:\\bld\\ or D:\\bld\\ for backwards compatibility with conda-forge-ci-setup
             # https://github.com/conda-forge/conda-forge-ci-setup-feedstock/blob/29b3d39d4c21cd96c6274231f295bacd5c860611/recipe/run_conda_forge_build_setup_win.bat#L32-L42
             # TODO: switch to normalizing all paths once we're ready

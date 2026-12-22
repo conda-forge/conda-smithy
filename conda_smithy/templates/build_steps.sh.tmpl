@@ -8,7 +8,7 @@
 # -*- mode: jinja-shell -*-
 
 set -xeuo pipefail
-export FEEDSTOCK_ROOT="${FEEDSTOCK_ROOT:-/opt/conda-bld/feedstock_root}"
+export FEEDSTOCK_ROOT="${FEEDSTOCK_ROOT:-/conda-bld/feedstock_root}"
 # ensure absolute path
 FEEDSTOCK_ROOT=$(cd "${FEEDSTOCK_ROOT}"; pwd)
 source ${FEEDSTOCK_ROOT}/.scripts/logging_utils.sh
@@ -20,7 +20,7 @@ source ${FEEDSTOCK_ROOT}/.scripts/logging_utils.sh
 
 MINIFORGE_HOME=/opt/conda
 export PYTHONUNBUFFERED=1
-export RECIPE_ROOT="${RECIPE_ROOT:-/opt/conda-bld/recipe_root}"
+export RECIPE_ROOT="${RECIPE_ROOT:-/conda-bld/recipe_root}"
 # ensure absolute path
 RECIPE_ROOT=$(cd "${RECIPE_ROOT}"; pwd)
 export CI_SUPPORT="${FEEDSTOCK_ROOT}/.ci_support"

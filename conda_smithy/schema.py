@@ -588,8 +588,8 @@ class WorkflowSettings(BaseModel):
         description=cleandoc(r"""
         Directory to build in. On Linux, defaults to the feedstock's
         `build_artifacts` directory; it is mounted in the Docker container at
-        `/opt/conda-bld/feedstock_root/build_artifacts`, where the build happens.
-        On macOS, defaults to `/opt/conda-bld`. On Windows, defaults to `\bld\`
+        `/conda-bld/feedstock_root/build_artifacts`, where the build happens.
+        On macOS, defaults to `/Library/conda-bld`. On Windows, defaults to `\bld\`
         on the drive of `tools_install_dir`.
         """),
     )

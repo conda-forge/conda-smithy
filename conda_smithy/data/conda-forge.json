@@ -1288,7 +1288,7 @@
             }
           ],
           "default": [],
-          "description": "Directory to build in. On Linux, defaults to the feedstock's\n`build_artifacts` directory; it is mounted in the Docker container at\n`/opt/conda-bld/feedstock_root/build_artifacts`, where the build happens.\nOn macOS, defaults to `/opt/conda-bld`. On Windows, defaults to `\\bld\\`\non the drive of `tools_install_dir`.",
+          "description": "Directory to build in. On Linux, defaults to the feedstock's\n`build_artifacts` directory; it is mounted in the Docker container at\n`/conda-bld/feedstock_root/build_artifacts`, where the build happens.\nOn macOS, defaults to `/Library/conda-bld`. On Windows, defaults to `\\bld\\`\non the drive of `tools_install_dir`.",
           "title": "Build Workspace Dir"
         },
         "pagefile_size": {

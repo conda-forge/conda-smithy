@@ -2801,7 +2801,7 @@ def test_tools_build_paths_gha(py_recipe, jinja_env, win64_label: str, cross: bo
 
     expected = {
         target_built_on_linux_64: ("~/miniforge3", "build_artifacts"),
-        target_built_on_osx_arm64: ("~/miniforge3", "/opt/conda-bld"),
+        target_built_on_osx_arm64: ("~/miniforge3", "/Library/conda-bld"),
         target_built_on_win_arm64: (r"D:\Miniforge", r"D:\\bld\\"),
         target_built_on_win_64: (
             (r"C:\Miniforge", r"C:\\bld\\")
@@ -2862,7 +2862,7 @@ def test_tools_build_paths_azure(py_recipe, jinja_env, cross: bool):
             target_built_on_linux_64: ("~/miniforge3", "build_artifacts"),
         },
         "osx": {
-            target_built_on_osx_arm64: ("~/miniforge3", "/opt/conda-bld"),
+            target_built_on_osx_arm64: ("~/miniforge3", "/Library/conda-bld"),
         },
         "win": {
             target_built_on_win_64: (r"D:\Miniforge", r"D:\\bld\\"),
@@ -3057,7 +3057,7 @@ def test_tools_build_paths_gha_override_tools_dir(py_recipe, jinja_env):
         workflow = yaml.safe_load(f)
 
     expected = {
-        "macos-15-intel": ("~/foo", "/opt/conda-bld"),
+        "macos-15-intel": ("~/foo", "/Library/conda-bld"),
         "ubuntu-latest": ("~/foo", "build_artifacts"),
         "windows-11-arm": (r"C:\foo", r"C:\\bld\\"),
         "windows-2022": (r"C:\foo", r"C:\\bld\\"),
