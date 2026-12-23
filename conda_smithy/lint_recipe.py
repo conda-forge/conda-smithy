@@ -181,7 +181,8 @@ def lint_recipe(
 
     Runs all linters and returns a generator yielding lints and hints.  At the
     very least, ``meta`` or ``recipe_dir`` needs to be specified, as well as
-    ``recipe_version``.
+    ``recipe_version``. The lints are filtered according to ``linter.skip`` in
+    feedstock config.
 
     :param meta: Loaded recipe YAML. If ``None``, the recipe will be loaded from
                  ``recipe_dir``.
@@ -198,7 +199,29 @@ def lint_recipe(
 
     if meta is None and recipe_dir is None:
         raise KeyError("lint_recipe() must be provided with meta or recipe_dir")
+    if feedstock_config is None:
+        feedstock_config = _get_feedstock_config(recipe_dir)
 
+    lints_to_skip = feedstock_config.get("linter", {}).get("skip", [])
+    results = _lint_recipe_inner(
+        meta=meta,
+        recipe_dir=recipe_dir,
+        conda_forge=conda_forge,
+        recipe_version=recipe_version,
+        feedstock_config=feedstock_config,
+    )
+    filtered_results = filter_lints(results, lints_to_skip)
+    return filtered_results
+
+
+def _lint_recipe_inner(
+    *,
+    meta: Any | None,
+    recipe_dir: str | None,
+    conda_forge: bool,
+    recipe_version: int,
+    feedstock_config: Any,
+) -> Generator[LinterMessage]:
     # If the recipe_dir exists (no guarantee within this function),
     # find the recipe(s) within it.
     recipe_dir = recipe_dir or ""
@@ -222,8 +245,6 @@ def lint_recipe(
                 meta = yl.load(fp.read())
 
     major_sections = list(meta.keys())
-    if feedstock_config is None:
-        feedstock_config = _get_feedstock_config(recipe_dir)
 
     # irrespective of the expected recipe_version, lint if both recipe types are present
     if os.path.exists(recipe_fname_v0) and os.path.exists(recipe_fname_v1):
@@ -1023,15 +1044,11 @@ def main(recipe_dir, conda_forge=False, return_hints=False, feedstock_dir=None):
     recipe_dir, build_tool = find_recipe_directory(recipe_dir, feedstock_dir)
     recipe_version = 1 if build_tool == RATTLER_BUILD_TOOL else 0
 
-    feedstock_config = _get_feedstock_config(recipe_dir)
-    results = lint_recipe(
+    filtered_results = lint_recipe(
         recipe_dir=recipe_dir,
         conda_forge=conda_forge,
         recipe_version=recipe_version,
-        feedstock_config=feedstock_config,
     )
-    lints_to_skip = feedstock_config.get("linter", {}).get("skip", [])
-    filtered_results = filter_lints(results, lints_to_skip)
     lints, hints = split_lints_hints(filtered_results)
 
     results = [x.as_string() for x in lints]
