@@ -170,15 +170,34 @@ def lintify_forge_yaml(
 
 
 def lint_recipe(
-    meta: Any,
+    meta: Any | None = None,
     recipe_dir: Optional[str] = None,
     conda_forge: bool = False,
     recipe_version: int = 0,
     feedstock_config: Any = None,
 ) -> Generator[LinterMessage]:
-    major_sections = list(meta.keys())
-    if feedstock_config is None:
-        feedstock_config = _get_feedstock_config(recipe_dir)
+    """
+    Yield all lints and hints applicable to a given feedstock
+
+    Runs all linters and returns a generator yielding lints and hints.  At the
+    very least, ``meta`` or ``recipe_dir`` needs to be specified, as well as
+    ``recipe_version``.
+
+    :param meta: Loaded recipe YAML. If ``None``, the recipe will be loaded from
+                 ``recipe_dir``.
+    :param recipe_dir: The directory with the recipe. If provided, it will be
+                       used by lints that operate on files. It must be provided
+                       if ``meta`` is None.
+    :param conda_forge: If True, additional linters specific to conda-forge
+                        feedstocks will be run.
+    :param recipe_version: Recipe version (0 or 1).
+    :param feedstock_config: Loaded ``conda-forge.yml``. If ``None``, the config
+                             will be loaded from ``recipe_dir`` if available.
+    :return: A generator yielding lints and hints.
+    """
+
+    if meta is None and recipe_dir is None:
+        raise KeyError("lint_recipe() must be provided with meta or recipe_dir")
 
     # If the recipe_dir exists (no guarantee within this function),
     # find the recipe(s) within it.
@@ -186,6 +205,25 @@ def lint_recipe(
     recipe_fname_v0 = os.path.join(recipe_dir, "meta.yaml")
     recipe_fname_v1 = os.path.join(recipe_dir, "recipe.yaml")
     recipe_fname = recipe_fname_v0 if recipe_version == 0 else recipe_fname_v1
+
+    if meta is None:
+        if not os.path.exists(recipe_fname):
+            raise OSError(f"Recipe file not found: {recipe_fname}")
+
+        if recipe_version == 0:
+            with open(recipe_fname, encoding="utf-8") as fp:
+                content = render_meta_yaml(fp.read())
+                meta = get_yaml().load(content)
+        else:
+            # we have to preserve the string quoting information for properly
+            # rendering the context section of the recipe
+            yl = get_yaml(preserve_quotes=True)
+            with open(recipe_fname, encoding="utf-8") as fp:
+                meta = yl.load(fp.read())
+
+    major_sections = list(meta.keys())
+    if feedstock_config is None:
+        feedstock_config = _get_feedstock_config(recipe_dir)
 
     # irrespective of the expected recipe_version, lint if both recipe types are present
     if os.path.exists(recipe_fname_v0) and os.path.exists(recipe_fname_v1):
@@ -983,33 +1021,12 @@ def find_recipe_directory(
 
 def main(recipe_dir, conda_forge=False, return_hints=False, feedstock_dir=None):
     recipe_dir, build_tool = find_recipe_directory(recipe_dir, feedstock_dir)
-
-    if build_tool == RATTLER_BUILD_TOOL:
-        recipe_file = os.path.join(recipe_dir, "recipe.yaml")
-    else:
-        recipe_file = os.path.join(recipe_dir, "meta.yaml")
-
-    if not os.path.exists(recipe_file):
-        raise OSError(f"No recipe file found in {recipe_dir}")
-
-    if build_tool == CONDA_BUILD_TOOL:
-        with open(recipe_file, encoding="utf-8") as fh:
-            content = render_meta_yaml("".join(fh))
-            meta = get_yaml().load(content)
-    else:
-        # we have to preserve the string quoting information for properly
-        # rendering the context section of the recipe
-        yl = get_yaml(preserve_quotes=True)
-        with open(recipe_file, encoding="utf-8") as fp:
-            meta = yl.load(fp.read())
-
     recipe_version = 1 if build_tool == RATTLER_BUILD_TOOL else 0
 
     feedstock_config = _get_feedstock_config(recipe_dir)
     results = lint_recipe(
-        meta,
-        recipe_dir,
-        conda_forge,
+        recipe_dir=recipe_dir,
+        conda_forge=conda_forge,
         recipe_version=recipe_version,
         feedstock_config=feedstock_config,
     )
