@@ -1040,14 +1040,23 @@ def find_recipe_directory(
     return (recipe_dir, build_tool)
 
 
-def main(recipe_dir, conda_forge=False, return_hints=False, feedstock_dir=None):
+def _find_and_lint_recipe(
+    recipe_dir, conda_forge=False, feedstock_dir=None
+) -> Generator[LinterMessage]:
     recipe_dir, build_tool = find_recipe_directory(recipe_dir, feedstock_dir)
     recipe_version = 1 if build_tool == RATTLER_BUILD_TOOL else 0
-
-    filtered_results = lint_recipe(
+    return lint_recipe(
         recipe_dir=recipe_dir,
         conda_forge=conda_forge,
         recipe_version=recipe_version,
+    )
+
+
+def main(recipe_dir, conda_forge=False, return_hints=False, feedstock_dir=None):
+    filtered_results = _find_and_lint_recipe(
+        recipe_dir=recipe_dir,
+        conda_forge=conda_forge,
+        feedstock_dir=feedstock_dir,
     )
     lints, hints = split_lints_hints(filtered_results)
 
