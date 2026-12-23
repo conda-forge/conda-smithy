@@ -1,4 +1,5 @@
 import argparse
+import json
 import logging
 import os
 import subprocess
@@ -633,10 +634,30 @@ class RecipeLint(Subcommand):
             default=None,
             help="feedstock directory",
         )
+        scp.add_argument(
+            "--json", action="store_true", help="Output lints and hints as JSON"
+        )
         scp.add_argument("recipe_directory", default=[os.getcwd()], nargs="*")
 
     def __call__(self, args):
         from conda_smithy import lint_recipe as linter
+
+        if args.json:
+            ret = {}
+
+            for recipe in args.recipe_directory:
+                ret[recipe] = [
+                    msg.as_json()
+                    for msg in linter._find_and_lint_recipe(
+                        os.path.join(recipe),
+                        conda_forge=args.conda_forge,
+                        feedstock_dir=args.feedstock_dir,
+                    )
+                ]
+
+            json.dump(ret, sys.stdout)
+            sys.stdout.write("\n")
+            sys.exit(0)
 
         all_good = True
         for recipe in args.recipe_directory:
