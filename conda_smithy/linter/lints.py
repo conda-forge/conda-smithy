@@ -27,6 +27,7 @@ from conda_smithy.linter.utils import (
     REQUIREMENTS_ORDER,
     TEST_FILES,
     TEST_KEYS,
+    LinterContext,
     _get_section,
     _lint_package_version_str,
     _lint_recipe_name_str,
@@ -225,9 +226,9 @@ _EMPTY_FILE_HASHES = {
 
 
 def _lint_sources_should_not_have_empty_file_hash(
-    sources_section: list[dict[str, Any]],
+    context: LinterContext,
 ) -> Generator[LinterMessage]:
-    for source_section in sources_section:
+    for source_section in context.sources_section:
         if "url" not in source_section:
             continue
         for algorithm, empty_hash in _EMPTY_FILE_HASHES.items():
@@ -1022,7 +1023,7 @@ def _lint_stdlib(
     yield from lints
 
 
-def _lint_v1_malformed_sections(meta: dict[str, Any]) -> Generator[LinterMessage]:
+def _lint_v1_malformed_sections(context: LinterContext) -> Generator[LinterMessage]:
     """Report v1 sections the linter had to skip because of their shape.
 
     The guards in `flatten_v1_if_else` and `get_all_test_requirements` stop these
@@ -1030,6 +1031,7 @@ def _lint_v1_malformed_sections(meta: dict[str, Any]) -> Generator[LinterMessage
     reports what was skipped so the author still learns what is wrong, since
     rattler-build will not read those sections either.
     """
+    meta = context.meta
     tests = meta.get("tests")
     if tests is not None:
         if not isinstance(tests, list):

@@ -93,6 +93,7 @@ from conda_smithy.linter.utils import (
     CONDA_BUILD_TOOL,
     EXPECTED_SECTION_ORDER,
     RATTLER_BUILD_TOOL,
+    LinterContext,
     _get_all_test_requirements,
     _get_section,
     _lint_recipe_name_str,
@@ -219,6 +220,16 @@ def lint_recipe(
     recipe_dirname = os.path.basename(recipe_dir) if recipe_dir else "recipe"
     is_staged_recipes = recipe_dirname != "recipe"
 
+    # TODO: rewrite all linters to use LinterContext once we no longer need to keep
+    # API compatibility
+    context = LinterContext(
+        meta=meta,
+        recipe_dir=recipe_dir,
+        recipe_version=recipe_version,
+        feedstock_config=feedstock_config,
+        sources_section=sources_section,
+    )
+
     # 0: Lint conda-forge.yml
     yield from _validate_json_schema(feedstock_config)
 
@@ -281,9 +292,7 @@ def lint_recipe(
     yield from _lint_sources_should_have_hash(sources_section)
 
     # 9a: The hash should not be the checksum of an empty file.
-    yield from _lint_sources_should_not_have_empty_file_hash(
-        sources_section,
-    )
+    yield from _lint_sources_should_not_have_empty_file_hash(context)
 
     # 10: License should not include the word 'license'.
     yield from _lint_license_should_not_have_license(about_section)
@@ -319,7 +328,7 @@ def lint_recipe(
 
     # 13b: Report v1 sections that had to be skipped for their shape
     if recipe_version == 1:
-        yield from _lint_v1_malformed_sections(meta)
+        yield from _lint_v1_malformed_sections(context)
 
     # 14: Run conda-forge specific lints
     if conda_forge:
@@ -475,7 +484,7 @@ def lint_recipe(
     yield from _hint_rattler_build_bld_bat(recipe_dir, recipe_version)
 
     # 9. check for legacy linter.skip values
-    yield from _hint_legacy_linter_skips(feedstock_config)
+    yield from _hint_legacy_linter_skips(context)
 
 
 @deprecated(

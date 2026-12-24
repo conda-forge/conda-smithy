@@ -19,6 +19,7 @@ from conda_smithy.linter.messages.base import LinterMessage
 from conda_smithy.linter.utils import (
     LEGACY_LINT_MAPPING,
     VALID_PYTHON_BUILD_BACKENDS,
+    LinterContext,
     _get_all_test_requirements,
     _python_tests_cover_latest,
     _wrap_hint,
@@ -872,9 +873,9 @@ def _hint_deprecated_environment_variables(
 
 
 def _hint_legacy_linter_skips(
-    feedstock_config,
+    context: LinterContext,
 ) -> Generator[LinterMessage]:
-    lints_to_skip = feedstock_config.get("linter", {}).get("skip", [])
+    lints_to_skip = context.feedstock_config.get("linter", {}).get("skip", [])
     for x in lints_to_skip:
         replacements = LEGACY_LINT_MAPPING.get(x)
         if replacements is not None:
