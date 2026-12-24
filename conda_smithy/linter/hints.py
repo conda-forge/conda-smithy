@@ -883,6 +883,9 @@ def _hint_legacy_linter_skips(
             )
 
 
+# Deprecated backwards compatibility wrappers.
+# Please do not add them for new lints.
+
 hint_pip_usage = _wrap_hint(_hint_pip_usage)
 hint_legacy_pypi_url = _wrap_hint(_hint_legacy_pypi_url)
 hint_suggest_noarch = _wrap_hint(_hint_suggest_noarch, args_after_hints=1)

@@ -1390,6 +1390,9 @@ def _lint_noarch_python_test_latest(
             return
 
 
+# Deprecated backwards compatibility wrappers.
+# Please do not add them for new lints.
+
 lint_section_order = _wrap_lint(_lint_section_order, args_after_lints_hints=1)
 lint_about_contents = _wrap_lint(_lint_about_contents, args_after_lints_hints=1)
 lint_feedstock_name_not_end_with_feedstock = _wrap_lint(
