@@ -29,7 +29,7 @@ dependencies:
   - pygithub>=2,<3
   - ruamel.yaml
   - conda-forge-pinning
-  - vsts-python-api
+  - vsts-python-api  # TODO: Remove in 27.3
   - toolz
   - shellcheck
   - scrypt

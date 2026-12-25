@@ -21,7 +21,17 @@ from conda_smithy.azure_defaults import (
     AZURE_DEFAULT_ORG,
     AZURE_DEFAULT_PROJECT_NAME,
 )
+from conda_smithy.deprecations import deprecated
 from conda_smithy.utils import file_permissions
+
+deprecated.module(
+    "2026.12",
+    "2027.3",
+    addendum=(
+        "conda-smithy no longer uses it, and it requires the unmaintained "
+        "'vsts-python-api' package."
+    ),
+)
 
 
 class AzureConfig:

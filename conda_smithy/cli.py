@@ -393,7 +393,7 @@ class RegisterCI(Subcommand):
                 "conda-forge.yml to disable package uploads."
             )
         if args.azure:
-            from conda_smithy import azure_ci_utils
+            from conda_smithy import _azure_api_utils as azure_ci_utils
 
             if azure_ci_utils.default_config.token is None:
                 print(
@@ -519,7 +519,7 @@ class AddAzureBuildId(Subcommand):
         )
 
     def __call__(self, args):
-        from conda_smithy import azure_ci_utils
+        from conda_smithy import _azure_api_utils as azure_ci_utils
 
         owner = args.user or args.organization
         repo = os.path.basename(os.path.abspath(args.feedstock_directory))
