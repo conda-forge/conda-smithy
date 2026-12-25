@@ -43,6 +43,9 @@ class _DeprecatedValidator:
         self.deprecations: list[tuple[str, str]] = []
 
     def __call__(self, validator, value, instance, schema):
+        # NB: We can't yield exceptions here. Even if we were to use a subclass
+        # that would make them distinct from actual validation errors, they
+        # would be collapsed under oneOf/anyOf validation errors.
         if value and instance is not None:
             self.deprecations.append((schema["title"], schema["description"]))
 
