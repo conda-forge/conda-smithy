@@ -22,6 +22,7 @@ from rattler_build_conda_compat import loader as rattler_loader
 from ruamel.yaml.constructor import DuplicateKeyError
 
 from conda_smithy.configure_feedstock import _read_forge_config
+from conda_smithy.configure_feedstock import logger as configure_feedstock_logger
 from conda_smithy.deprecations import deprecated
 from conda_smithy.linter import conda_recipe_v1_linter
 from conda_smithy.linter import messages as msg
@@ -970,7 +971,9 @@ def find_recipe_directory(
 
     if feedstock_dir is not None:
         feedstock_dir = os.path.abspath(feedstock_dir)
+        configure_feedstock_logger.disabled = True
         forge_config = _read_forge_config(feedstock_dir)
+        configure_feedstock_logger.disabled = False
         if forge_config.get("conda_build_tool", "") == RATTLER_BUILD_TOOL:
             build_tool = RATTLER_BUILD_TOOL
         if recipe_dir is None:
