@@ -268,8 +268,13 @@ def is_selector_line(
         return False
     m = sel_pat.match(line)
     if m:
-        if only_in_comment and not m.group(2):
-            return False
+        if not m.group(2):
+            if only_in_comment:
+                return False
+            # Ignore YAML flow-style sequences (e.g. key: [a, b], - [a, b], [a, b])
+            prefix = m.group(1).strip()
+            if prefix.endswith(":") or re.fullmatch(r"(?:-\s*)*", prefix):
+                return False
         nouns = {w for w in m.group(3).split() if w not in ("not", "and", "or")}
         allowed_nouns = (
             {"win", "linux", "osx", "unix"} if allow_platforms else set()
