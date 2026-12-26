@@ -1417,6 +1417,63 @@ class TestLinter(unittest.TestCase):
             assert_selector("name: foo_py3  #[py3k]", is_good=False)
             assert_selector("name: foo_py3 # [py3k]", is_good=False)
 
+    def test_selectors_yaml_flow_style(self):
+        with tmp_directory() as recipe_dir:
+
+            def assert_selector(line, is_good=True):
+                with self.subTest(line):
+                    with open(os.path.join(recipe_dir, "meta.yaml"), "w") as fh:
+                        fh.write(f"package:\n  name: foo\nbuild:\n  {line}\n")
+                    lints = linter.lint_recipe({}, recipe_dir)
+                    if is_good:
+                        assert_no_lint(lints, msg.r.FormattedSelectors)
+                    else:
+                        assert_lint(lints, msg.r.FormattedSelectors, lines=[3])
+
+            assert_selector("force_use_keys: [mpi]")
+            assert_selector("force_use_keys: [mpi, python]")
+            assert_selector("matrix: [[a, b], [c, d]]")
+            assert_selector("- [mpi]")
+            assert_selector("- - [mpi]")
+            assert_selector("[mpi]")
+            assert_selector("force_use_keys: [mpi]  # [unix]")
+            assert_selector("force_use_keys: [mpi] # [unix]", is_good=False)
+            assert_selector("force_use_keys: [mpi]  #[unix]", is_good=False)
+            assert_selector("force_use_keys: [mpi]  [unix]", is_good=False)
+
+            with open(os.path.join(recipe_dir, "meta.yaml"), "w") as fh:
+                fh.write("package:\n  name: foo\nbuild:\n  force_use_keys: [py39]\n")
+            lints = list(linter.lint_recipe({}, recipe_dir))
+            assert_no_lint(lints, msg.r.FormattedSelectors)
+            assert_no_lint(lints, msg.r.OldPythonSelectorsLint)
+
+            with open(os.path.join(recipe_dir, "meta.yaml"), "w") as fh:
+                fh.write(
+                    "package:\n  name: foo\nbuild:\n"
+                    "  force_use_keys: [mpi]  # [py39]\n"
+                )
+            lints = list(linter.lint_recipe({}, recipe_dir))
+            assert_no_lint(lints, msg.r.FormattedSelectors)
+            assert_lint(lints, msg.r.OldPythonSelectorsLint, lines=[3])
+
+            with open(os.path.join(recipe_dir, "meta.yaml"), "w") as fh:
+                fh.write(
+                    "package:\n  name: foo\nbuild:\n"
+                    "  noarch: python\n  force_use_keys: [mpi]\n"
+                )
+            lints = linter.lint_recipe({}, recipe_dir)
+            assert_no_lint(lints, msg.r.NoarchSelectorsV0)
+
+        from conda_smithy.linter.utils import is_selector_line
+
+        assert not is_selector_line("force_use_keys: [mpi]")
+        assert not is_selector_line("force_use_keys: [mpi]", only_in_comment=True)
+        assert is_selector_line("force_use_keys: [mpi]  # [unix]")
+        assert is_selector_line("force_use_keys: [mpi]  # [unix]", only_in_comment=True)
+        assert not is_selector_line(
+            "force_use_keys: [mpi]  # [unix]", allow_platforms=True
+        )
+
     def test_python_selectors(self):
         with tmp_directory() as recipe_dir:
 
