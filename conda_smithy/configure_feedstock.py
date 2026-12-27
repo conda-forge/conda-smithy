@@ -695,9 +695,6 @@ def _collapse_subpackage_variants(
         # future MPI variants have to be added here
         if "mpi" in all_used_vars:
             all_used_vars.update(["mpich", "openmpi", "msmpi", "mpi_serial", "impi"])
-        all_variants.update(HashableDict(v) for v in meta.config.variants)
-
-        all_variants.add(HashableDict(meta.config.variant))
         if not meta.noarch:
             is_noarch = False
 
@@ -713,9 +710,6 @@ def _collapse_subpackage_variants(
     pm_pat = re.compile(r".*\{\{ python_min \}\}")
     if any(pm_pat.match(x) for x in meta_text.splitlines()):
         all_used_vars.add("python_min")
-
-    # on osx, ensure that c_stdlib_version & MACOSX_SDK_VERSION are compatible
-    all_variants = _validate_deployment_target(all_variants)
 
     # we use the intersection of all of the loop vars in the outputs
     # to distribute CI jobs.
@@ -744,19 +738,6 @@ def _collapse_subpackage_variants(
 
     logger.debug("initial all_used_vars %s", pprint.pformat(all_used_vars))
 
-    # this is the initial collection of all variants before we discard any.  "Squishing"
-    #     them is necessary because the input form is already broken out into one matrix
-    #     configuration per item, and we want a single dict, with each key representing many values
-    squished_input_variants = conda_build.variants.list_of_dicts_to_dict_of_lists(
-        # ensure we update the input_variants in the same way as all_variants
-        _validate_deployment_target(list_of_metas[0].config.input_variants)
-    )
-    squished_used_variants = conda_build.variants.list_of_dicts_to_dict_of_lists(
-        list(all_variants)
-    )
-    logger.debug("squished_input_variants %s", pprint.pformat(squished_input_variants))
-    logger.debug("squished_used_variants %s", pprint.pformat(squished_used_variants))
-
     # these are variables that only occur in the top level, and thus won't show up as loops in the
     #     above collection of all variants.  We need to transfer them from the input_variants.
     preserve_top_level_loops = set(top_level_loop_vars) - set(all_used_vars)
@@ -784,6 +765,36 @@ def _collapse_subpackage_variants(
     all_used_vars.update(always_keep_keys)
     all_used_vars.update(top_level_vars)
 
+    # Request axes only after collecting every output's requirements. Deployment
+    # validation also reads the platform and C library for noarch outputs.
+    axes = all_used_vars | top_level_loop_vars | {"target_platform", "c_stdlib_version"}
+    for meta in list_of_metas:
+        config = meta.config
+        rows = (
+            config.variants_for(axes)
+            if hasattr(config, "variants_for")
+            else config.variants
+        )
+        all_variants.update(HashableDict(v) for v in rows)
+        all_variants.add(HashableDict(config.variant))
+
+    # on osx, ensure that c_stdlib_version & MACOSX_SDK_VERSION are compatible
+    all_variants = _validate_deployment_target(all_variants)
+
+    config = list_of_metas[0].config
+    inputs = (
+        config.input_variants_for(axes)
+        if hasattr(config, "input_variants_for")
+        else config.input_variants
+    )
+    squished_input_variants = conda_build.variants.list_of_dicts_to_dict_of_lists(
+        _validate_deployment_target(inputs)
+    )
+    squished_used_variants = conda_build.variants.list_of_dicts_to_dict_of_lists(
+        list(all_variants)
+    )
+    logger.debug("squished_input_variants %s", pprint.pformat(squished_input_variants))
+    logger.debug("squished_used_variants %s", pprint.pformat(squished_used_variants))
     logger.debug("final all_used_vars %s", pprint.pformat(all_used_vars))
     logger.debug("top_level_vars %s", pprint.pformat(top_level_vars))
     logger.debug("top_level_loop_vars %s", pprint.pformat(top_level_loop_vars))
