@@ -400,7 +400,7 @@ class CondaForgeDocker(BaseModel):
 
     fallback_image: Optional[str] = Field(
         description="The fallback image for Docker",
-        default="quay.io/condaforge/linux-anvil-comp7",
+        default="quay.io/condaforge/linux-anvil-x86_64:alma10",
     )
 
     command: Optional[str] = Field(
