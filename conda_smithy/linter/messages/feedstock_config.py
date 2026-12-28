@@ -2,14 +2,20 @@
 Messages concerning feedstock configuration (`conda-forge.yml`)
 """
 
+from __future__ import annotations
+
 import json
 from dataclasses import dataclass
 from inspect import cleandoc
 from textwrap import indent
+from typing import TYPE_CHECKING
 
 import jsonschema.exceptions
 
 from conda_smithy.linter.messages.base import LinterMessage
+
+if TYPE_CHECKING:
+    from typing import Any
 
 CATEGORIES = {
     "FC": "Feedstock configuration in `conda-forge.yml`",
@@ -123,6 +129,19 @@ class SchemaValidationError(LinterMessage, _CondaForgeYmlMessage):
                     </details>
                 """),
         }
+
+    def as_json(self) -> dict[str, Any]:
+        ret = super().as_json()
+        # Convert ValidationError to JSON
+        ret["data"]["error"] = {
+            "instance": self.error.instance,
+            "message": self.error.message,
+            "path": list(self.error.path),
+            "schema": self.error.schema,
+            "schema_path": list(self.error.schema_path),
+            "validator": self.error.validator,
+        }
+        return ret
 
 
 @dataclass(kw_only=True)

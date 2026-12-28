@@ -2,6 +2,8 @@
 Messages concerning recipe files (`meta.yaml`, `recipe.yaml`).
 """
 
+from __future__ import annotations
+
 from dataclasses import asdict, dataclass
 from typing import Any, ClassVar, Literal, Self, TypeAlias
 

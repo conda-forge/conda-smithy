@@ -1,7 +1,9 @@
 #!/usr/bin/env python
 from __future__ import annotations
 
+import dataclasses
 import hashlib
+import json
 import os
 import platform
 import shutil
@@ -17,6 +19,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+import jsonschema.exceptions
 import pytest
 
 import conda_smithy.lint_recipe as linter
@@ -7394,6 +7397,51 @@ def test_hint_legacy_linter_skips(tmp_path):
     ]
 
     assert hints == expected
+
+
+@pytest.mark.parametrize("msg", _collect_messages())
+def test_lints_are_json_serializable(msg: type):
+    init_args = {
+        field.name: {
+            "bool": True,
+            "float": 1.0,
+            "int": 0,
+            "str": "foo",
+            "list[int]": [1, 2, 3],
+            "list[str]": ["foo", "bar"],
+            "dict[str, list[str]]": {"foo": ["bar"], "baz": ["a", "b"]},
+            "list[tuple[str, dict[str, list[str] | None]]]": [
+                ("foo", {"foo": ["bar"], "baz": None}),
+                ("a", {"b": ["c"], "d": ["e"]}),
+            ],
+            "dict[str, set[str]]": {"foo": {"bar"}, "baz": {"a", "b"}},
+            "dict[str, str]": {"foo": "bar", "baz": "a"},
+            "list[str] | None": None,
+            "list[tuple[str, str, str, str]]": [
+                ("a", "b", "c", "d"),
+                ("e", "f", "g", "h"),
+            ],
+            "RECIPE_VERSIONS": 1,
+            "jsonschema.exceptions.ValidationError": jsonschema.exceptions.ValidationError(
+                message="Additional properties are not allowed ('spanish-inqusition' was unexpected)",
+                path=["bot"],
+                schema={
+                    "$defs": {
+                        "BotConfigAutoMergeChoice": {
+                            "enum": ["version", "migration"],
+                            "title": "BotConfigAutoMergeChoice",
+                            "type": "string",
+                        }
+                    }
+                },
+                instance={"spanish-inqusition": "asdasdds", "automerge": True},
+                validator="additionalProperties",
+            ),
+        }[field.type]
+        for field in dataclasses.fields(msg)
+    }
+    # check if it raises
+    json.dumps(msg(**init_args).as_json())
 
 
 if __name__ == "__main__":
