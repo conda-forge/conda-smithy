@@ -1198,6 +1198,21 @@
       "skippable": false
     },
     {
+      "name": "MissingSourceAttestations",
+      "identifier": "R1-010",
+      "category": "R1",
+      "kind": "hint",
+      "added_in": "2026.12",
+      "deprecated_in": "",
+      "documentation": "Upstream sources published from PyPI or uploaded as GitHub release assets\nmay have verifiable Sigstore provenance. Recording the expected publisher\nidentity in `source.attestations.publishers` lets rattler-build verify\nsource provenance during the build.\n\nThis hint follows bundle discovery in the source-attestation CEP draft\n(https://github.com/conda/ceps/pull/168) and is emitted when a source URL is:\n\n- a PyPI file (`https://files.pythonhosted.org/...`, or `https://pypi.org`\n  / `https://pypi.io` with a path starting with `/packages/`),\n- a GitHub release asset\n  (`https://github.com/<owner>/<repo>/releases/download/<tag>/<asset>`),\n\nand no `attestations.publishers` list is declared (in either the mapping or\nlist form of `attestations`). GitHub's generated `/archive/...` source\narchives are not covered by release attestations and are skipped, as are\n`git` and `path` sources. The legacy `pypi.io` host may also be reported\nseparately by `R-050`.\n\nThe linter checks presence/shape only; it does not verify Sigstore bundles.\n\nFor PyPI sources, a pinned attestation block can be generated with:\n\n    rattler-build generate-recipe pypi --add-attestations <package>\n\nFor GitHub release assets, add the expected publisher manually, e.g.:\n\n    source:\n      url: ...\n      sha256: ...\n      attestations:\n        publishers:\n          - github:owner/repo",
+      "message": "Source URL `${url}` is ${source_kind} with no `source.attestations.publishers` declared. ${guidance}",
+      "examples": [
+        "Source URL `https://files.pythonhosted.org/packages/source/e/example/example-1.0.0.tar.gz` is a PyPI download with no `source.attestations.publishers` declared. Run `rattler-build generate-recipe pypi --add-attestations <package>` (replace `<package>` with the PyPI package name) to emit pinned attestation publishers.",
+        "Source URL `https://github.com/owner/repo/releases/download/v1.0.0/example-1.0.0.tar.gz` is a GitHub release asset with no `source.attestations.publishers` declared. If upstream publishes a release attestation, record the expected publisher manually under `source.attestations.publishers` (e.g. `github:owner/repo`)."
+      ],
+      "path": "recipe/recipe.yaml"
+    },
+    {
       "name": "MacosDeploymentTargetRename",
       "identifier": "RC-000",
       "category": "RC",

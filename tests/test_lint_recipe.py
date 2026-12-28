@@ -7310,7 +7310,6 @@ def test_invalid_type_lint_message():
         == 'The "section-name" section was expected to be a dictionary, str or a list, but got a wrong.type.'
     )
 
-
 def test_filter_lints():
     test_lints = [
         msg.cf.NoCustomGhaWorkflows(),
@@ -7394,6 +7393,230 @@ def test_hint_legacy_linter_skips(tmp_path):
     ]
 
     assert hints == expected
+
+
+@pytest.mark.parametrize(
+    "recipe_name,text,expected_hint",
+    [
+        (
+            "meta.yaml",
+            textwrap.dedent(
+                """
+                package:
+                  name: example
+                  version: 1.0.0
+                source:
+                  url: https://files.pythonhosted.org/packages/source/e/example/example-1.0.0.tar.gz
+                  sha256: deadbeef
+                """
+            ),
+            False,
+        ),
+        (
+            "recipe.yaml",
+            textwrap.dedent(
+                """
+                package:
+                  name: example
+                  version: 1.0.0
+                source:
+                  url: https://files.pythonhosted.org/packages/source/e/example/example-1.0.0.tar.gz
+                  sha256: deadbeef
+                """
+            ),
+            True,
+        ),
+        (
+            "recipe.yaml",
+            textwrap.dedent(
+                """
+                package:
+                  name: example
+                  version: 1.0.0
+                source:
+                  url: https://pypi.io/packages/source/e/example/example-1.0.0.tar.gz
+                  sha256: deadbeef
+                """
+            ),
+            True,
+        ),
+        (
+            "recipe.yaml",
+            textwrap.dedent(
+                """
+                package:
+                  name: example
+                  version: 1.0.0
+                source:
+                  url: https://pypi.org/packages/source/e/example/example-1.0.0.tar.gz
+                  sha256: deadbeef
+                """
+            ),
+            True,
+        ),
+        (
+            "recipe.yaml",
+            textwrap.dedent(
+                """
+                package:
+                  name: example
+                  version: 1.0.0
+                source:
+                  url: https://pypi.io/project/example/
+                  sha256: deadbeef
+                """
+            ),
+            False,
+        ),
+        (
+            "recipe.yaml",
+            textwrap.dedent(
+                """
+                package:
+                  name: example
+                  version: 1.0.0
+                source:
+                  url: https://pypi.org/project/example/
+                  sha256: deadbeef
+                """
+            ),
+            False,
+        ),
+        (
+            "recipe.yaml",
+            textwrap.dedent(
+                """
+                package:
+                  name: example
+                  version: 1.0.0
+                source:
+                  url: https://github.com/owner/repo/releases/download/v1.0.0/example-1.0.0.tar.gz
+                  sha256: deadbeef
+                """
+            ),
+            True,
+        ),
+        (
+            "recipe.yaml",
+            textwrap.dedent(
+                """
+                package:
+                  name: example
+                  version: 1.0.0
+                source:
+                  url: https://files.pythonhosted.org/packages/source/e/example/example-1.0.0.tar.gz
+                  sha256: deadbeef
+                  attestations:
+                    publishers:
+                      - github:owner/repo
+                """
+            ),
+            False,
+        ),
+        (
+            "recipe.yaml",
+            textwrap.dedent(
+                """
+                package:
+                  name: example
+                  version: 1.0.0
+                source:
+                  url: https://files.pythonhosted.org/packages/source/e/example/example-1.0.0.tar.gz
+                  sha256: deadbeef
+                  attestations:
+                    - publishers:
+                        - github:owner/repo
+                """
+            ),
+            False,
+        ),
+        (
+            "recipe.yaml",
+            textwrap.dedent(
+                """
+                package:
+                  name: example
+                  version: 1.0.0
+                source:
+                  url: https://github.com/owner/repo/archive/refs/tags/v1.0.0.tar.gz
+                  sha256: deadbeef
+                """
+            ),
+            False,
+        ),
+        (
+            "meta.yaml",
+            textwrap.dedent(
+                """
+                package:
+                  name: example
+                  version: 1.0.0
+                source:
+                  git_url: https://github.com/owner/repo.git
+                  git_rev: v1.0.0
+                """
+            ),
+            False,
+        ),
+        (
+            "recipe.yaml",
+            textwrap.dedent(
+                """
+                package:
+                  name: example
+                  version: 1.0.0
+                source:
+                  url: https://example.com/example-1.0.0.tar.gz
+                  sha256: deadbeef
+                """
+            ),
+            False,
+        ),
+    ],
+    ids=(f"recipe-{i}" for i in count(1)),
+)
+def test_hint_source_attestations(recipe_name, text, expected_hint, tmp_path):
+    (tmp_path / recipe_name).write_text(text)
+    _, hints = linter.main(tmp_path, return_hints=True, conda_forge=True)
+    attestation_hints = [
+        h for h in hints if "with no `source.attestations.publishers` declared" in h
+    ]
+    assert bool(attestation_hints) == expected_hint, hints
+    if attestation_hints:
+        hint = attestation_hints[0]
+        if "github.com/owner/repo/releases/download/" in text:
+            assert "github:owner/repo" in hint
+            assert "generate-recipe pypi" not in hint
+        else:
+            assert "generate-recipe pypi" in hint
+
+
+def test_hint_source_attestations_skip(tmp_path):
+    (tmp_path / "recipe.yaml").write_text(
+        textwrap.dedent(
+            """
+            package:
+              name: example
+              version: 1.0.0
+            source:
+              url: https://files.pythonhosted.org/packages/source/e/example/example-1.0.0.tar.gz
+              sha256: deadbeef
+            """
+        )
+    )
+    (tmp_path / "conda-forge.yml").write_text(
+        textwrap.dedent(
+            """
+            linter:
+              skip:
+                - lint_source_attestations
+            """
+        )
+    )
+    _, hints = linter.main(tmp_path, return_hints=True, conda_forge=True)
+    assert not any(
+        "with no `source.attestations.publishers` declared" in h for h in hints
+    )
 
 
 if __name__ == "__main__":

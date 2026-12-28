@@ -1688,4 +1688,84 @@ class MalformedSectionV1(LinterMessage, _RecipeYamlMessage):
     added_in = "2026.12"
 
 
+@dataclass(kw_only=True)
+class MissingSourceAttestations(LinterMessage, _RecipeYamlMessage):
+    """
+    Upstream sources published from PyPI or uploaded as GitHub release assets
+    may have verifiable Sigstore provenance. Recording the expected publisher
+    identity in `source.attestations.publishers` lets rattler-build verify
+    source provenance during the build.
+
+    This hint follows bundle discovery in the source-attestation CEP draft
+    (https://github.com/conda/ceps/pull/168) and is emitted when a source URL is:
+
+    - a PyPI file (`https://files.pythonhosted.org/...`, or `https://pypi.org`
+      / `https://pypi.io` with a path starting with `/packages/`),
+    - a GitHub release asset
+      (`https://github.com/<owner>/<repo>/releases/download/<tag>/<asset>`),
+
+    and no `attestations.publishers` list is declared (in either the mapping or
+    list form of `attestations`). GitHub's generated `/archive/...` source
+    archives are not covered by release attestations and are skipped, as are
+    `git` and `path` sources. The legacy `pypi.io` host may also be reported
+    separately by `R-050`.
+
+    The linter checks presence/shape only; it does not verify Sigstore bundles.
+
+    For PyPI sources, a pinned attestation block can be generated with:
+
+        rattler-build generate-recipe pypi --add-attestations <package>
+
+    For GitHub release assets, add the expected publisher manually, e.g.:
+
+        source:
+          url: ...
+          sha256: ...
+          attestations:
+            publishers:
+              - github:owner/repo
+    """
+
+    kind = "hint"
+    identifier = "R1-010"
+    added_in = "2026.12"
+    message = (
+        "Source URL `${url}` is ${source_kind} with no "
+        "`source.attestations.publishers` declared. ${guidance}"
+    )
+    url: str
+    source_kind: Literal["pypi", "github"]
+
+    def _render_attributes(self) -> dict[str, str]:
+        attributes = asdict(self)
+        if self.source_kind == "pypi":
+            attributes["source_kind"] = "a PyPI download"
+            attributes["guidance"] = (
+                "Run `rattler-build generate-recipe pypi "
+                "--add-attestations <package>` (replace `<package>` with the "
+                "PyPI package name) to emit pinned attestation publishers."
+            )
+        else:
+            attributes["source_kind"] = "a GitHub release asset"
+            attributes["guidance"] = (
+                "If upstream publishes a release attestation, record the "
+                "expected publisher manually under "
+                "`source.attestations.publishers` (e.g. `github:owner/repo`)."
+            )
+        return attributes
+
+    @classmethod
+    def examples(cls) -> list[Self]:
+        return [
+            cls(
+                url="https://files.pythonhosted.org/packages/source/e/example/example-1.0.0.tar.gz",
+                source_kind="pypi",
+            ),
+            cls(
+                url="https://github.com/owner/repo/releases/download/v1.0.0/example-1.0.0.tar.gz",
+                source_kind="github",
+            ),
+        ]
+
+
 # endregion

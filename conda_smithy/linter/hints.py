@@ -8,7 +8,7 @@ import subprocess
 import sys
 from collections.abc import Generator, Mapping
 from glob import glob
-from typing import Any
+from typing import Any, Literal, Optional
 
 from conda.models.version import VersionOrder
 
@@ -55,6 +55,60 @@ def _hint_legacy_pypi_url(
         sources = [source] if isinstance(source, str) else source
         if any(s.startswith("https://pypi.io/") for s in sources):
             yield msg.r.LegacyPypiUrl()
+
+
+def _is_pypi_attestable_url(url: str) -> bool:
+    return (
+        url.startswith("https://files.pythonhosted.org/")
+        or url.startswith("https://pypi.org/packages/")
+        or url.startswith("https://pypi.io/packages/")
+    )
+
+
+def _is_github_release_asset_url(url: str) -> bool:
+    if not url.startswith("https://github.com/"):
+        return False
+    parts = url.removeprefix("https://github.com/").split("/")
+    # https://github.com/<owner>/<repo>/releases/download/<tag>/<asset>
+    return len(parts) >= 6 and parts[2] == "releases" and parts[3] == "download"
+
+
+def _attestable_source_kind(url: str) -> Optional[Literal["pypi", "github"]]:
+    if _is_pypi_attestable_url(url):
+        return "pypi"
+    if _is_github_release_asset_url(url):
+        return "github"
+    return None
+
+
+def _has_source_attestations(source_section: Mapping[str, Any]) -> bool:
+    attestations = source_section.get("attestations")
+    entries = attestations if isinstance(attestations, list) else [attestations]
+    return any(
+        isinstance(entry, Mapping)
+        and isinstance(entry.get("publishers"), list)
+        and len(entry["publishers"]) > 0
+        for entry in entries
+    )
+
+
+def _hint_source_attestations(
+    sources_section: list[dict[str, Any]],
+) -> Generator[LinterMessage]:
+    for source_section in sources_section:
+        if _has_source_attestations(source_section):
+            continue
+        # Only URL sources can be checked by this linter hint.
+        if "url" not in source_section:
+            continue
+        source = source_section.get("url", "") or ""
+        sources = [source] if isinstance(source, str) else source
+        for url in sources:
+            if not isinstance(url, str):
+                continue
+            if source_kind := _attestable_source_kind(url):
+                yield msg.r.MissingSourceAttestations(url=url, source_kind=source_kind)
+                break
 
 
 def _hint_suggest_noarch(
@@ -885,6 +939,7 @@ def _hint_legacy_linter_skips(
 
 hint_pip_usage = _wrap_hint(_hint_pip_usage)
 hint_legacy_pypi_url = _wrap_hint(_hint_legacy_pypi_url)
+hint_source_attestations = _wrap_hint(_hint_source_attestations)
 hint_suggest_noarch = _wrap_hint(_hint_suggest_noarch, args_after_hints=1)
 hint_shellcheck_usage = _wrap_hint(_hint_shellcheck_usage, args_after_hints=1)
 hint_check_spdx = _wrap_hint(_hint_check_spdx)
