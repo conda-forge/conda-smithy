@@ -5,6 +5,8 @@ If you want to add a lint or a hint, this is where you define the
 text, its identifier and the necessary variables.
 """
 
+from __future__ import annotations
+
 from dataclasses import MISSING, asdict, fields
 from inspect import cleandoc
 from string import Template

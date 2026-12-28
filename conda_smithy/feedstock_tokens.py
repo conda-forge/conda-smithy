@@ -23,6 +23,8 @@ as a secret variable on the CI services. It is also hashed using `scrypt` and
 then uploaded to the token registry (a repo on GitHub).
 """
 
+from __future__ import annotations
+
 import hmac
 import json
 import os

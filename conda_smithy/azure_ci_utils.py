@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import os
 import warnings
 
@@ -207,7 +209,6 @@ def get_default_build_definition(
 
 
 def register_repo(github_org, repo_name, config: AzureConfig = default_config):
-    from vsts.build.v4_1.models import BuildDefinitionReference
 
     bclient = build_client()
     build_definition = get_default_build_definition(

@@ -2,6 +2,8 @@
 Messages concerning feedstock configuration (`conda-forge.yml`)
 """
 
+from __future__ import annotations
+
 import json
 from dataclasses import dataclass
 from inspect import cleandoc
