@@ -6,6 +6,8 @@ Note that your CI jobs will still execute under your organization, and not be
 added to conda-forge's queue.
 """
 
+from __future__ import annotations
+
 import os
 import sys
 

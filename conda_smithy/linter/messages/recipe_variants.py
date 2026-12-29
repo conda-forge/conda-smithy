@@ -2,6 +2,8 @@
 Messages concerning variants configuration (`conda_build_config.yaml`, `variants.yml`)
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import Self
 

@@ -13,6 +13,8 @@ https://github.com/conda-forge/conda-forge-enhancement-proposals/pull/13
 
 """
 
+from __future__ import annotations
+
 from datetime import datetime
 from functools import partial
 from typing import Any, Optional, Union
