@@ -3644,10 +3644,11 @@ def _r0(section: str, output: str | None = None) -> tuple[str, str, str, str]:
     """A helper for PythonMinPin recommendations, v0 recipe"""
 
     ver_prefix = ">=" if section == "run" else ""
+    ver_suffix = "" if section == "run" else ".*"
     return (
         f"`{section}`",
         "the recipe" if output is None else f"`{output}` output",
-        f"`python { ver_prefix }{{{{ python_min }}}}`",
+        f"`python { ver_prefix }{{{{ python_min }}}}{ ver_suffix }`",
         "`python`",
     )
 

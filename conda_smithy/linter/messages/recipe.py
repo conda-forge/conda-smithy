@@ -1064,7 +1064,7 @@ class PythonMinPin(LinterMessage, _AnyRecipeMessage):
     added_in = "<3.56"
     message = (
         "`noarch: python` recipes should usually follow the syntax in "
-        "our [documentation](https://conda-forge.org/docs/maintainer/knowledge_base/#noarch-python) "
+        "our [documentation](https://conda-forge.org/docs/how-to/basics/noarch/#expressing-python-version-requirements) "
         "for specifying the Python version.\n"
         "${recommendations}\n"
         "- If the package requires a newer Python version than the currently supported minimum "
