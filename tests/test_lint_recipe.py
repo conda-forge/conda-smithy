@@ -6872,6 +6872,63 @@ windows_only:
     ]
 
 
+@pytest.mark.parametrize("outputs", (False, True))
+@pytest.mark.parametrize(
+    "python_spec,expect_hint",
+    [
+        ("python {{ python_min }}", False),
+        ("python {{ python_min }}.*", False),
+        ("python 3.12.*", True),
+    ],
+)
+def test_hint_pinned_dependency_override_v0_python_min(
+    tmp_path: Path, python_spec: str, expect_hint: bool, outputs: bool
+) -> None:
+    requirements = f"""\
+build:
+  noarch: python
+requirements:
+  host:
+    - {python_spec}
+    - pip
+"""
+    if outputs:
+        requirements = f"""\
+outputs:
+  - name: foo-output
+{textwrap.indent(requirements, "    ")}\
+"""
+
+    recipe_dir = tmp_path / "recipe"
+    recipe_dir.mkdir()
+    (recipe_dir / "meta.yaml").write_text(f"""\
+package:
+  name: foo
+  version: "1.0"
+
+{requirements}\
+""")
+    ci_support_dir = tmp_path / ".ci_support"
+    ci_support_dir.mkdir()
+    (ci_support_dir / "linux_64_.yaml").write_text("""\
+python:
+- 3.12.* *_cpython
+python_min:
+- '3.10'
+""")
+
+    _, hints = linter.main(recipe_dir, return_hints=True, conda_forge=True)
+
+    override_hints = [
+        hint for hint in hints if "overrides versions pinned in the feedstock" in hint
+    ]
+    if expect_hint:
+        assert len(override_hints) == 1
+        assert f"`{python_spec}`" in override_hints[0]
+    else:
+        assert override_hints == []
+
+
 def test_deprecated_environment_variables(tmp_path):
     cfyml = tmp_path / "conda-forge.yml"
     recipe_dir = tmp_path / "recipe"

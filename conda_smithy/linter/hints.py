@@ -793,6 +793,15 @@ def _check_pin_overridden(
             #   - blah ${{ blah }}
             continue
 
+        # Skip `python {{ python_min }}` in v0 recipes, where `render_meta_yaml()`
+        # replaces `python_min` with the "9999" sentinel value
+        if (
+            recipe_version == 0
+            and match_spec.name == "python"
+            and "9999" in str(match_spec.version)
+        ):
+            continue
+
         packages_found.setdefault(match_spec.name, []).append(
             (match_spec.version, spec)
         )
