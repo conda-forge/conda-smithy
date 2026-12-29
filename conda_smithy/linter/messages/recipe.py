@@ -1704,13 +1704,13 @@ class MissingSourceAttestations(LinterMessage, _RecipeYamlMessage):
     - a GitHub release asset
       (`https://github.com/<owner>/<repo>/releases/download/<tag>/<asset>`),
 
-    and no `attestations.publishers` list is declared (in either the mapping or
-    list form of `attestations`). GitHub's generated `/archive/...` source
-    archives are not covered by release attestations and are skipped, as are
-    `git` and `path` sources. The legacy `pypi.io` host may also be reported
-    separately by `R-050`.
+    and no `source.attestations.publishers` are declared. GitHub's generated
+    `/archive/...` source archives are not covered by release attestations and
+    are skipped, as are `git` and `path` sources. The legacy `pypi.io` host may
+    also be reported separately by `R-050`.
 
     The linter checks presence/shape only; it does not verify Sigstore bundles.
+    Invalid `source.attestations` shapes are reported separately by `R1-011`.
 
     For PyPI sources, a pinned attestation block can be generated with:
 
@@ -1765,6 +1765,42 @@ class MissingSourceAttestations(LinterMessage, _RecipeYamlMessage):
                 url="https://github.com/owner/repo/releases/download/v1.0.0/example-1.0.0.tar.gz",
                 source_kind="github",
             ),
+        ]
+
+
+@dataclass(kw_only=True)
+class InvalidSourceAttestations(LinterMessage, _RecipeYamlMessage):
+    """
+    The source-attestation CEP draft (https://github.com/conda/ceps/pull/168)
+    requires `source.attestations` for URL sources to be either one attestation
+    mapping or a non-empty list of attestation mappings.
+
+    Each entry must have `bundle_url` and/or a non-empty `publishers` list.
+    `publishers` itself must be a non-empty list when present, and an empty
+    `attestations` list is not allowed.
+
+    The linter checks presence/shape only; rattler-build performs the full
+    validation and Sigstore verification at build time.
+    """
+
+    kind = "lint"
+    identifier = "R1-011"
+    added_in = "2026.12"
+    message = (
+        "Source URL `${url}` has invalid `source.attestations` metadata: ${detail}. "
+        "Use a mapping or non-empty list of attestation entries with a "
+        "non-empty `publishers` list (or a `bundle_url`)."
+    )
+    url: str
+    detail: str
+
+    @classmethod
+    def examples(cls) -> list[Self]:
+        return [
+            cls(
+                url="https://files.pythonhosted.org/packages/source/e/example/example-1.0.0.tar.gz",
+                detail="`attestations` is an empty list",
+            )
         ]
 
 

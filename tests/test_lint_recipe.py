@@ -7577,7 +7577,8 @@ def test_hint_legacy_linter_skips(tmp_path):
 )
 def test_hint_source_attestations(recipe_name, text, expected_hint, tmp_path):
     (tmp_path / recipe_name).write_text(text)
-    _, hints = linter.main(tmp_path, return_hints=True, conda_forge=True)
+    lints, hints = linter.main(tmp_path, return_hints=True, conda_forge=True)
+    assert not any("has invalid `source.attestations` metadata" in ln for ln in lints)
     attestation_hints = [
         h for h in hints if "with no `source.attestations.publishers` declared" in h
     ]
@@ -7591,6 +7592,100 @@ def test_hint_source_attestations(recipe_name, text, expected_hint, tmp_path):
             assert "generate-recipe pypi" in hint
 
 
+@pytest.mark.parametrize(
+    "attestations_yaml,expected_lint,expected_hint,expected_detail",
+    [
+        ("[]", True, False, "`attestations` is an empty list"),
+        (
+            "publishers: []",
+            True,
+            False,
+            "`publishers` must be a non-empty list",
+        ),
+        (
+            "publishers: github:owner/repo",
+            True,
+            False,
+            "`publishers` must be a non-empty list",
+        ),
+        (
+            "{}",
+            True,
+            False,
+            "attestation entry must define `bundle_url` and/or `publishers`",
+        ),
+        (
+            '"not-a-mapping"',
+            True,
+            False,
+            "`attestations` must be a mapping or a non-empty list",
+        ),
+        (
+            textwrap.dedent(
+                """
+                - publishers:
+                    - github:owner/repo
+                - {}
+                """
+            ).strip(),
+            True,
+            False,
+            "attestation entry must define `bundle_url` and/or `publishers`",
+        ),
+        (
+            textwrap.dedent(
+                """
+                bundle_url: https://example.com/example-1.0.0.tar.gz.sigstore.json
+                """
+            ).strip(),
+            False,
+            True,
+            None,
+        ),
+        (
+            textwrap.dedent(
+                """
+                - publishers:
+                    - github:owner/repo
+                - bundle_url: https://example.com/example-1.0.0.tar.gz.sigstore.json
+                """
+            ).strip(),
+            False,
+            False,
+            None,
+        ),
+    ],
+)
+def test_lint_invalid_source_attestations(
+    attestations_yaml, expected_lint, expected_hint, expected_detail, tmp_path
+):
+    (tmp_path / "recipe.yaml").write_text(
+        textwrap.dedent(
+            f"""
+            package:
+              name: example
+              version: 1.0.0
+            source:
+              url: https://files.pythonhosted.org/packages/source/e/example/example-1.0.0.tar.gz
+              sha256: deadbeef
+              attestations:
+                {textwrap.indent(attestations_yaml, '                ').lstrip()}
+            """
+        )
+    )
+    lints, hints = linter.main(tmp_path, return_hints=True, conda_forge=True)
+    attestation_lints = [
+        ln for ln in lints if "has invalid `source.attestations` metadata" in ln
+    ]
+    attestation_hints = [
+        h for h in hints if "with no `source.attestations.publishers` declared" in h
+    ]
+    assert bool(attestation_lints) == expected_lint, (lints, hints)
+    assert bool(attestation_hints) == expected_hint, hints
+    if expected_detail is not None and attestation_lints:
+        assert expected_detail in attestation_lints[0]
+
+
 def test_hint_source_attestations_skip(tmp_path):
     (tmp_path / "recipe.yaml").write_text(
         textwrap.dedent(
@@ -7601,6 +7696,7 @@ def test_hint_source_attestations_skip(tmp_path):
             source:
               url: https://files.pythonhosted.org/packages/source/e/example/example-1.0.0.tar.gz
               sha256: deadbeef
+              attestations: []
             """
         )
     )
@@ -7613,10 +7709,11 @@ def test_hint_source_attestations_skip(tmp_path):
             """
         )
     )
-    _, hints = linter.main(tmp_path, return_hints=True, conda_forge=True)
+    lints, hints = linter.main(tmp_path, return_hints=True, conda_forge=True)
     assert not any(
         "with no `source.attestations.publishers` declared" in h for h in hints
     )
+    assert not any("has invalid `source.attestations` metadata" in ln for ln in lints)
 
 
 if __name__ == "__main__":

@@ -81,7 +81,37 @@ def _attestable_source_kind(url: str) -> Optional[Literal["pypi", "github"]]:
     return None
 
 
-def _has_source_attestations(source_section: Mapping[str, Any]) -> bool:
+def _source_attestation_entry_issue(entry: Any) -> str | None:
+    if not isinstance(entry, Mapping):
+        return "attestation entry must be a mapping"
+    has_bundle_url = "bundle_url" in entry
+    has_publishers = "publishers" in entry
+    if not has_bundle_url and not has_publishers:
+        return "attestation entry must define `bundle_url` and/or `publishers`"
+    if has_bundle_url and not isinstance(entry.get("bundle_url"), str):
+        return "`bundle_url` must be a string"
+    if has_publishers:
+        publishers = entry.get("publishers")
+        if not isinstance(publishers, list) or len(publishers) == 0:
+            return "`publishers` must be a non-empty list"
+    return None
+
+
+def _source_attestations_issue(source_section: Mapping[str, Any]) -> str | None:
+    attestations = source_section.get("attestations")
+    if isinstance(attestations, Mapping):
+        return _source_attestation_entry_issue(attestations)
+    if isinstance(attestations, list):
+        if len(attestations) == 0:
+            return "`attestations` is an empty list"
+        for entry in attestations:
+            if issue := _source_attestation_entry_issue(entry):
+                return issue
+        return None
+    return "`attestations` must be a mapping or a non-empty list"
+
+
+def _has_source_publishers(source_section: Mapping[str, Any]) -> bool:
     attestations = source_section.get("attestations")
     entries = attestations if isinstance(attestations, list) else [attestations]
     return any(
@@ -96,8 +126,6 @@ def _hint_source_attestations(
     sources_section: list[dict[str, Any]],
 ) -> Generator[LinterMessage]:
     for source_section in sources_section:
-        if _has_source_attestations(source_section):
-            continue
         # Only URL sources can be checked by this linter hint.
         if "url" not in source_section:
             continue
@@ -106,9 +134,16 @@ def _hint_source_attestations(
         for url in sources:
             if not isinstance(url, str):
                 continue
-            if source_kind := _attestable_source_kind(url):
+            source_kind = _attestable_source_kind(url)
+            if not source_kind:
+                continue
+            if "attestations" not in source_section:
                 yield msg.r.MissingSourceAttestations(url=url, source_kind=source_kind)
-                break
+            elif issue := _source_attestations_issue(source_section):
+                yield msg.r.InvalidSourceAttestations(url=url, detail=issue)
+            elif not _has_source_publishers(source_section):
+                yield msg.r.MissingSourceAttestations(url=url, source_kind=source_kind)
+            break
 
 
 def _hint_suggest_noarch(
