@@ -88,8 +88,10 @@ def _source_attestation_entry_issue(entry: Any) -> str | None:
     has_publishers = "publishers" in entry
     if not has_bundle_url and not has_publishers:
         return "attestation entry must define `bundle_url` and/or `publishers`"
-    if has_bundle_url and not isinstance(entry.get("bundle_url"), str):
-        return "`bundle_url` must be a string"
+    if has_bundle_url:
+        bundle_url = entry.get("bundle_url")
+        if not isinstance(bundle_url, str) or not bundle_url.strip():
+            return "`bundle_url` must be a non-empty string"
     if has_publishers:
         publishers = entry.get("publishers")
         if not isinstance(publishers, list) or len(publishers) == 0:
@@ -111,14 +113,26 @@ def _source_attestations_issue(source_section: Mapping[str, Any]) -> str | None:
     return "`attestations` must be a mapping or a non-empty list"
 
 
-def _has_source_publishers(source_section: Mapping[str, Any]) -> bool:
+def _attestation_entries(source_section: Mapping[str, Any]) -> list[Any]:
     attestations = source_section.get("attestations")
-    entries = attestations if isinstance(attestations, list) else [attestations]
-    return any(
+    return attestations if isinstance(attestations, list) else [attestations]
+
+
+def _all_entries_have_publishers(source_section: Mapping[str, Any]) -> bool:
+    return all(
         isinstance(entry, Mapping)
         and isinstance(entry.get("publishers"), list)
         and len(entry["publishers"]) > 0
-        for entry in entries
+        for entry in _attestation_entries(source_section)
+    )
+
+
+def _all_entries_have_bundle_url(source_section: Mapping[str, Any]) -> bool:
+    return all(
+        isinstance(entry, Mapping)
+        and isinstance(entry.get("bundle_url"), str)
+        and bool(entry["bundle_url"].strip())
+        for entry in _attestation_entries(source_section)
     )
 
 
@@ -130,20 +144,45 @@ def _hint_source_attestations(
         if "url" not in source_section:
             continue
         source = source_section.get("url", "") or ""
-        sources = [source] if isinstance(source, str) else source
-        for url in sources:
-            if not isinstance(url, str):
-                continue
-            source_kind = _attestable_source_kind(url)
-            if not source_kind:
-                continue
-            if "attestations" not in source_section:
+        raw_urls = [source] if isinstance(source, str) else source
+        if not isinstance(raw_urls, list):
+            continue
+        urls = [u for u in raw_urls if isinstance(u, str)]
+        if not urls:
+            continue
+
+        attestable_urls = [
+            (u, kind)
+            for u in urls
+            if (kind := _attestable_source_kind(u)) is not None
+        ]
+
+        if "attestations" not in source_section:
+            if attestable_urls:
+                url, source_kind = attestable_urls[0]
                 yield msg.r.MissingSourceAttestations(url=url, source_kind=source_kind)
-            elif issue := _source_attestations_issue(source_section):
-                yield msg.r.InvalidSourceAttestations(url=url, detail=issue)
-            elif not _has_source_publishers(source_section):
-                yield msg.r.MissingSourceAttestations(url=url, source_kind=source_kind)
-            break
+            continue
+
+        if issue := _source_attestations_issue(source_section):
+            report_url = attestable_urls[0][0] if attestable_urls else urls[0]
+            yield msg.r.InvalidSourceAttestations(url=report_url, detail=issue)
+            continue
+
+        non_discoverable_urls = [u for u in urls if not _attestable_source_kind(u)]
+        if non_discoverable_urls and not _all_entries_have_bundle_url(source_section):
+            yield msg.r.InvalidSourceAttestations(
+                url=non_discoverable_urls[0],
+                detail=(
+                    "`bundle_url` is required for every attestation entry "
+                    "when a source URL (or mirror) is not a PyPI file or "
+                    "GitHub release asset"
+                ),
+            )
+            continue
+
+        if not _all_entries_have_publishers(source_section) and attestable_urls:
+            url, source_kind = attestable_urls[0]
+            yield msg.r.MissingSourceAttestations(url=url, source_kind=source_kind)
 
 
 def _hint_suggest_noarch(

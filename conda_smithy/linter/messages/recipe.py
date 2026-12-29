@@ -1704,13 +1704,17 @@ class MissingSourceAttestations(LinterMessage, _RecipeYamlMessage):
     - a GitHub release asset
       (`https://github.com/<owner>/<repo>/releases/download/<tag>/<asset>`),
 
-    and no `source.attestations.publishers` are declared. GitHub's generated
-    `/archive/...` source archives are not covered by release attestations and
-    are skipped, as are `git` and `path` sources. The legacy `pypi.io` host may
-    also be reported separately by `R-050`.
+    and `source.attestations` or the `publishers` list of an attestation entry
+    is missing. Every attestation entry is verified independently by
+    rattler-build, and entries without `publishers` accept any signer. GitHub's
+    generated `/archive/...` source archives are not covered by release
+    attestations and are skipped by this hint, as are `git` and `path` sources.
+    The legacy `pypi.io` host may also be reported separately by `R-050`.
 
     The linter checks presence/shape only; it does not verify Sigstore bundles.
-    Invalid `source.attestations` shapes are reported separately by `R1-011`.
+    Invalid `source.attestations` shapes on any URL source, and missing
+    `bundle_url` where bundle discovery cannot derive a bundle, are reported
+    separately by `R1-011`.
 
     For PyPI sources, a pinned attestation block can be generated with:
 
@@ -1775,9 +1779,14 @@ class InvalidSourceAttestations(LinterMessage, _RecipeYamlMessage):
     requires `source.attestations` for URL sources to be either one attestation
     mapping or a non-empty list of attestation mappings.
 
-    Each entry must have `bundle_url` and/or a non-empty `publishers` list.
-    `publishers` itself must be a non-empty list when present, and an empty
-    `attestations` list is not allowed.
+    Each entry must have `bundle_url` (a non-empty string) and/or a non-empty
+    `publishers` list. An empty `attestations` list is not allowed.
+
+    This lint applies to any URL source that declares `attestations` (`git` and
+    `path` sources do not take `attestations`). It also checks bundle discovery:
+    when a source URL or mirror is not a PyPI file or GitHub release asset,
+    every attestation entry needs a `bundle_url`, otherwise rattler-build fails
+    at build time.
 
     The linter checks presence/shape only; rattler-build performs the full
     validation and Sigstore verification at build time.
@@ -1787,9 +1796,8 @@ class InvalidSourceAttestations(LinterMessage, _RecipeYamlMessage):
     identifier = "R1-011"
     added_in = "2026.12"
     message = (
-        "Source URL `${url}` has invalid `source.attestations` metadata: ${detail}. "
-        "Use a mapping or non-empty list of attestation entries with a "
-        "non-empty `publishers` list (or a `bundle_url`)."
+        "Source URL `${url}` has invalid `source.attestations` metadata: "
+        "${detail}."
     )
     url: str
     detail: str
@@ -1800,7 +1808,15 @@ class InvalidSourceAttestations(LinterMessage, _RecipeYamlMessage):
             cls(
                 url="https://files.pythonhosted.org/packages/source/e/example/example-1.0.0.tar.gz",
                 detail="`attestations` is an empty list",
-            )
+            ),
+            cls(
+                url="https://example.org/releases/example-1.0.0.tar.gz",
+                detail=(
+                    "`bundle_url` is required for every attestation entry "
+                    "when a source URL (or mirror) is not a PyPI file or "
+                    "GitHub release asset"
+                ),
+            ),
         ]
 
 

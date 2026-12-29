@@ -7651,8 +7651,14 @@ def test_hint_source_attestations(recipe_name, text, expected_hint, tmp_path):
                 """
             ).strip(),
             False,
-            False,
+            True,
             None,
+        ),
+        (
+            'bundle_url: ""',
+            True,
+            False,
+            "`bundle_url` must be a non-empty string",
         ),
     ],
 )
@@ -7684,6 +7690,193 @@ def test_lint_invalid_source_attestations(
     assert bool(attestation_hints) == expected_hint, hints
     if expected_detail is not None and attestation_lints:
         assert expected_detail in attestation_lints[0]
+
+
+@pytest.mark.parametrize(
+    "source_yaml,expected_lint,expected_hint,expected_lint_url,expected_hint_url",
+    [
+        (
+            textwrap.dedent(
+                """
+                url: https://example.org/foo-1.0.0.tar.gz
+                sha256: deadbeef
+                attestations: []
+                """
+            ).strip(),
+            True,
+            False,
+            "https://example.org/foo-1.0.0.tar.gz",
+            None,
+        ),
+        (
+            textwrap.dedent(
+                """
+                url: https://example.org/foo-1.0.0.tar.gz
+                sha256: deadbeef
+                attestations:
+                  publishers:
+                    - github:owner/repo
+                """
+            ).strip(),
+            True,
+            False,
+            "https://example.org/foo-1.0.0.tar.gz",
+            None,
+        ),
+        (
+            textwrap.dedent(
+                """
+                url: https://github.com/owner/repo/archive/refs/tags/v1.0.0.tar.gz
+                sha256: deadbeef
+                attestations:
+                  publishers:
+                    - github:owner/repo
+                """
+            ).strip(),
+            True,
+            False,
+            "https://github.com/owner/repo/archive/refs/tags/v1.0.0.tar.gz",
+            None,
+        ),
+        (
+            textwrap.dedent(
+                """
+                url: https://example.org/foo-1.0.0.tar.gz
+                sha256: deadbeef
+                attestations:
+                  bundle_url: https://example.org/foo-1.0.0.tar.gz.sigstore.json
+                  publishers:
+                    - github:owner/repo
+                """
+            ).strip(),
+            False,
+            False,
+            None,
+            None,
+        ),
+        (
+            textwrap.dedent(
+                """
+                url: https://example.org/foo-1.0.0.tar.gz
+                sha256: deadbeef
+                attestations:
+                  bundle_url: https://example.org/foo-1.0.0.tar.gz.sigstore.json
+                """
+            ).strip(),
+            False,
+            False,
+            None,
+            None,
+        ),
+        (
+            textwrap.dedent(
+                """
+                url: https://example.org/foo-1.0.0.tar.gz
+                sha256: deadbeef
+                attestations: {}
+                """
+            ).strip(),
+            True,
+            False,
+            "https://example.org/foo-1.0.0.tar.gz",
+            None,
+        ),
+        (
+            textwrap.dedent(
+                """
+                url:
+                  - https://files.pythonhosted.org/packages/source/e/example/example-1.0.0.tar.gz
+                  - https://mirror.example.org/foo-1.0.0.tar.gz
+                sha256: deadbeef
+                attestations:
+                  publishers:
+                    - github:owner/repo
+                """
+            ).strip(),
+            True,
+            False,
+            "https://mirror.example.org/foo-1.0.0.tar.gz",
+            None,
+        ),
+        (
+            textwrap.dedent(
+                """
+                url:
+                  - https://mirror.example.org/foo-1.0.0.tar.gz
+                  - https://files.pythonhosted.org/packages/source/e/example/example-1.0.0.tar.gz
+                sha256: deadbeef
+                attestations:
+                  bundle_url: https://example.org/foo-1.0.0.tar.gz.sigstore.json
+                """
+            ).strip(),
+            False,
+            True,
+            None,
+            "https://files.pythonhosted.org/packages/source/e/example/example-1.0.0.tar.gz",
+        ),
+        (
+            textwrap.dedent(
+                """
+                url:
+                  - https://mirror.example.org/foo-1.0.0.tar.gz
+                  - https://files.pythonhosted.org/packages/source/e/example/example-1.0.0.tar.gz
+                sha256: deadbeef
+                """
+            ).strip(),
+            False,
+            True,
+            None,
+            "https://files.pythonhosted.org/packages/source/e/example/example-1.0.0.tar.gz",
+        ),
+        (
+            textwrap.dedent(
+                """
+                git_url: https://github.com/owner/repo.git
+                git_rev: v1.0.0
+                attestations:
+                  publishers: []
+                """
+            ).strip(),
+            False,
+            False,
+            None,
+            None,
+        ),
+    ],
+    ids=(f"source-scope-{i}" for i in count(1)),
+)
+def test_lint_source_attestations_url_scope(
+    source_yaml,
+    expected_lint,
+    expected_hint,
+    expected_lint_url,
+    expected_hint_url,
+    tmp_path,
+):
+    (tmp_path / "recipe.yaml").write_text(
+        textwrap.dedent(
+            f"""
+            package:
+              name: example
+              version: 1.0.0
+            source:
+              {textwrap.indent(source_yaml, '              ').lstrip()}
+            """
+        )
+    )
+    lints, hints = linter.main(tmp_path, return_hints=True, conda_forge=True)
+    attestation_lints = [
+        ln for ln in lints if "has invalid `source.attestations` metadata" in ln
+    ]
+    attestation_hints = [
+        h for h in hints if "with no `source.attestations.publishers` declared" in h
+    ]
+    assert bool(attestation_lints) == expected_lint, (lints, hints)
+    assert bool(attestation_hints) == expected_hint, (lints, hints)
+    if expected_lint_url is not None and attestation_lints:
+        assert expected_lint_url in attestation_lints[0]
+    if expected_hint_url is not None and attestation_hints:
+        assert expected_hint_url in attestation_hints[0]
 
 
 def test_hint_source_attestations_skip(tmp_path):
