@@ -140,6 +140,7 @@ test_on_native_only: false
 trusted_publishers: []
 workflow_settings:
   build_workspace_dir: []
+  extra_build_options: []
   free_disk_space: []
   pagefile_size: []
   resize_partitions: []

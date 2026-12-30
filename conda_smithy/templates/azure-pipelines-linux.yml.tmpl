@@ -65,6 +65,9 @@ jobs:
         .scripts/run_docker_build.sh
     displayName: Run docker build
     env:
+{%- if workflow_settings.extra_build_options %}
+      EXTRA_CB_OPTIONS: $(extra_build_options)
+{%- endif %}
 {%- for secret in secrets %}
       {{ secret }}: $({{ secret }})
 {%- endfor %}

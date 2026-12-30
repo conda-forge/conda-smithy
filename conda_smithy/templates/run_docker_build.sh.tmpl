@@ -123,6 +123,9 @@ ${DOCKER_EXECUTABLE} run ${DOCKER_RUN_ARGS} \
            -e CI \
            -e CONFIG \
            -e CPU_COUNT \
+{%- if workflow_settings.extra_build_options %}
+           -e EXTRA_CB_OPTIONS \
+{%- endif %}
            -e FEEDSTOCK_NAME \
            -e GIT_BRANCH \
            -e GITHUB_ACTIONS \

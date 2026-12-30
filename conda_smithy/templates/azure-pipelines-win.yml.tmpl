@@ -84,6 +84,9 @@ jobs:
         CI: azure
         CONDA_BLD_PATH: $(build_workspace_dir)
         CONFIG: $(CONFIG)
+{%- if workflow_settings.extra_build_options %}
+        EXTRA_CB_OPTIONS: $(extra_build_options)
+{%- endif %}
         MINIFORGE_HOME: $(tools_install_dir)
         PYTHONUNBUFFERED: 1
 {%- if upload_on_branch %}

@@ -66,6 +66,9 @@ jobs:
             UPLOAD_PACKAGES: {{ data.upload }}
             build_workspace_dir: {{ data.build_workspace_dir }}
             docker_run_args: {{ data.docker_run_args }}
+        {%- if workflow_settings.extra_build_options %}
+            extra_build_options: {{ data.extra_build_options | tojson }}
+        {%- endif %}
             free_disk_space: {{ data.free_disk_space }}
             os: {{ data.gha_os }}
             pagefile_size: {{ data.pagefile_size }}
@@ -138,6 +141,9 @@ jobs:
         UPLOAD_ON_BRANCH: {{ upload_on_branch }}
 {%- endif %}
         UPLOAD_PACKAGES: {% raw %}${{ matrix.UPLOAD_PACKAGES }}{% endraw %}
+{%- if workflow_settings.extra_build_options %}
+        EXTRA_CB_OPTIONS: {% raw %}${{ matrix.extra_build_options }}{% endraw %}
+{%- endif %}
         RATTLER_BUILD_COLOR: always
         RATTLER_BUILD_ENABLE_GITHUB_INTEGRATION: 'true'
 {%- for secret in secrets %}
@@ -171,6 +177,9 @@ jobs:
         UPLOAD_ON_BRANCH: {{ upload_on_branch }}
 {%- endif %}
         UPLOAD_PACKAGES: {% raw %}${{ matrix.UPLOAD_PACKAGES }}{% endraw %}
+{%- if workflow_settings.extra_build_options %}
+        EXTRA_CB_OPTIONS: {% raw %}${{ matrix.extra_build_options }}{% endraw %}
+{%- endif %}
         RATTLER_BUILD_COLOR: always
         RATTLER_BUILD_ENABLE_GITHUB_INTEGRATION: 'true'
 {%- for secret in secrets %}
@@ -247,6 +256,9 @@ jobs:
         UPLOAD_ON_BRANCH: {{ upload_on_branch }}
 {%- endif %}
         UPLOAD_PACKAGES: {% raw %}${{ matrix.UPLOAD_PACKAGES }}{% endraw %}
+{%- if workflow_settings.extra_build_options %}
+        EXTRA_CB_OPTIONS: {% raw %}${{ matrix.extra_build_options }}{% endraw %}
+{%- endif %}
         RATTLER_BUILD_COLOR: always
         RATTLER_BUILD_ENABLE_GITHUB_INTEGRATION: 'true'
 {%- for secret in secrets %}
