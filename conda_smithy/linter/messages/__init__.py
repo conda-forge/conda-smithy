@@ -13,6 +13,8 @@ without str conversion.
 Once ready, regenerate the JSON docs with `python -m conda_smithy.linter.messages`.
 """
 
+from __future__ import annotations
+
 from collections.abc import Generator
 
 from conda_smithy.linter.messages import (

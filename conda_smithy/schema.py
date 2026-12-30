@@ -3,6 +3,8 @@
 
 # To regenerate conda_smithy/data/conda-forge.{json,yml}, run `python -m conda_smithy.schema` in the repo root.
 
+from __future__ import annotations
+
 import json
 from enum import Enum, StrEnum
 from functools import lru_cache
