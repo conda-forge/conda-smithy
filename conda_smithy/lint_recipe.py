@@ -465,7 +465,7 @@ def lint_recipe(
     yield from _hint_legacy_pypi_url(sources_section)
 
     # 5b: suggest source attestation metadata for verifiable URLs
-    if recipe_version == 1 and "lint_source_attestations" not in lints_to_skip:
+    if recipe_version == 1:
         yield from _hint_source_attestations(sources_section)
 
     # 6: warn of `name =version=build` specs, suggest `name version build`

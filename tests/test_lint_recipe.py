@@ -7898,7 +7898,8 @@ def test_hint_source_attestations_skip(tmp_path):
             """
             linter:
               skip:
-                - lint_source_attestations
+                - MissingSourceAttestations
+                - InvalidSourceAttestations
             """
         )
     )

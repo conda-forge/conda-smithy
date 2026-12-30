@@ -1210,7 +1210,8 @@
         "Source URL `https://files.pythonhosted.org/packages/source/e/example/example-1.0.0.tar.gz` is a PyPI download with no `source.attestations.publishers` declared. Run `rattler-build generate-recipe pypi --add-attestations <package>` (replace `<package>` with the PyPI package name) to emit pinned attestation publishers.",
         "Source URL `https://github.com/owner/repo/releases/download/v1.0.0/example-1.0.0.tar.gz` is a GitHub release asset with no `source.attestations.publishers` declared. If upstream publishes a release attestation, record the expected publisher manually under `source.attestations.publishers` (e.g. `github:owner/repo`)."
       ],
-      "path": "recipe/recipe.yaml"
+      "path": "recipe/recipe.yaml",
+      "skippable": true
     },
     {
       "name": "InvalidSourceAttestations",
@@ -1225,7 +1226,8 @@
         "Source URL `https://files.pythonhosted.org/packages/source/e/example/example-1.0.0.tar.gz` has invalid `source.attestations` metadata: `attestations` is an empty list.",
         "Source URL `https://example.org/releases/example-1.0.0.tar.gz` has invalid `source.attestations` metadata: `bundle_url` is required for every attestation entry when a source URL (or mirror) is not a PyPI file or GitHub release asset."
       ],
-      "path": "recipe/recipe.yaml"
+      "path": "recipe/recipe.yaml",
+      "skippable": true
     },
     {
       "name": "MacosDeploymentTargetRename",

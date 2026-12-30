@@ -1733,6 +1733,7 @@ class MissingSourceAttestations(LinterMessage, _RecipeYamlMessage):
     kind = "hint"
     identifier = "R1-010"
     added_in = "2026.12"
+    skippable = True
     message = (
         "Source URL `${url}` is ${source_kind} with no "
         "`source.attestations.publishers` declared. ${guidance}"
@@ -1795,6 +1796,7 @@ class InvalidSourceAttestations(LinterMessage, _RecipeYamlMessage):
     kind = "lint"
     identifier = "R1-011"
     added_in = "2026.12"
+    skippable = True
     message = (
         "Source URL `${url}` has invalid `source.attestations` metadata: "
         "${detail}."
