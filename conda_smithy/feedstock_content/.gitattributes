@@ -1,7 +1,7 @@
 * text=auto
 
-*.patch binary
-*.diff binary
+*.patch -merge -text
+*.diff -merge -text
 *.bat text eol=crlf
 *.sh text eol=lf
 *.yaml text eol=lf
