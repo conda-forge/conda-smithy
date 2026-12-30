@@ -38,7 +38,7 @@ dependencies:
   - libarchive
   - cirun>=0.30
   - pydantic>=2.11,<3
-  - pixi>=0.59.0
+  - pixi>=0.82.1
   - jsonschema
   - exceptiongroup
   # py-rattler's APIs are subject to change, pin to minor versions

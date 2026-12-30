@@ -366,7 +366,7 @@
               "type": "null"
             }
           ],
-          "default": "quay.io/condaforge/linux-anvil-comp7",
+          "default": "quay.io/condaforge/linux-anvil-x86_64:alma10",
           "description": "The fallback image for Docker",
           "title": "Fallback Image"
         },

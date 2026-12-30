@@ -66,7 +66,7 @@ config_version: '2'
 docker:
   command: bash
   executable: docker
-  fallback_image: quay.io/condaforge/linux-anvil-comp7
+  fallback_image: quay.io/condaforge/linux-anvil-x86_64:alma10
   interactive: null
   run_args: ''
 github:
