@@ -464,7 +464,7 @@ def lint_recipe(
     # 5: yield from _hint pypi.io -> files.pythonhosted.org
     yield from _hint_legacy_pypi_url(sources_section)
 
-    # 5b: suggest source attestation metadata for verifiable URLs
+    # 5b: check source attestation metadata (R1-010 hint and R1-011 lint)
     if recipe_version == 1:
         yield from _hint_source_attestations(sources_section)
 

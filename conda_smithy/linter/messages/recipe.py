@@ -1714,7 +1714,8 @@ class MissingSourceAttestations(LinterMessage, _RecipeYamlMessage):
     The linter checks presence/shape only; it does not verify Sigstore bundles.
     Invalid `source.attestations` shapes on any URL source, and missing
     `bundle_url` where bundle discovery cannot derive a bundle, are reported
-    separately by `R1-011`.
+    separately by `R1-011`. It can be skipped independently of `R1-011` via
+    `linter.skip` with `MissingSourceAttestations`.
 
     For PyPI sources, a pinned attestation block can be generated with:
 
@@ -1790,7 +1791,8 @@ class InvalidSourceAttestations(LinterMessage, _RecipeYamlMessage):
     at build time.
 
     The linter checks presence/shape only; rattler-build performs the full
-    validation and Sigstore verification at build time.
+    validation and Sigstore verification at build time. It can be skipped
+    independently of `R1-010` via `linter.skip` with `InvalidSourceAttestations`.
     """
 
     kind = "lint"

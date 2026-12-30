@@ -140,7 +140,7 @@ def _hint_source_attestations(
     sources_section: list[dict[str, Any]],
 ) -> Generator[LinterMessage]:
     for source_section in sources_section:
-        # Only URL sources can be checked by this linter hint.
+        # Only URL sources are checked by the source attestation rules.
         if "url" not in source_section:
             continue
         source = source_section.get("url", "") or ""

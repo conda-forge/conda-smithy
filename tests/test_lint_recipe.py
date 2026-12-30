@@ -7879,7 +7879,20 @@ def test_lint_source_attestations_url_scope(
         assert expected_hint_url in attestation_hints[0]
 
 
-def test_hint_source_attestations_skip(tmp_path):
+@pytest.mark.parametrize(
+    ("skip", "expected_hint", "expected_lint"),
+    [
+        ([], True, True),
+        (["MissingSourceAttestations"], False, True),
+        (["InvalidSourceAttestations"], True, False),
+        (
+            ["MissingSourceAttestations", "InvalidSourceAttestations"],
+            False,
+            False,
+        ),
+    ],
+)
+def test_hint_source_attestations_skip(skip, expected_hint, expected_lint, tmp_path):
     (tmp_path / "recipe.yaml").write_text(
         textwrap.dedent(
             """
@@ -7887,27 +7900,28 @@ def test_hint_source_attestations_skip(tmp_path):
               name: example
               version: 1.0.0
             source:
-              url: https://files.pythonhosted.org/packages/source/e/example/example-1.0.0.tar.gz
-              sha256: deadbeef
-              attestations: []
+              - url: https://files.pythonhosted.org/packages/source/a/alpha/alpha-1.0.0.tar.gz
+                sha256: deadbeef
+              - url: https://files.pythonhosted.org/packages/source/b/beta/beta-1.0.0.tar.gz
+                sha256: deadbeef
+                attestations: []
             """
         )
     )
-    (tmp_path / "conda-forge.yml").write_text(
-        textwrap.dedent(
-            """
-            linter:
-              skip:
-                - MissingSourceAttestations
-                - InvalidSourceAttestations
-            """
-        )
-    )
+    with open(tmp_path / "conda-forge.yml", "w", encoding="utf-8") as fh:
+        get_yaml().dump({"linter": {"skip": skip}}, fh)
     lints, hints = linter.main(tmp_path, return_hints=True, conda_forge=True)
-    assert not any(
-        "with no `source.attestations.publishers` declared" in h for h in hints
+    assert (
+        any(
+            "with no `source.attestations.publishers` declared" in h
+            for h in hints
+        )
+        == expected_hint
     )
-    assert not any("has invalid `source.attestations` metadata" in ln for ln in lints)
+    assert (
+        any("has invalid `source.attestations` metadata" in ln for ln in lints)
+        == expected_lint
+    )
 
 
 if __name__ == "__main__":
