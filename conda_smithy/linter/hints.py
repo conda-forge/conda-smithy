@@ -152,9 +152,7 @@ def _hint_source_attestations(
             continue
 
         attestable_urls = [
-            (u, kind)
-            for u in urls
-            if (kind := _attestable_source_kind(u)) is not None
+            (u, kind) for u in urls if (kind := _attestable_source_kind(u)) is not None
         ]
 
         if "attestations" not in source_section:

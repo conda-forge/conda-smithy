@@ -1800,8 +1800,7 @@ class InvalidSourceAttestations(LinterMessage, _RecipeYamlMessage):
     added_in = "2026.12"
     skippable = True
     message = (
-        "Source URL `${url}` has invalid `source.attestations` metadata: "
-        "${detail}."
+        "Source URL `${url}` has invalid `source.attestations` metadata: " "${detail}."
     )
     url: str
     detail: str
