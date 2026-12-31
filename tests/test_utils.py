@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from conda_build.metadata import MetaData
 from rattler_build_conda_compat.render import MetaData as RatlerBuildMetadata
 

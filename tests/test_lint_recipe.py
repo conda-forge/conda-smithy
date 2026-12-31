@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 from __future__ import annotations
 
+import hashlib
 import os
 import platform
 import shutil
@@ -21,12 +22,15 @@ import pytest
 import conda_smithy.lint_recipe as linter
 from conda_smithy.linter import hints
 from conda_smithy.linter import messages as msg
-from conda_smithy.linter.conda_recipe_v1_linter import lint_recipe_tests
+from conda_smithy.linter.conda_recipe_v1_linter import _lint_recipe_tests
+from conda_smithy.linter.messages import _collect_messages
 from conda_smithy.linter.messages.base import LinterMessage
 from conda_smithy.linter.utils import (
     CONDA_BUILD_TOOL,
+    LEGACY_LINT_MAPPING,
     RATTLER_BUILD_TOOL,
     VALID_PYTHON_BUILD_BACKENDS,
+    filter_lints,
     split_lints_hints,
 )
 from conda_smithy.utils import get_yaml, render_meta_yaml
@@ -584,6 +588,371 @@ def test_cbc_osx_lints_variants_yaml(
                 assert not any(lint.startswith(slug) for lint in lints)
         else:
             assert any(lint.startswith(exp_lint) for lint in lints)
+
+
+_DUMMY_GLOBAL_COMPILERS = {
+    "linux": {
+        "c_compiler": ["gcc"],
+        "c_compiler_version": [15],
+        "cxx_compiler": ["gxx"],
+        "cxx_compiler_version": [15],
+    },
+    "osx": {
+        "c_compiler": ["clang"],
+        "c_compiler_version": [22],
+        "cxx_compiler": ["clangxx"],
+        "cxx_compiler_version": [22],
+    },
+    "win": {
+        "c_compiler": ["vs"],
+        "c_compiler_version": [2022],
+        "cxx_compiler": ["vs"],
+        "cxx_compiler_version": [2022],
+    },
+}
+
+_WIN = "win-64, win-arm64"
+_LINUX = "linux-64, linux-aarch64, linux-ppc64le, linux-riscv64, linux-s390x"
+_COMPILER_OVERRIDE_MESSAGES = (
+    msg.rv.CompilerOverrideWithoutVersion,
+    msg.rv.RedundantCompilerOverride,
+    msg.rv.VersionInCompilerName,
+)
+
+
+@pytest.mark.parametrize(
+    "config_fn,config,expected",
+    [
+        pytest.param(
+            "conda_build_config.yaml",
+            """
+            cxx_compiler:         # [win]
+              - clang-cl          # [win]
+            """,
+            [
+                (
+                    msg.rv.CompilerOverrideWithoutVersion,
+                    dict(
+                        key="cxx_compiler",
+                        value="clang-cl",
+                        subdirs=_WIN,
+                        default_version="2022",
+                    ),
+                )
+            ],
+            id="clang-cl-without-version",
+        ),
+        pytest.param(
+            "conda_build_config.yaml",
+            """
+            cxx_compiler:         # [win]
+              - clang-cl          # [win]
+            cxx_compiler_version: # [win]
+              - 22                # [win]
+            """,
+            [],
+            id="clang-cl-with-version",
+        ),
+        pytest.param(
+            "conda_build_config.yaml",
+            """
+            cxx_compiler:         # [win and arm64]
+              - clang-cl          # [win and arm64]
+            """,
+            [
+                (
+                    msg.rv.CompilerOverrideWithoutVersion,
+                    dict(
+                        key="cxx_compiler",
+                        value="clang-cl",
+                        subdirs="win-arm64",
+                        default_version="2022",
+                    ),
+                )
+            ],
+            id="clang-cl-win-arm64-only",
+        ),
+        pytest.param(
+            "conda_build_config.yaml",
+            """
+            c_compiler:           # [win]
+              - vs2019            # [win]
+            c_compiler_version:   # [win]
+              - 2019              # [win]
+            """,
+            [
+                (
+                    msg.rv.VersionInCompilerName,
+                    dict(
+                        key="c_compiler",
+                        value="vs2019",
+                        subdirs=_WIN,
+                        year="2019",
+                        default_version="2022",
+                    ),
+                )
+            ],
+            id="vs2019-with-version",
+        ),
+        pytest.param(
+            "conda_build_config.yaml",
+            """
+            cxx_compiler:         # [win]
+              - vs2022            # [win]
+            cxx_compiler_version: # [win]
+              - 2022              # [win]
+            """,
+            [
+                (
+                    msg.rv.VersionInCompilerName,
+                    dict(
+                        key="cxx_compiler",
+                        value="vs2022",
+                        subdirs=_WIN,
+                        year="2022",
+                        default_version="2022",
+                    ),
+                )
+            ],
+            id="vs2022-with-version",
+        ),
+        pytest.param(
+            "conda_build_config.yaml",
+            """
+            c_compiler:
+              - clang             # [unix]
+              - vs2019            # [win]
+            c_compiler_version:
+              - 18                # [unix]
+            """,
+            [
+                (
+                    msg.rv.VersionInCompilerName,
+                    dict(
+                        key="c_compiler",
+                        value="vs2019",
+                        subdirs=_WIN,
+                        year="2019",
+                        default_version="2022",
+                    ),
+                )
+            ],
+            id="version-only-for-other-platforms",
+        ),
+        pytest.param(
+            "conda_build_config.yaml",
+            """
+            c_compiler:           # [linux]
+              - clang             # [linux]
+            """,
+            [
+                (
+                    msg.rv.CompilerOverrideWithoutVersion,
+                    dict(
+                        key="c_compiler",
+                        value="clang",
+                        subdirs=_LINUX,
+                        default_version="15",
+                    ),
+                )
+            ],
+            id="clang-on-linux-without-version",
+        ),
+        pytest.param(
+            "conda_build_config.yaml",
+            """
+            c_compiler:           # [win]
+              - vs                # [win]
+            """,
+            [
+                (
+                    msg.rv.RedundantCompilerOverride,
+                    dict(key="c_compiler", value="vs", subdirs=_WIN),
+                )
+            ],
+            id="same-as-global",
+        ),
+        pytest.param(
+            "conda_build_config.yaml",
+            """
+            cxx_compiler:         # [linux]
+              - gxx               # [linux]
+            cxx_compiler_version: # [linux]
+              - 15                # [linux]
+            """,
+            [
+                (
+                    msg.rv.RedundantCompilerOverride,
+                    dict(key="cxx_compiler", value="gxx", subdirs=_LINUX),
+                )
+            ],
+            id="same-as-global-with-same-version",
+        ),
+        pytest.param(
+            "conda_build_config.yaml",
+            """
+            cxx_compiler:         # [linux]
+              - gxx               # [linux]
+            cxx_compiler_version: # [linux]
+              - 14                # [linux]
+            """,
+            [],
+            id="same-name-older-version",
+        ),
+        pytest.param(
+            "conda_build_config.yaml",
+            """
+            cxx_compiler:         # [win and cuda_compiler_version != "None"]
+              - clang-cl          # [win and cuda_compiler_version != "None"]
+            """,
+            # like conda-build, unknown variant keys in selectors count as False
+            [
+                (
+                    msg.rv.CompilerOverrideWithoutVersion,
+                    dict(
+                        key="cxx_compiler",
+                        value="clang-cl",
+                        subdirs=_WIN,
+                        default_version="2022",
+                    ),
+                )
+            ],
+            id="selector-on-variant-key",
+        ),
+        pytest.param(
+            "variants.yaml",
+            """
+            cxx_compiler:
+              - if: win
+                then: clang-cl
+            """,
+            [
+                (
+                    msg.rv.CompilerOverrideWithoutVersion,
+                    dict(
+                        key="cxx_compiler",
+                        value="clang-cl",
+                        subdirs=_WIN,
+                        default_version="2022",
+                    ),
+                )
+            ],
+            id="variants-yaml-without-version",
+        ),
+        pytest.param(
+            "variants.yaml",
+            """
+            cxx_compiler:
+              - if: win
+                then: clang-cl
+            cxx_compiler_version:
+              - if: win
+                then: 22
+            """,
+            [],
+            id="variants-yaml-with-version",
+        ),
+        pytest.param(
+            "variants.yaml",
+            """
+            c_compiler:
+              - if: win
+                then: vs2022
+            """,
+            [
+                (
+                    msg.rv.VersionInCompilerName,
+                    dict(
+                        key="c_compiler",
+                        value="vs2022",
+                        subdirs=_WIN,
+                        year="2022",
+                        default_version="2022",
+                    ),
+                )
+            ],
+            id="variants-yaml-vs2022",
+        ),
+        pytest.param(
+            "variants.yaml",
+            """
+            c_compiler:
+              - if: unix
+                then: clang
+              - if: win
+                then: vs2019
+            c_compiler_version:
+              - if: unix
+                then: 18
+            """,
+            [
+                (
+                    msg.rv.VersionInCompilerName,
+                    dict(
+                        key="c_compiler",
+                        value="vs2019",
+                        subdirs=_WIN,
+                        year="2019",
+                        default_version="2022",
+                    ),
+                )
+            ],
+            id="variants-yaml-version-only-for-unix",
+        ),
+        pytest.param(
+            "variants.yaml",
+            """
+            c_compiler:
+              - if: win
+                then: vs
+            """,
+            [
+                (
+                    msg.rv.RedundantCompilerOverride,
+                    dict(key="c_compiler", value="vs", subdirs=_WIN),
+                )
+            ],
+            id="variants-yaml-same-as-global",
+        ),
+    ],
+)
+def test_compiler_overrides(config_fn, config, expected, monkeypatch):
+    monkeypatch.setattr(
+        "conda_smithy.linter.lints._try_get_global_pinning_for_subdir",
+        lambda subdir: _DUMMY_GLOBAL_COMPILERS[subdir.split("-")[0]],
+    )
+    with tmp_directory() as rdir:
+        rdir = Path(rdir)
+        recipe_version = 1 if config_fn == "variants.yaml" else 0
+        recipe_fn = "recipe.yaml" if recipe_version == 1 else "meta.yaml"
+        rdir.joinpath(recipe_fn).write_text("package:\n  name: foo\n")
+        rdir.joinpath(config_fn).write_text(textwrap.dedent(config))
+        lints = list(
+            linter.lint_recipe(
+                {}, str(rdir), conda_forge=True, recipe_version=recipe_version
+            )
+        )
+
+    found = [x for x in lints if isinstance(x, _COMPILER_OVERRIDE_MESSAGES)]
+    assert found == [
+        message_cls(recipe_config_file=config_fn, **conditions)
+        for message_cls, conditions in expected
+    ]
+
+
+def test_compiler_overrides_without_global_pinning(monkeypatch):
+    monkeypatch.setattr(
+        "conda_smithy.linter.lints._try_get_global_pinning_for_subdir",
+        lambda subdir: None,
+    )
+    with tmp_directory() as rdir:
+        rdir = Path(rdir)
+        rdir.joinpath("meta.yaml").write_text("package:\n  name: foo\n")
+        rdir.joinpath("conda_build_config.yaml").write_text(
+            "cxx_compiler:  # [win]\n  - clang-cl  # [win]\n"
+        )
+        lints = linter.lint_recipe({}, str(rdir), conda_forge=True)
+        assert_no_lint(lints, _COMPILER_OVERRIDE_MESSAGES)
 
 
 def test_duplicated_recipes():
@@ -1850,6 +2219,41 @@ linter:
         lints = linter.lint_recipe(meta)
         assert_no_lint(lints, msg.r.SourceHash)
 
+    def test_source_hash_empty_file(self):
+        url = "http://example.com/a.tar.gz"
+
+        for algorithm in ("sha256", "sha1", "md5"):
+            meta = {
+                "source": {
+                    "url": url,
+                    algorithm: hashlib.new(algorithm).hexdigest(),
+                }
+            }
+            lints = linter.lint_recipe(meta)
+            assert_lint(lints, msg.r.SourceHashEmptyFile, algorithm=algorithm)
+            # a hash is present, so the "missing hash" lint must not also fire
+            assert_no_lint(lints, msg.r.SourceHash)
+
+        # matching should be case-insensitive
+        meta = {"source": {"url": url, "sha256": hashlib.sha256(b"").hexdigest()}}
+        lints = linter.lint_recipe(meta)
+        assert_lint(lints, msg.r.SourceHashEmptyFile, algorithm="sha256")
+
+        # a real checksum must not trigger it
+        meta = {
+            "source": {
+                "url": url,
+                "sha256": "3a6943c75a0d292ab6e008bce58ee6503776969479f991f5ad03a5d877af29ae",
+            }
+        }
+        lints = linter.lint_recipe(meta)
+        assert_no_lint(lints, msg.r.SourceHashEmptyFile)
+
+        # without a url the check does not apply
+        meta = {"source": {"sha256": hashlib.sha256(b"").hexdigest()}}
+        lints = linter.lint_recipe(meta)
+        assert_no_lint(lints, msg.r.SourceHashEmptyFile)
+
     def test_redundant_license(self):
         meta = {
             "about": {
@@ -2491,14 +2895,6 @@ class TestCliRecipeLint(unittest.TestCase):
             linter.main(recipe_dir)
 
     def test_jinja_variable_def(self):
-        expected_message = (
-            "Jinja2 variable definitions are suggested to "
-            "take a ``{%<one space>set<one space>"
-            "<variable name><one space>=<one space>"
-            "<expression><one space>%}`` form. See lines "
-            f"{[2]}"
-        )
-
         with tmp_directory() as recipe_dir:
 
             def assert_jinja(jinja_var, is_good=True):
@@ -2507,19 +2903,11 @@ class TestCliRecipeLint(unittest.TestCase):
                              {{% set name = "conda-smithy" %}}
                              {jinja_var}
                              """)
-                lints, hints = linter.lintify_meta_yaml({}, recipe_dir)
+                lints = linter.lint_recipe({}, recipe_dir)
                 if is_good:
-                    message = (
-                        "Found lints when there shouldn't have been a "
-                        f"lint for '{jinja_var}'."
-                    )
+                    assert_no_lint(lints, msg.r.JinjaDefinitions)
                 else:
-                    message = f"Expecting lints for '{jinja_var}', but didn't get any."
-                self.assertEqual(
-                    not is_good,
-                    any(lint.startswith(expected_message) for lint in lints),
-                    message,
-                )
+                    assert_lint(lints, msg.r.JinjaDefinitions, lines=[2])
 
             assert_jinja('{% set version = "0.27.3" %}')
             assert_jinja('{% set version="0.27.3" %}', is_good=False)
@@ -2961,17 +3349,16 @@ def test_v1_lint_recipe_tests_skips_staging_outputs():
             "tests": [{"script": ["test -f $PREFIX/lib/libfoo.so"]}],
         },
     ]
-    lints: list[str] = []
-    hints: list[str] = []
-    lint_recipe_tests(
-        recipe_dir=None,
-        test_section=[],
-        outputs_section=outputs,
-        lints=lints,
-        hints=hints,
+    assert (
+        list(
+            _lint_recipe_tests(
+                recipe_dir=None,
+                test_section=[],
+                outputs_section=outputs,
+            )
+        )
+        == []
     )
-    assert lints == []
-    assert hints == []
 
 
 def test_v1_lint_recipe_tests_still_flags_missing_tests_on_package_outputs():
@@ -2980,17 +3367,13 @@ def test_v1_lint_recipe_tests_still_flags_missing_tests_on_package_outputs():
         {"package": {"name": "libfoo"}},
         {"package": {"name": "libfoo-dev"}, "tests": [{"script": ["true"]}]},
     ]
-    lints: list[str] = []
-    hints: list[str] = []
-    lint_recipe_tests(
-        recipe_dir=None,
-        test_section=[],
-        outputs_section=outputs,
-        lints=lints,
-        hints=hints,
-    )
-    assert len(hints) == 1
-    assert "'libfoo'" in str(hints[0])
+    assert list(
+        _lint_recipe_tests(
+            recipe_dir=None,
+            test_section=[],
+            outputs_section=outputs,
+        )
+    ) == [msg.r.RecommendedTests(output="libfoo")]
 
 
 def test_v1_package_name_version():
@@ -3032,9 +3415,7 @@ def test_v1_package_name_version():
                     run:
                       - python
                 """),
-            [
-                "No valid build backend found for Python recipe for package `python-output`"
-            ],
+            [msg.r.PythonBuildBackendHost(package_name="python-output")],
         ),
         (
             textwrap.dedent("""
@@ -3049,9 +3430,7 @@ def test_v1_package_name_version():
                     run:
                       - python
                 """),
-            [
-                "No valid build backend found for Python recipe for package `python-output`"
-            ],
+            [msg.r.PythonBuildBackendHost(package_name="python-output")],
         ),
         (
             textwrap.dedent("""
@@ -3064,9 +3443,7 @@ def test_v1_package_name_version():
                     run:
                       - python
                 """),
-            [
-                "No valid build backend found for Python recipe for package `python-output`"
-            ],
+            [msg.r.PythonBuildBackendHost(package_name="python-output")],
         ),
         (
             textwrap.dedent("""
@@ -3096,9 +3473,7 @@ def test_v1_package_name_version():
                     run:
                       - python
                 """),
-            [
-                "No valid build backend found for Python recipe for package `python-output2`"
-            ],
+            [msg.r.PythonBuildBackendHost(package_name="python-output2")],
         ),
         (
             textwrap.dedent("""
@@ -3116,8 +3491,8 @@ def test_v1_package_name_version():
                       - python
                 """),
             [
-                "No valid build backend found for Python recipe for package `python-output2`",
-                "No valid build backend found for Python recipe for package `python-output`",
+                msg.r.PythonBuildBackendHost(package_name="python-output"),
+                msg.r.PythonBuildBackendHost(package_name="python-output2"),
             ],
         ),
         (
@@ -3167,7 +3542,7 @@ def test_v1_package_name_version():
                   run:
                     - python
                 """),
-            ["No valid build backend found for Python recipe for package `python`"],
+            [msg.r.PythonBuildBackendHost(package_name="python")],
         ),
         (
             textwrap.dedent("""
@@ -3182,7 +3557,7 @@ def test_v1_package_name_version():
                   run:
                     - python
                 """),
-            ["No valid build backend found for Python recipe for package `python`"],
+            [msg.r.PythonBuildBackendHost(package_name="python")],
         ),
         (
             textwrap.dedent("""
@@ -3225,29 +3600,19 @@ def test_v1_package_name_version():
                   run:
                     - python
                 """),
-            ["No valid build backend found for Python recipe for package `python`"],
+            [msg.r.PythonBuildBackendHost(package_name="python")],
         ),
     ],
 )
-@pytest.mark.parametrize("skip", [False, True])
 def test_hint_pip_no_build_backend(
-    meta_str,
-    expected_hints,
-    backend,
-    outputs_to_add,
-    outputs_expected_hints,
-    remove_top_level,
-    skip,
-    tmp_path,
+    meta_str: str,
+    expected_hints: list[LinterMessage],
+    backend: str,
+    outputs_to_add: str,
+    outputs_expected_hints: list[LinterMessage],
+    remove_top_level: bool,
+    tmp_path: Path,
 ):
-    if skip:
-        with open(tmp_path / "conda-forge.yml", "w") as fh:
-            fh.write("""
-linter:
-  skip:
-    - hint_pip_no_build_backend
-""")
-
     meta = get_yaml().load(meta_str.replace("@@backend@@", backend))
     if remove_top_level:
         meta.pop("requirements", None)
@@ -3261,37 +3626,52 @@ linter:
             outputs_to_add.replace("@@backend@@", backend)
         )
 
-    if skip:
-        total_expected_hints = []
-    else:
-        total_expected_hints = _expected_hints + outputs_expected_hints
+    total_expected_hints = _expected_hints + outputs_expected_hints
 
-    lints = []
-    hints = []
-    linter.run_conda_forge_specific(
-        meta,
-        str(tmp_path),
-        lints,
-        hints,
-        recipe_version=0,
+    lints = [
+        x
+        for x in linter._run_conda_forge_specific(
+            meta,
+            str(tmp_path),
+            recipe_version=0,
+        )
+        if isinstance(x, msg.r.PythonBuildBackendHost)
+    ]
+    assert lints == total_expected_hints
+
+
+def _r0(section: str, output: str | None = None) -> tuple[str, str, str, str]:
+    """A helper for PythonMinPin recommendations, v0 recipe"""
+
+    ver_prefix = ">=" if section == "run" else ""
+    return (
+        f"`{section}`",
+        "the recipe" if output is None else f"`{output}` output",
+        f"`python { ver_prefix }{{{{ python_min }}}}`",
+        "`python`",
     )
 
-    # make sure we have the expected hints
-    for expected_hint in total_expected_hints:
-        assert any(hint.startswith(expected_hint) for hint in hints), hints
 
-    # in this case we should not hint at all
-    if not total_expected_hints:
-        assert all(
-            "No valid build backend found for Python recipe for package" not in hint
-            for hint in hints
-        ), hints
+def _r1(section: str, output: str | None = None) -> tuple[str, str, str, str]:
+    """A helper for PythonMinPin recommendations, v1 recipe"""
 
-    # it is not a lint
-    assert all(
-        "No valid build backend found for Python recipe for package" not in lint
-        for lint in lints
-    ), lints
+    ver_prefix = ">=" if section == "run" else ""
+    ver_suffix = "" if section == "run" else ".*"
+    old_str = "`python`"
+    new_str = f"`python { ver_prefix }${{{{ python_min }}}}{ ver_suffix }`"
+    if section == "tests":
+        section_str = "`tests[].python.python_version` or `tests[].requirements.run`"
+        old_str = f"`python_version` or {old_str}"
+        new_str = f"`python_version: ${{{{ python_min }}}}.*` or {new_str}"
+    else:
+        section_str = f"`{section}`"
+
+    return (
+        section_str,
+        "the recipe" if output is None else f"`{output}` output",
+        new_str,
+        old_str,
+    )
 
 
 @pytest.mark.parametrize(
@@ -3321,8 +3701,13 @@ linter:
                     - python
                 """),
             [
-                "python {{ python_min }}",
-                "python >={{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("host"),
+                        _r0("run"),
+                        _r0("test.requires"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3338,8 +3723,13 @@ linter:
                     - python
                 """),
             [
-                "python {{ python_min }}",
-                "python >={{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("host"),
+                        _r0("run"),
+                        _r0("test.requires"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3355,8 +3745,13 @@ linter:
                     - python
                 """),
             [
-                "python {{ python_min }}",
-                "python >={{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("host"),
+                        _r0("run"),
+                        _r0("test.requires"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3372,7 +3767,12 @@ linter:
                     - python >={{ python_min }}
                 """),
             [
-                "python {{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("host"),
+                        _r0("test.requires"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3390,7 +3790,11 @@ linter:
                     - python >={{ python_min }}
                 """),
             [
-                "python {{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("test.requires"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3408,7 +3812,11 @@ linter:
                     - python >={{ python_min }}
                 """),
             [
-                "python {{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("test.requires"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3426,7 +3834,11 @@ linter:
                     - python >={{ python_min }}
                 """),
             [
-                "python {{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("test.requires"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3467,7 +3879,13 @@ linter:
                   requires:
                     - python {{ python_min }}
                 """),
-            ["python >={{ python_min }}"],
+            [
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("run"),
+                    ]
+                ),
+            ],
         ),
         (
             textwrap.dedent("""
@@ -3487,7 +3905,13 @@ linter:
                   requires:
                     - python ={{ python_min }}
                 """),
-            ["python >={{ python_min }}"],
+            [
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("run"),
+                    ]
+                ),
+            ],
         ),
         (
             textwrap.dedent("""
@@ -3507,7 +3931,13 @@ linter:
                   requires:
                     - python =={{ python_min }}
                 """),
-            ["python >={{ python_min }}"],
+            [
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("run"),
+                    ]
+                ),
+            ],
         ),
         (
             textwrap.dedent("""
@@ -3595,7 +4025,13 @@ linter:
                       requires:
                         - python {{ python_min }}
                 """),
-            ["python >={{ python_min }}"],
+            [
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("run", output="python-foo"),
+                    ]
+                ),
+            ],
         ),
         (
             textwrap.dedent("""
@@ -3627,7 +4063,15 @@ linter:
                       requires:
                         - python
                 """),
-            ["python {{ python_min }}"],
+            [
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r0("host", output="python-bar"),
+                        _r0("run", output="python-bar"),
+                        _r0("test.requires", output="python-bar"),
+                    ]
+                ),
+            ],
         ),
         (
             textwrap.dedent("""
@@ -3664,38 +4108,22 @@ linter:
         ),
     ],
 )
-@pytest.mark.parametrize("skip", [False, True])
 def test_hint_noarch_python_use_python_min(
-    meta_str,
-    expected_hints,
-    skip,
-    tmp_path,
+    meta_str: str,
+    expected_hints: list[LinterMessage],
+    tmp_path: Path,
 ):
-    if skip:
-        with open(tmp_path / "conda-forge.yml", "w") as fh:
-            fh.write("""
-linter:
-  skip:
-    - hint_python_min
-""")
-
     meta = get_yaml().load(render_meta_yaml(meta_str))
-    lints = []
-    hints = []
-    linter.run_conda_forge_specific(
-        meta,
-        str(tmp_path),
-        lints,
-        hints,
-        recipe_version=0,
-    )
-
-    # make sure we have the expected hints
-    if expected_hints and not skip:
-        for expected_hint in expected_hints:
-            assert any(expected_hint in hint for hint in hints), hints
-    else:
-        assert all("python_min" not in hint for hint in hints)
+    lints = [
+        x
+        for x in linter._run_conda_forge_specific(
+            meta,
+            str(tmp_path),
+            recipe_version=0,
+        )
+        if isinstance(x, msg.r.PythonMinPin)
+    ]
+    assert lints == expected_hints
 
 
 @pytest.mark.parametrize(
@@ -3725,8 +4153,13 @@ linter:
                     - python
                 """),
             [
-                "python ${{ python_min }}.*",
-                "python >=${{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r1("host"),
+                        _r1("run"),
+                        _r1("tests"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3770,9 +4203,11 @@ linter:
                         - python
                 """),
             [
-                "tests[].python.python_version",
-                "tests[].requirements.run",
-                "python ${{ python_min }}.*",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r1("tests"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3794,9 +4229,11 @@ linter:
                       pip_check: false
                 """),
             [
-                "tests[].python.python_version",
-                "tests[].requirements.run",
-                "python ${{ python_min }}.*",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r1("tests"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3826,8 +4263,13 @@ linter:
                       then: python
                 """),
             [
-                "python ${{ python_min }}.*",
-                "python >=${{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r1("host"),
+                        _r1("run"),
+                        _r1("tests"),
+                    ]
+                ),
             ],
         ),
         (
@@ -3994,8 +4436,12 @@ tests:
                             - python ${{ python_min }}.*
                 """),
             [
-                "python ${{ python_min }}",
-                "python >=${{ python_min }}",
+                msg.r.PythonMinPin(
+                    recommendations=[
+                        _r1("host", output="python-foo"),
+                        _r1("run", output="python-bar"),
+                    ]
+                ),
             ],
         ),
         (
@@ -4041,26 +4487,20 @@ tests:
     ids=(f"recipe-{i}" for i in count(1)),
 )
 def test_hint_noarch_python_use_python_min_v1(
-    meta_str,
-    expected_hints,
+    meta_str: str,
+    expected_hints: list[LinterMessage],
 ):
     meta = get_yaml().load(meta_str)
-    lints = []
-    hints = []
-    linter.run_conda_forge_specific(
-        meta,
-        None,
-        lints,
-        hints,
-        recipe_version=1,
-    )
-
-    # make sure we have the expected hints
-    if expected_hints:
-        for expected_hint in expected_hints:
-            assert any(expected_hint in hint for hint in hints), hints
-    else:
-        assert all("python_min" not in hint for hint in hints)
+    lints = [
+        x
+        for x in linter._run_conda_forge_specific(
+            meta,
+            None,
+            recipe_version=1,
+        )
+        if isinstance(x, msg.r.PythonMinPin)
+    ]
+    assert lints == expected_hints
 
 
 def test_hint_noarch_python_from_main_v1():
@@ -4571,6 +5011,31 @@ def test_lint_recipe_v1_python_min_in_python_version(text):
                 """),
             False,
         ),
+        # undeclared latest variable from pinning -> no lint
+        (
+            textwrap.dedent("""
+                package:
+                  name: mypackage
+
+                build:
+                  noarch: python
+
+                requirements:
+                  host:
+                    - python ${{ python_min }}.*
+                  run:
+                    - python >=${{ python_min }}
+
+                tests:
+                  - python:
+                      imports:
+                        - mypackage
+                      python_version:
+                        - ${{ python_min }}.*
+                        - ${{ python_check_max }}.*
+                """),
+            False,
+        ),
         # linter cheating variables -> lint
         (
             textwrap.dedent("""
@@ -4838,51 +5303,6 @@ def test_lint_recipe_v1_noarch_python_test_latest(text, expected_lint):
             assert_lint(lints, msg.r.NoarchPythonTestLatest)
         else:
             assert_no_lint(lints, msg.r.NoarchPythonTestLatest)
-
-
-@pytest.mark.parametrize(
-    "skip_name",
-    [None, "lint_noarch_python_test_latest", "hint_noarch_python_test_latest"],
-)
-def test_lint_recipe_v1_noarch_python_test_latest_skip(tmp_path, skip_name):
-    text = textwrap.dedent("""
-        package:
-          name: mypackage
-
-        build:
-          noarch: python
-
-        requirements:
-          host:
-            - python ${{ python_min }}.*
-          run:
-            - python >=${{ python_min }}
-
-        tests:
-          - python:
-              imports:
-                - mypackage
-              python_version: ${{ python_min }}.*
-        """)
-    recipe_dir = tmp_path / "recipe"
-    recipe_dir.mkdir()
-    (recipe_dir / "recipe.yaml").write_text(text)
-    if skip_name:
-        (tmp_path / "conda-forge.yml").write_text(
-            f"linter:\n  skip:\n    - {skip_name}\n"
-        )
-    # the skip names must pass conda-forge.yml validation
-    validation_errors, _ = linter.lintify_forge_yaml(recipe_dir=str(recipe_dir))
-    assert validation_errors == []
-    # main() only returns strings, so get the structured lints directly
-    meta = get_yaml(preserve_quotes=True).load(text)
-    lints = linter.lint_recipe(
-        meta, str(recipe_dir), conda_forge=True, recipe_version=1
-    )
-    if skip_name is None:
-        assert_lint(lints, msg.r.NoarchPythonTestLatest)
-    else:
-        assert_no_lint(lints, msg.r.NoarchPythonTestLatest)
 
 
 @pytest.mark.parametrize(
@@ -6690,23 +7110,18 @@ def test_run_conda_forge_specific_routes_unverified_to_lints(monkeypatch):
     monkeypatch.setattr(linter, "_maintainer_exists", lambda m: None)
     monkeypatch.setattr(linter, "load_linter_toml_metadata", lambda: {})
     meta = {"extra": {"recipe-maintainers": ["chrisburr"]}}
-    lints, hints = [], []
-    linter.run_conda_forge_specific(meta, None, lints, hints)
-    assert not any("does not exist" in lint for lint in lints)
-    assert any(
-        'Could not verify that recipe maintainer "chrisburr" exists' in lint
-        for lint in lints
-    )
+    lints = list(linter._run_conda_forge_specific(meta, None))
+    assert_no_lint(lints, msg.cf.MaintainerMissing)
+    assert_lint(lints, msg.cf.InconclusiveMaintainerCheck, maintainer="chrisburr")
 
 
 def test_run_conda_forge_specific_routes_missing_to_lints(monkeypatch):
     monkeypatch.setattr(linter, "_maintainer_exists", lambda m: False)
     monkeypatch.setattr(linter, "load_linter_toml_metadata", lambda: {})
     meta = {"extra": {"recipe-maintainers": ["nope"]}}
-    lints, hints = [], []
-    linter.run_conda_forge_specific(meta, None, lints, hints)
-    assert any('Recipe maintainer "nope" does not exist' in lint for lint in lints)
-    assert not any("Could not verify" in hint for hint in hints)
+    lints = list(linter._run_conda_forge_specific(meta, None))
+    assert_lint(lints, msg.cf.MaintainerMissing, maintainer="nope")
+    assert_no_lint(lints, msg.cf.InconclusiveMaintainerCheck)
 
 
 def test_run_conda_forge_specific_missing_linter_hints_table(monkeypatch):
@@ -6715,12 +7130,7 @@ def test_run_conda_forge_specific_missing_linter_hints_table(monkeypatch):
         "package": {"name": "foo"},
         "requirements": {"run": ["python"]},
     }
-    lints, hints = [], []
-
-    linter.run_conda_forge_specific(meta, None, lints, hints)
-
-    assert lints == []
-    assert hints == []
+    assert list(linter._run_conda_forge_specific(meta, None)) == []
 
 
 def test_invalid_workflow_settings(tmp_path):
@@ -6987,6 +7397,91 @@ def test_invalid_type_lint_message():
         str(section_invalid)
         == 'The "section-name" section was expected to be a dictionary, str or a list, but got a wrong.type.'
     )
+
+
+def test_filter_lints():
+    test_lints = [
+        msg.cf.NoCustomGhaWorkflows(),
+        msg.r.NoMaintainers(),
+        msg.r.RecommendedTests(output="foo"),
+        msg.r.RecommendedTests(output="bar"),
+    ]
+    assert list(filter_lints(iter(test_lints), [])) == test_lints
+    assert list(filter_lints(iter(test_lints), ["NoCustomGhaWorkflows"])) == test_lints
+    assert list(filter_lints(iter(test_lints), ["RecommendedTests"])) == test_lints[:-2]
+    assert (
+        list(filter_lints(iter(test_lints), ["NoMaintainers", "RecommendedTests"]))
+        == test_lints[:-3]
+    )
+
+
+def test_filter_legacy_lints():
+    test_lints = [
+        msg.r.CompiledWheelsNotAllowed(
+            urls=["https://example.com/foo-1.2.3-cp310-cp310-linux_x86_64.whl"]
+        ),
+        msg.r.PureWheelsNotAllowedNoarch(
+            urls=["https://example.com/foo-1.2.3-py3-none-any.whl"]
+        ),
+    ]
+    assert list(filter_lints(iter(test_lints), [])) == test_lints
+    assert (
+        list(filter_lints(iter(test_lints), ["CompiledWheelsNotAllowed"]))
+        == test_lints[1:]
+    )
+    assert list(filter_lints(iter(test_lints), ["lint_check_usage_of_whls"])) == []
+
+
+def test_check_legacy_lints_list():
+    all_messages = {msg.__name__: msg for msg in _collect_messages()}
+    unknown_messages = []
+    unskippable_messages = []
+
+    for lints in LEGACY_LINT_MAPPING.values():
+        for lint in lints:
+            if lint not in all_messages:
+                unknown_messages.append(lint)
+            elif not all_messages[lint].skippable:
+                unskippable_messages.append(lint)
+
+    assert unknown_messages == []
+    assert unskippable_messages == []
+
+
+def test_hint_legacy_linter_skips(tmp_path):
+    cfyml = tmp_path / "conda-forge.yml"
+    recipe_dir = tmp_path / "recipe"
+    recipe_dir.mkdir()
+    (recipe_dir / "meta.yaml").write_text("""
+        package:
+          name: foo
+        """)
+
+    cfyml.write_text(textwrap.dedent(r"""
+        linter:
+          skip:
+            - lint_noarch_selectors
+            - hint_pip_no_build_backend
+            - RattlerSpdir
+        """))
+
+    hints = [
+        x
+        for x in linter.lint_recipe({}, tmp_path)
+        if isinstance(x, msg.fc.LegacyLinterSkip)
+    ]
+    expected = [
+        msg.fc.LegacyLinterSkip(
+            legacy_value="lint_noarch_selectors",
+            replacement=["NoarchSelectorsV0", "NoarchSelectorsV1"],
+        ),
+        msg.fc.LegacyLinterSkip(
+            legacy_value="hint_pip_no_build_backend",
+            replacement=["PythonBuildBackendHost"],
+        ),
+    ]
+
+    assert hints == expected
 
 
 if __name__ == "__main__":

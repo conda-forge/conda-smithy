@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from conda_smithy.ci_skeleton import generate
 
 CONDA_FORGE_YML = """clone_depth: 0

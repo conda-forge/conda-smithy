@@ -2,6 +2,8 @@
 See http://py.cirun.io/api.html for cirun client docs
 """
 
+from __future__ import annotations
+
 from functools import lru_cache
 from typing import Any, Optional
 

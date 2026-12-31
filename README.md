@@ -121,14 +121,21 @@ Releasing conda-smithy
 
 Before making a release, consult `@conda-forge/core` and wait some time for objections.
 
-To release a new version of conda-smithy, you can use the
-[rever](https://regro.github.io/rever-docs/index.html) release managment tool.
-Run `rever` in the root repo directory with the version number you want to release.
-For example,
+To release a new version of conda-smithy, run the
+[release workflow](https://github.com/conda-forge/conda-smithy/actions/workflows/release.yml)
+from the `main` branch. By default, the version is today's date (UTC) in `YYYY.M.D` format
+(e.g. `2026.12.20`); a manual override can be passed as input, e.g. to release twice on
+the same day (increment the day by one in such cases). The workflow acts as `conda-forge-admin`
+(via the `CONDA_FORGE_ADMIN_TOKEN` secret) and
 
-```sh
-$ rever 0.1.2
-```
+* uses [rever](https://regro.github.io/rever-docs/index.html) to update `AUTHORS.rst` and
+  to collate the entries in `news/` into `CHANGELOG.rst`,
+* pushes these commits and the `vYYYY.M.D` tag to `main`,
+* creates a GitHub release with the changelog entry and the sdist attached.
+
+Afterwards, the version in
+[conda-smithy-feedstock](https://github.com/conda-forge/conda-smithy-feedstock)
+needs to be updated (the autotick bot will usually open a PR).
 
 Deprecation policy
 ------------------

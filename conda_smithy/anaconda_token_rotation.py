@@ -6,6 +6,8 @@ line utility. The relevant one is
     conda-smithy update-anaconda-token
 """
 
+from __future__ import annotations
+
 import os
 import sys
 from contextlib import redirect_stderr, redirect_stdout
