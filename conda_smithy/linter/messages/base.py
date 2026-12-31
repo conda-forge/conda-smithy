@@ -5,6 +5,8 @@ If you want to add a lint or a hint, this is where you define the
 text, its identifier and the necessary variables.
 """
 
+from __future__ import annotations
+
 from dataclasses import MISSING, asdict, fields
 from inspect import cleandoc
 from string import Template
@@ -45,9 +47,11 @@ class LinterMessage:
     #: Whether the problem is a lint (error) or a hint (warning)
     kind: ClassVar[Literal["lint", "hint"]]
     #: conda-smithy version where the message introduced
-    added_in: ClassVar[str] = "<3.56"
+    added_in: ClassVar[str]
     #: conda-smithy version where the message was deprecated
     deprecated_in: ClassVar[str] = ""
+    #: Whether the lint should be allowed in `linter.skip`
+    skippable: bool = False
 
     @classmethod
     def examples(cls) -> list[Self]:
@@ -83,6 +87,7 @@ class LinterMessage:
             "message": cls.message if isinstance(cls.message, str) else "(dynamic)",
             "examples": [str(example) for example in cls.examples()],
             "path": default_path,
+            "skippable": cls.skippable,
         }
 
     @classmethod

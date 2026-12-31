@@ -14,6 +14,7 @@ from rattler_build_conda_compat.jinja.jinja import render_recipe_with_context
 from rattler_build_conda_compat.loader import parse_recipe_config_file
 from ruamel.yaml import CommentedSeq
 
+from conda_smithy.configure_feedstock import ALL_PLATFORMS
 from conda_smithy.deprecations import deprecated
 from conda_smithy.feedstock_io import get_repo
 from conda_smithy.linter import conda_recipe_v1_linter
@@ -29,6 +30,9 @@ from conda_smithy.linter.utils import (
     _get_section,
     _lint_package_version_str,
     _lint_recipe_name_str,
+    _python_tests_cover_latest,
+    _try_get_global_pinning_for_subdir,
+    _try_load_recipe_config_for_subdir,
     _wrap_hint,
     _wrap_lint,
     flatten_v1_if_else,
@@ -208,6 +212,28 @@ def _lint_sources_should_have_hash(
             {"sha1", "sha256", "md5"} & set(source_section.keys())
         ):
             yield msg.r.SourceHash()
+
+
+#: Checksums of an empty (zero-byte) input, keyed by algorithm name. A
+#: source whose declared checksum matches one of these almost certainly
+#: was not downloaded correctly (e.g. a redirect was not followed).
+_EMPTY_FILE_HASHES = {
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+    "md5": "d41d8cd98f00b204e9800998ecf8427e",
+}
+
+
+def _lint_sources_should_not_have_empty_file_hash(
+    sources_section: list[dict[str, Any]],
+) -> Generator[LinterMessage]:
+    for source_section in sources_section:
+        if "url" not in source_section:
+            continue
+        for algorithm, empty_hash in _EMPTY_FILE_HASHES.items():
+            value = source_section.get(algorithm)
+            if isinstance(value, str) and value.lower() == empty_hash:
+                yield msg.r.SourceHashEmptyFile(algorithm=algorithm)
 
 
 def _lint_license_should_not_have_license(about_section) -> Generator[LinterMessage]:
@@ -818,6 +844,94 @@ def _lint_osx_pins(
             yield sdk_lint
 
 
+_VS_YEAR_RE = re.compile(r"^vs(20\d\d)$")
+
+
+def _as_str_list(value) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        # drop duplicates (e.g. one entry per arch); sort for stable messages
+        return sorted(set(map(str, value)))
+    return [str(value)]
+
+
+def _lint_compiler_overrides(
+    recipe_dir, recipe_config_filename
+) -> Generator[LinterMessage]:
+    """
+    Overriding a compiler name without its version picks up the version of the
+    global default compiler (e.g. `clang-cl` with MSVC's `2022`); see
+    https://github.com/conda-forge/conda-smithy/issues/2778
+    """
+    if recipe_dir is None or recipe_config_filename is None:
+        return
+    recipe_config_file = os.path.join(recipe_dir, recipe_config_filename)
+    if not os.path.exists(recipe_config_file):
+        return
+
+    # the same finding usually applies to several subdirs; report it once
+    findings: dict[tuple, list[str]] = {}
+    for platform in ALL_PLATFORMS:
+        subdir = platform.replace("_", "-")
+        local = _try_load_recipe_config_for_subdir(recipe_config_file, subdir)
+        if not local or not any(
+            f"{lang}_compiler" in local for lang in ("c", "cxx", "fortran")
+        ):
+            continue
+        global_pinning = _try_get_global_pinning_for_subdir(subdir)
+        if global_pinning is None:
+            # cannot compare against the global pinning; don't guess
+            return
+
+        for lang in ("c", "cxx", "fortran"):
+            key = f"{lang}_compiler"
+            names = _as_str_list(local.get(key))
+            if not names:
+                continue
+            versions = _as_str_list(local.get(f"{key}_version"))
+            default_names = _as_str_list(global_pinning.get(key))
+            default_versions = _as_str_list(global_pinning.get(f"{key}_version"))
+            value = ", ".join(names)
+            default_version = ", ".join(default_versions)
+
+            vs_years = [m.group(1) for n in names if (m := _VS_YEAR_RE.match(n))]
+            if vs_years:
+                # wrong with or without a version, so check this first
+                finding = (
+                    msg.rv.VersionInCompilerName,
+                    key,
+                    value,
+                    (
+                        ("year", ", ".join(vs_years)),
+                        ("default_version", default_version),
+                    ),
+                )
+            elif set(names) <= set(default_names):
+                if not set(versions) <= set(default_versions):
+                    continue
+                finding = (msg.rv.RedundantCompilerOverride, key, value, ())
+            elif not versions and default_versions:
+                finding = (
+                    msg.rv.CompilerOverrideWithoutVersion,
+                    key,
+                    value,
+                    (("default_version", default_version),),
+                )
+            else:
+                continue
+            findings.setdefault(finding, []).append(subdir)
+
+    for (message_cls, key, value, extra), subdirs in findings.items():
+        yield message_cls(
+            recipe_config_file=recipe_config_filename,
+            key=key,
+            value=value,
+            subdirs=", ".join(subdirs),
+            **dict(extra),
+        )
+
+
 def _lint_stdlib(
     meta,
     requirements_section,
@@ -1239,6 +1353,41 @@ def _lint_feedstock_name(
         yield msg.cf.MismatchedFeedstockName(
             current=feedstock_name, expected=expected_name
         )
+
+
+def _lint_noarch_python_test_latest(
+    tests_section,
+    run_reqs,
+    outputs_section,
+    noarch_value,
+    recipe_version,
+) -> Generator[LinterMessage]:
+    if recipe_version != 1:
+        return
+
+    scopes = []
+    if outputs_section:
+        for output in outputs_section:
+            requirements = output.get("requirements", {})
+            output_run_reqs = (
+                requirements.get("run")
+                if isinstance(requirements, Mapping)
+                else requirements
+            )
+            scopes.append(
+                (
+                    output.get("tests"),
+                    output_run_reqs,
+                    output.get("build", {}).get("noarch"),
+                )
+            )
+    else:
+        scopes.append((tests_section, run_reqs, noarch_value))
+
+    for tests, run, noarch in scopes:
+        if noarch == "python" and not _python_tests_cover_latest(tests, run):
+            yield msg.r.NoarchPythonTestLatest()
+            return
 
 
 lint_section_order = _wrap_lint(_lint_section_order, args_after_lints_hints=1)
