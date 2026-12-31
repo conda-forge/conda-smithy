@@ -1369,10 +1369,17 @@ class TestLinter(unittest.TestCase):
                         - {{ name|lower}}
                         - {{name|lower }}
                         - {{ name|lower }}
+                        - {{- name }}
+                        - {{ name -}}
+                        - {{- name -}}
+                        - {{+ name }}
+                        - {{-name }}
+                        - {{ name-}}
+                        - {{ -1 }}
                     """)
 
             lints = linter.lint_recipe({}, recipe_dir)
-            assert_lint(lints, msg.r.JinjaExpression, lines=[6, 8, 10, 11, 12])
+            assert_lint(lints, msg.r.JinjaExpression, lines=[6, 8, 10, 11, 12, 18, 19])
 
     def test_recipe_v1_jinja2_vars(self):
         with tmp_directory() as recipe_dir:
@@ -1390,10 +1397,17 @@ class TestLinter(unittest.TestCase):
                         - ${{ name|lower}}
                         - ${{name|lower }}
                         - ${{ name|lower }}
+                        - ${{- name }}
+                        - ${{ name -}}
+                        - ${{- name -}}
+                        - ${{+ name }}
+                        - ${{-name }}
+                        - ${{ name-}}
+                        - ${{ -1 }}
                     """)
 
             lints = linter.lint_recipe({}, recipe_dir, recipe_version=1)
-            assert_lint(lints, msg.r.JinjaExpression, lines=[6, 8, 10, 11, 12])
+            assert_lint(lints, msg.r.JinjaExpression, lines=[6, 8, 10, 11, 12, 18, 19])
 
     def test_selectors(self):
         with tmp_directory() as recipe_dir:

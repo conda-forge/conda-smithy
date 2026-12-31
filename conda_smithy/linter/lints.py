@@ -563,7 +563,8 @@ def _lint_jinja_var_references(
             for i, line in enumerate(fh.readlines()):
                 for m in jinja_pattern.finditer(line):
                     if m.group(1) is not None:
-                        var = m.group(1)
+                        # whitespace control markers belong to the delimiters
+                        var = re.sub(r"^[-+]|-$", "", m.group(1))
                         if var != f" {var.strip()} ":
                             bad_vars.append(m.group(1).strip())
                             bad_lines.append(i + 1)
