@@ -1036,22 +1036,29 @@ class InvalidLicenseException(LinterMessage, _AnyRecipeMessage):
 @dataclass(kw_only=True)
 class PythonBuildBackendHost(LinterMessage, _AnyRecipeMessage):
     """
-    Build backends in Python packages must be explictly added to `host`.
+    `pip` needs a build backend to build a Python package from source.
+    Look for the backend package in `requires` under `[build-system]` in the
+    project's `pyproject.toml`. For example, if `build-backend` is `hatchling.build`,
+    add `- hatchling` alongside `- pip` in the recipe's `requirements.host` list.
     """
 
     kind = "hint"
     identifier = "R-046"
     added_in = "<3.56"
     message = (
-        "No valid build backend found for Python recipe for package "
-        "`${package_name}` using `pip`. Python recipes using `pip` need to "
-        "explicitly specify a build backend in the `host` section. "
-        "If your recipe has built with only `pip` in the `host` section "
-        "in the past, you likely should add `setuptools` to the `host` "
-        "section of your recipe."
+        "No recognized Python build backend found for `${package_name}`. "
+        "Add the backend package alongside `pip` in the recipe's "
+        "[`host` list under `requirements`]"
+        "(https://conda-forge.org/docs/maintainer/adding_pkgs/#use-pip). "
+        "Check `[build-system]` in the project's `pyproject.toml`. "
+        "For projects that previously built with only `pip`, try adding `- setuptools`."
     )
     package_name: str
     skippable = True
+
+    @classmethod
+    def examples(cls) -> list[Self]:
+        return [cls(package_name="example-package")]
 
 
 @dataclass(kw_only=True)
