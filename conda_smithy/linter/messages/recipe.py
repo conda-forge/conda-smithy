@@ -1695,4 +1695,139 @@ class MalformedSectionV1(LinterMessage, _RecipeYamlMessage):
     added_in = "2026.12"
 
 
+@dataclass(kw_only=True)
+class MissingSourceAttestations(LinterMessage, _RecipeYamlMessage):
+    """
+    Upstream sources published from PyPI or uploaded as GitHub release assets
+    may have verifiable Sigstore provenance. Recording the expected publisher
+    identity in `source.attestations.publishers` lets rattler-build verify
+    source provenance during the build.
+
+    This hint follows bundle discovery in the source-attestation CEP draft
+    (https://github.com/conda/ceps/pull/168) and is emitted when a source URL is:
+
+    - a PyPI file (`https://files.pythonhosted.org/...`, or `https://pypi.org`
+      / `https://pypi.io` with a path starting with `/packages/`),
+    - a GitHub release asset
+      (`https://github.com/<owner>/<repo>/releases/download/<tag>/<asset>`),
+
+    and `source.attestations` or the `publishers` list of an attestation entry
+    is missing. Every attestation entry is verified independently by
+    rattler-build, and entries without `publishers` accept any signer. GitHub's
+    generated `/archive/...` source archives are not covered by release
+    attestations and are skipped by this hint, as are `git` and `path` sources.
+    The legacy `pypi.io` host may also be reported separately by `R-050`.
+
+    The linter checks presence/shape only; it does not verify Sigstore bundles.
+    Invalid `source.attestations` shapes on any URL source, and missing
+    `bundle_url` where bundle discovery cannot derive a bundle, are reported
+    separately by `R1-011`. It can be skipped independently of `R1-011` via
+    `linter.skip` with `MissingSourceAttestations`.
+
+    For PyPI sources, a pinned attestation block can be generated with:
+
+        rattler-build generate-recipe pypi --add-attestations <package>
+
+    For GitHub release assets, add the expected publisher manually, e.g.:
+
+        source:
+          url: ...
+          sha256: ...
+          attestations:
+            publishers:
+              - github:owner/repo
+    """
+
+    kind = "hint"
+    identifier = "R1-010"
+    added_in = "2026.12"
+    skippable = True
+    message = (
+        "Source URL `${url}` is ${source_kind} with no "
+        "`source.attestations.publishers` declared. ${guidance}"
+    )
+    url: str
+    source_kind: Literal["pypi", "github"]
+
+    def _render_attributes(self) -> dict[str, str]:
+        attributes = asdict(self)
+        if self.source_kind == "pypi":
+            attributes["source_kind"] = "a PyPI download"
+            attributes["guidance"] = (
+                "Run `rattler-build generate-recipe pypi "
+                "--add-attestations <package>` (replace `<package>` with the "
+                "PyPI package name) to emit pinned attestation publishers."
+            )
+        else:
+            attributes["source_kind"] = "a GitHub release asset"
+            attributes["guidance"] = (
+                "If upstream publishes a release attestation, record the "
+                "expected publisher manually under "
+                "`source.attestations.publishers` (e.g. `github:owner/repo`)."
+            )
+        return attributes
+
+    @classmethod
+    def examples(cls) -> list[Self]:
+        return [
+            cls(
+                url="https://files.pythonhosted.org/packages/source/e/example/example-1.0.0.tar.gz",
+                source_kind="pypi",
+            ),
+            cls(
+                url="https://github.com/owner/repo/releases/download/v1.0.0/example-1.0.0.tar.gz",
+                source_kind="github",
+            ),
+        ]
+
+
+@dataclass(kw_only=True)
+class InvalidSourceAttestations(LinterMessage, _RecipeYamlMessage):
+    """
+    The source-attestation CEP draft (https://github.com/conda/ceps/pull/168)
+    requires `source.attestations` for URL sources to be either one attestation
+    mapping or a non-empty list of attestation mappings.
+
+    Each entry must have `bundle_url` (a non-empty string) and/or a non-empty
+    `publishers` list. An empty `attestations` list is not allowed.
+
+    This lint applies to any URL source that declares `attestations` (`git` and
+    `path` sources do not take `attestations`). It also checks bundle discovery:
+    when a source URL or mirror is not a PyPI file or GitHub release asset,
+    every attestation entry needs a `bundle_url`, otherwise rattler-build fails
+    at build time.
+
+    The linter checks presence/shape only; rattler-build performs the full
+    validation and Sigstore verification at build time. It can be skipped
+    independently of `R1-010` via `linter.skip` with `InvalidSourceAttestations`.
+    """
+
+    kind = "lint"
+    identifier = "R1-011"
+    added_in = "2026.12"
+    skippable = True
+    message = (
+        "Source URL `${url}` has invalid `source.attestations` metadata: " "${detail}."
+    )
+    url: str
+    detail: str
+
+    @classmethod
+    def examples(cls) -> list[Self]:
+        return [
+            cls(
+                url="https://files.pythonhosted.org/packages/source/e/example/example-1.0.0.tar.gz",
+                detail="`attestations` is an empty list",
+            ),
+            cls(
+                url="https://example.org/releases/example-1.0.0.tar.gz",
+                detail=(
+                    "`bundle_url` is required for every attestation entry "
+                    "when a source URL (or mirror) is not a PyPI file or "
+                    "GitHub release asset"
+                ),
+            ),
+        ]
+
+
 # endregion

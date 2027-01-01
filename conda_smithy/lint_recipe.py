@@ -44,6 +44,7 @@ from conda_smithy.linter.hints import (
     _hint_rattler_build_sp_dir,
     _hint_redundant_python_min,
     _hint_shellcheck_usage,
+    _hint_source_attestations,
     _hint_space_separated_specs,
     _hint_suggest_noarch,
 )
@@ -462,6 +463,10 @@ def lint_recipe(
 
     # 5: yield from _hint pypi.io -> files.pythonhosted.org
     yield from _hint_legacy_pypi_url(sources_section)
+
+    # 5b: check source attestation metadata (R1-010 hint and R1-011 lint)
+    if recipe_version == 1:
+        yield from _hint_source_attestations(sources_section)
 
     # 6: warn of `name =version=build` specs, suggest `name version build`
     # see https://github.com/conda/conda-build/issues/5571#issuecomment-2604505922

@@ -8,7 +8,7 @@ import subprocess
 import sys
 from collections.abc import Generator, Mapping
 from glob import glob
-from typing import Any
+from typing import Any, Literal, Optional
 
 from conda.models.version import VersionOrder
 
@@ -55,6 +55,132 @@ def _hint_legacy_pypi_url(
         sources = [source] if isinstance(source, str) else source
         if any(s.startswith("https://pypi.io/") for s in sources):
             yield msg.r.LegacyPypiUrl()
+
+
+def _is_pypi_attestable_url(url: str) -> bool:
+    return (
+        url.startswith("https://files.pythonhosted.org/")
+        or url.startswith("https://pypi.org/packages/")
+        or url.startswith("https://pypi.io/packages/")
+    )
+
+
+def _is_github_release_asset_url(url: str) -> bool:
+    if not url.startswith("https://github.com/"):
+        return False
+    parts = url.removeprefix("https://github.com/").split("/")
+    # https://github.com/<owner>/<repo>/releases/download/<tag>/<asset>
+    return len(parts) >= 6 and parts[2] == "releases" and parts[3] == "download"
+
+
+def _attestable_source_kind(url: str) -> Optional[Literal["pypi", "github"]]:
+    if _is_pypi_attestable_url(url):
+        return "pypi"
+    if _is_github_release_asset_url(url):
+        return "github"
+    return None
+
+
+def _source_attestation_entry_issue(entry: Any) -> str | None:
+    if not isinstance(entry, Mapping):
+        return "attestation entry must be a mapping"
+    has_bundle_url = "bundle_url" in entry
+    has_publishers = "publishers" in entry
+    if not has_bundle_url and not has_publishers:
+        return "attestation entry must define `bundle_url` and/or `publishers`"
+    if has_bundle_url:
+        bundle_url = entry.get("bundle_url")
+        if not isinstance(bundle_url, str) or not bundle_url.strip():
+            return "`bundle_url` must be a non-empty string"
+    if has_publishers:
+        publishers = entry.get("publishers")
+        if not isinstance(publishers, list) or len(publishers) == 0:
+            return "`publishers` must be a non-empty list"
+    return None
+
+
+def _source_attestations_issue(source_section: Mapping[str, Any]) -> str | None:
+    attestations = source_section.get("attestations")
+    if isinstance(attestations, Mapping):
+        return _source_attestation_entry_issue(attestations)
+    if isinstance(attestations, list):
+        if len(attestations) == 0:
+            return "`attestations` is an empty list"
+        for entry in attestations:
+            if issue := _source_attestation_entry_issue(entry):
+                return issue
+        return None
+    return "`attestations` must be a mapping or a non-empty list"
+
+
+def _attestation_entries(source_section: Mapping[str, Any]) -> list[Any]:
+    attestations = source_section.get("attestations")
+    return attestations if isinstance(attestations, list) else [attestations]
+
+
+def _all_entries_have_publishers(source_section: Mapping[str, Any]) -> bool:
+    return all(
+        isinstance(entry, Mapping)
+        and isinstance(entry.get("publishers"), list)
+        and len(entry["publishers"]) > 0
+        for entry in _attestation_entries(source_section)
+    )
+
+
+def _all_entries_have_bundle_url(source_section: Mapping[str, Any]) -> bool:
+    return all(
+        isinstance(entry, Mapping)
+        and isinstance(entry.get("bundle_url"), str)
+        and bool(entry["bundle_url"].strip())
+        for entry in _attestation_entries(source_section)
+    )
+
+
+def _hint_source_attestations(
+    sources_section: list[dict[str, Any]],
+) -> Generator[LinterMessage]:
+    for source_section in sources_section:
+        # Only URL sources are checked by the source attestation rules.
+        if "url" not in source_section:
+            continue
+        source = source_section.get("url", "") or ""
+        raw_urls = [source] if isinstance(source, str) else source
+        if not isinstance(raw_urls, list):
+            continue
+        urls = [u for u in raw_urls if isinstance(u, str)]
+        if not urls:
+            continue
+
+        attestable_urls = [
+            (u, kind) for u in urls if (kind := _attestable_source_kind(u)) is not None
+        ]
+
+        if "attestations" not in source_section:
+            if attestable_urls:
+                url, source_kind = attestable_urls[0]
+                yield msg.r.MissingSourceAttestations(url=url, source_kind=source_kind)
+            continue
+
+        if issue := _source_attestations_issue(source_section):
+            report_url = attestable_urls[0][0] if attestable_urls else urls[0]
+            yield msg.r.InvalidSourceAttestations(url=report_url, detail=issue)
+            continue
+
+        non_discoverable_urls = [u for u in urls if not _attestable_source_kind(u)]
+        if non_discoverable_urls and not _all_entries_have_bundle_url(source_section):
+            yield msg.r.InvalidSourceAttestations(
+                url=non_discoverable_urls[0],
+                detail=(
+                    "`bundle_url` is required for every attestation entry "
+                    "when a source URL (or mirror) is not a PyPI file or "
+                    "GitHub release asset"
+                ),
+            )
+            continue
+
+        if not _all_entries_have_publishers(source_section) and attestable_urls:
+            url, source_kind = attestable_urls[0]
+            yield msg.r.MissingSourceAttestations(url=url, source_kind=source_kind)
 
 
 def _hint_suggest_noarch(
@@ -885,6 +1011,7 @@ def _hint_legacy_linter_skips(
 
 hint_pip_usage = _wrap_hint(_hint_pip_usage)
 hint_legacy_pypi_url = _wrap_hint(_hint_legacy_pypi_url)
+hint_source_attestations = _wrap_hint(_hint_source_attestations)
 hint_suggest_noarch = _wrap_hint(_hint_suggest_noarch, args_after_hints=1)
 hint_shellcheck_usage = _wrap_hint(_hint_shellcheck_usage, args_after_hints=1)
 hint_check_spdx = _wrap_hint(_hint_check_spdx)
