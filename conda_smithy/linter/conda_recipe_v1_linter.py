@@ -199,6 +199,9 @@ def _lint_usage_of_selectors_for_noarch(
         yield msg.r.NoarchSelectorsV1(noarch=noarch_value, skips=True)
 
 
+# Deprecated backwards compatibility wrappers.
+# Please do not add them for new lints.
+
 lint_recipe_tests = _wrap_lint(_lint_recipe_tests, hints=True)
 hint_noarch_usage = _wrap_hint(_hint_noarch_usage)
 # TODO: lint_package_name

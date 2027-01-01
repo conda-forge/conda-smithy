@@ -8,6 +8,7 @@ import re
 import time
 import tomllib
 from collections.abc import Generator, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from enum import StrEnum
 from functools import lru_cache, wraps
 from glob import glob
@@ -84,6 +85,20 @@ VALID_PYTHON_BUILD_BACKENDS = [
     "uv-build",
     "pbr",
 ]
+
+
+@dataclass(kw_only=True)
+class LinterContext:
+    """Object holding recipe information for linters to use"""
+
+    meta: dict[Any, Any]
+    recipe_dir: str | None
+    feedstock_config: Any
+    recipe_version: int
+
+    # TODO: replace with cached properties once we no longer yield lints
+    # while getting them
+    sources_section: dict[Any, Any]
 
 
 class LegacyLints(StrEnum):
