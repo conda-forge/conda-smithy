@@ -16,7 +16,7 @@
 
 **Fixed:**
 
-* Do not hint that ``python {{ python_min }}`` overrides the pinned version in v0 recipes.
+* Do not hint that ``python {{ python_min }}`` overrides the pinned version in v0 recipes. (#2833)
 
 **Security:**
 

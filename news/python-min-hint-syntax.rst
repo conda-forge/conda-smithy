@@ -4,8 +4,8 @@
 
 **Changed:**
 
-* For v0 recipes, the ``noarch: python`` hint now recommends ``python {{ python_min }}.*`` for the ``host`` and ``test.requires`` sections, as documented.
-* The ``noarch: python`` hint now links to the current documentation page.
+* For v0 recipes, the ``noarch: python`` hint now recommends ``python {{ python_min }}.*`` for the ``host`` and ``test.requires`` sections, as documented. (#2833)
+* The ``noarch: python`` hint now links to the current documentation page. (#2833)
 
 **Deprecated:**
 
