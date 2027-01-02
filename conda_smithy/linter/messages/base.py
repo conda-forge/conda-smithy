@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import MISSING, asdict, fields
 from inspect import cleandoc
 from string import Template
-from typing import ClassVar, Literal, Self
+from typing import Any, ClassVar, Literal, Self
 
 
 class LinterMessage:
@@ -145,6 +145,16 @@ class LinterMessage:
     # convenience alias; FIXME: remove once we bump major
     # FIXME: Remove usage from append_if_absent too!
     as_string = __str__
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "name": self.__class__.__name__,
+            "identifier": self.identifier,
+            "category": self.category(),
+            "kind": self.kind,
+            "data": asdict(self),
+            "message": str(self),
+        }
 
     def append_if_absent(
         self,

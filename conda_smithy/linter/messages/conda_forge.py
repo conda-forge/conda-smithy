@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from conda_smithy.linter.messages.base import LinterMessage
 
 if TYPE_CHECKING:
-    from typing import Self
+    from typing import Any, Self
 
 CATEGORIES = {
     "CF": "conda-forge specific rules",
@@ -265,7 +265,13 @@ class WorkflowSettingsSpecificEntryTooLoose(LinterMessage):
     setting: str
     index: int
     mismatched: list[str]
-    restrictions: dict
+    restrictions: dict[str, set[str]]
+
+    def as_json(self) -> dict[str, Any]:
+        ret = super().as_json()
+        # JSON can't represent sets
+        ret["data"]["restrictions"] = {k: list(v) for k, v in self.restrictions.items()}
+        return ret
 
 
 @dataclass(kw_only=True)
