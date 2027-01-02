@@ -1059,6 +1059,7 @@
         "Abi3CrossPythonRunExports",
         "Abi3MissingAbi3Audit",
         "CompiledWheelsNotAllowed",
+        "LicenseFileMissingUpstream",
         "NoMaintainers",
         "NoarchPythonTestLatest",
         "NoarchSelectorsV0",

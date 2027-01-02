@@ -35,6 +35,7 @@ from conda_smithy.linter.hints import (
     _hint_deprecated_environment_variables,
     _hint_legacy_linter_skips,
     _hint_legacy_pypi_url,
+    _hint_license_files_missing_upstream,
     _hint_noarch_python_use_python_min,
     _hint_os_version,
     _hint_pip_no_build_backend,
@@ -660,6 +661,32 @@ def _team_exists(org_team: str) -> Optional[bool]:
         return True
 
 
+@lru_cache(maxsize=32)
+def _cached_upstream_top_level_files(token: str, repo: str) -> tuple[str, ...]:
+    # only successful listings get cached; errors propagate
+    contents = _cached_gh_with_token(token).get_repo(repo, lazy=True).get_contents("")
+    if not isinstance(contents, list):
+        contents = [contents]
+    return tuple(c.name for c in contents if c.type == "file")
+
+
+def _upstream_top_level_files(repo: str) -> Optional[tuple[str, ...]]:
+    """List the top-level file names of a GitHub repository's default branch.
+
+    Returns ``None`` if the listing could not be fetched (no token available,
+    repository not found, or a transient GitHub error).
+    """
+    if "GH_TOKEN" not in os.environ:
+        return None
+    try:
+        return _cached_upstream_top_level_files(os.environ["GH_TOKEN"], repo)
+    except github.UnknownObjectException:
+        return None
+    except (github.GithubException, requests.RequestException) as exc:
+        LOGGER.warning("Could not list files of upstream repo %r: %r", repo, exc)
+        return None
+
+
 def _run_conda_forge_specific(
     meta, recipe_dir, recipe_version: int = 0, feedstock_config=None
 ) -> Generator[LinterMessage]:
@@ -864,6 +891,14 @@ def _run_conda_forge_specific(
         build_section,
         requirements_section,
         recipe_version,
+    )
+
+    # 10f: license_file should cover the license files upstream ships
+    yield from _hint_license_files_missing_upstream(
+        _get_section(meta, "about", [], recipe_version),
+        _get_section(meta, "source", [], recipe_version),
+        outputs_section,
+        _upstream_top_level_files,
     )
 
     if os.path.exists(recipe_fname):
