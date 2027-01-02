@@ -278,7 +278,7 @@ def _hint_noarch_python_use_python_min_inner(
             (
                 "host",
                 r"python\s+=?=?{{ python_min }}",
-                "python {{ python_min }}",
+                "python {{ python_min }}.*",
                 host_reqs,
             ),
             (
@@ -290,22 +290,15 @@ def _hint_noarch_python_use_python_min_inner(
             (
                 "test.requires",
                 r"python\s+=?=?{{ python_min }}",
-                "python {{ python_min }}",
+                "python {{ python_min }}.*",
                 test_reqs,
             ),
         ]:
             if recipe_version == 1:
-                # V1 recipes now require a `python ${{ python_min }}.*` matchspec
-                # in lieu of the ambiguous `python {{ python_min }}` matchspec
                 syntax = syntax.replace("{{ python_min }}", r"\${{ python_min }}")
-                if section_name in ["host", "test.requires"]:
-                    report_syntax = report_syntax.replace(
-                        "{{ python_min }}", "${{ python_min }}.*"
-                    )
-                else:
-                    report_syntax = report_syntax.replace(
-                        "{{ python_min }}", "${{ python_min }}"
-                    )
+                report_syntax = report_syntax.replace(
+                    "{{ python_min }}", "${{ python_min }}"
+                )
                 test_syntax = syntax
 
                 if section_name == "test.requires":
@@ -791,6 +784,15 @@ def _check_pin_overridden(
             # this covers specs using jinja expressions like:
             #   - python ${{ python_min }}
             #   - blah ${{ blah }}
+            continue
+
+        # Skip `python {{ python_min }}` in v0 recipes, where `render_meta_yaml()`
+        # replaces `python_min` with the "9999" sentinel value
+        if (
+            recipe_version == 0
+            and match_spec.name == "python"
+            and "9999" in str(match_spec.version)
+        ):
             continue
 
         packages_found.setdefault(match_spec.name, []).append(

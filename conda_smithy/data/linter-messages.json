@@ -874,7 +874,7 @@
       "added_in": "<3.56",
       "deprecated_in": "",
       "documentation": "Python packages should depend on certain `>={min_version}` at runtime,\nbut build and test against `{min_version}.*`.",
-      "message": "`noarch: python` recipes should usually follow the syntax in our [documentation](https://conda-forge.org/docs/maintainer/knowledge_base/#noarch-python) for specifying the Python version.\n${recommendations}\n- If the package requires a newer Python version than the currently supported minimum version on `conda-forge`, you can override the `python_min` variable by adding a Jinja2 `set` statement at the top of your recipe (or using an equivalent `context` variable for v1 recipes).",
+      "message": "`noarch: python` recipes should usually follow the syntax in our [documentation](https://conda-forge.org/docs/how-to/basics/noarch/#expressing-python-version-requirements) for specifying the Python version.\n${recommendations}\n- If the package requires a newer Python version than the currently supported minimum version on `conda-forge`, you can override the `python_min` variable by adding a Jinja2 `set` statement at the top of your recipe (or using an equivalent `context` variable for v1 recipes).",
       "examples": [],
       "path": "recipe/(meta|recipe).yaml",
       "skippable": true
